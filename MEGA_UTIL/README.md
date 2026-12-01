@@ -11,7 +11,7 @@
 
 ## ブラウザで動作するツール
 
-- [MSX1/2版 ハイドライド3 PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/hydlide3_pac_editor.html       ) / [ [src](hydlide3_pac_editor.html       ) ]
+- [MSX1/2版 ハイドライド3 PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/hydlide3_pac_editor.html) ( [source code](hydlide3_pac_editor.html) )
 
 ## 変更履歴  
 
