@@ -247,42 +247,15 @@ MSX2版では既に製品版で対応済みのバグがいくつかあるのと�
 - 2026/11/15 (`FF1_MSX_BugFix.py` / バグ修正IPSパッチ)  
   コテージ使用時のメッセージがFC版仕様のまま（「ＨＰかいふく！セーブしてまほうかいふくもする？」）となっていたため、MP回復後にセーブ確認を行うMSX2版の実動作に合わせて「ＨＰとまほうをかいふくしました！セーブもする？」へ変更（`MENU.COM` / `MENU.MSG`）。
 
-### おまけ：openMSX用 バトルOSDスクリプト
+### おまけ： MSX2版 ファイナルファンタジー 戦闘OSDオーバーレイ（`ff1_overlay`）
 
-[_ff1_battle_overlay.tcl](_ff1_battle_overlay.tcl)  
+penMSX 上で動作している MSX2版『ファイナルファンタジー』（FF1）の戦闘画面に、味方 4 人・敵最大 9 体のリアルタイム戦闘ステータスを OSD（On-Screen Display）で重ねて表示する Tcl スクリプトです。
+
+[_ff1_battle_overlay.tcl](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/FF1SaveEditor/for_openMSX/scripts/)  
+[説明書](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/FF1SaveEditor/FF1ReadMe_ff1_battle_overlay.md)
+
 デバッグ用に作成した戦闘パラメータリアルタイム表示OSDスクリプト
 
-#### 使用方法
-
-ユーザーフォルダ（Windowsであればマイドキュメント/openMSX）の
-`share/scripts` に `_ff1_battle_overlay.tcl` 配置 して、openMSXを起動。
-
-`F10`などで出るtcl コンソールから制御します。
-
-頭に`_`(アンダースコア)がついたファイルは自動で読み込まれないので、まず読み込ませます。
-
-````tcl
-source $::env(OPENMSX_USER_DATA)/scripts/_ff1_battle_overlay.tcl
-````
-
-読み込むとコマンドが使えるようになるので、
-
-- 表示 `ff1_battle_overlay on`
-- 消去 `ff1_battle_overlay off`
-- 表示切替 `ff1_battle_overlay toggle`
-
-で制御します。
-
-実行中にスクリプトを弄って再読み込みさせたい場合は、再度
-
-````tcl
-source $::env(OPENMSX_USER_DATA)/scripts/_ff1_battle_overlay.tcl
-````
-
-を実行してください。  
-再読み込みされます。
-
-※ 再読み込みをしてもグローバルな変数などは残ったままなので注意
 
 ---
 

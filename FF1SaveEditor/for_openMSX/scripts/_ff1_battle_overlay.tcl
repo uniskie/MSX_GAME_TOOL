@@ -1,5 +1,32 @@
 # ==============================================================================
+# _ff1_battle_overlay.tcl
 # openMSX Script: MSX2版 FF1 戦闘OSDオーバーレイ
+#
+# Placement (配置先):
+#   $::env(OPENMSX_USER_DATA)/scripts/_ff1_battle_overlay.tcl
+#   $::env(OPENMSX_USER_DATA)/scripts/lazy_ff1_battle_overlay.tcl
+#   $::env(OPENMSX_USER_DATA)/skins/BIZUDGothic-Regular.ttf  (日本語フォント・任意)
+#
+#   ※ 配置先フォルダは openMSX コンソール (F10) で以下を実行して確認可能:
+#     puts [file join $::env(OPENMSX_USER_DATA) scripts]
+#   ※ 指定フォントが無い場合は openMSX 標準フォントにフォールバックします
+#     (日本語表示には日本語対応 TTF を skins/ へ配置し font_path を指定してください)
+#
+# Registration (lazy 登録):
+#   lazy_ff1_battle_overlay.tcl を scripts/ へ配置するか、
+#   既存の lazy_*.tcl (例: lazy_add_private.tcl) に以下を追記:
+#     register_lazy "_ff1_battle_overlay.tcl" {ff1_overlay}
+#
+# Usage (openMSX コンソール F10 / Tab 補完対応):
+#   ff1_overlay on            ;# オーバーレイ表示 ON
+#   ff1_overlay off           ;# オーバーレイ表示 OFF (OSD 破棄)
+#   ff1_overlay toggle        ;# ON / OFF 切替
+#   ff1_overlay status        ;# 稼働状態・戦闘検出・フォント状態を表示
+#   ff1_overlay help [subcmd] ;# ヘルプ表示 (help ff1_overlay も対応)
+#
+# Reload (編集後の再読み込み):
+#   source [file join $::env(OPENMSX_USER_DATA) scripts _ff1_battle_overlay.tcl]
+#   ※ 再読み込み時は既存の監視ループと OSD を自動破棄して再起動します
 # ==============================================================================
 
 # 前回のループとOSDを強制破棄
@@ -37,6 +64,82 @@ namespace eval ::ff1_overlay {
     variable jobs {
         0 "戦士"  1 "盗賊"  2 "モンク"    3 "赤魔術師"  4 "白魔術師"  5 "黒魔術師"
         6 "騎士"  7 "忍者"  8 "ｽｰﾊﾟｰﾓﾝｸ"  9 "赤魔導士" 10 "白魔導士" 11 "黒魔導士"
+    }
+
+    # --- ヘルプ・Tab補完登録 ---
+    set_help_proc ff1_overlay [namespace code help_proc]
+    set_tabcompletion_proc ff1_overlay [namespace code tab_complete]
+
+    proc help_proc {args} {
+        switch -- [lindex $args 1] {
+            "on" {
+                return {Enable the FF1 battle OSD overlay.
+Syntax:
+  ff1_overlay on}
+            }
+            "off" {
+                return {Disable the FF1 battle OSD overlay and destroy existing OSD widgets.
+Syntax:
+  ff1_overlay off}
+            }
+            "toggle" {
+                return {Toggle the FF1 battle OSD overlay between ON and OFF.
+Syntax:
+  ff1_overlay toggle}
+            }
+            "status" {
+                return {Show current overlay state, battle detection status, and font availability.
+Syntax:
+  ff1_overlay status}
+            }
+            "help" {
+                return {Show help for ff1_overlay or a specific subcommand.
+Syntax:
+  ff1_overlay help [on|off|toggle|status|help]}
+            }
+            default {
+                return {Battle status OSD overlay for Final Fantasy (MSX2).
+Displays party and enemy combat stats (HP, ATK, DEF, ACC, EVA, MDEF, status)
+in real time during battles.
+
+Syntax:
+  ff1_overlay on            Enable overlay
+  ff1_overlay off           Disable overlay and destroy OSD
+  ff1_overlay toggle        Toggle overlay ON/OFF
+  ff1_overlay status        Show overlay status and font path
+  ff1_overlay help [subcmd] Show help for a subcommand
+
+Keywords: ff1, final fantasy, battle, overlay, osd, status}
+            }
+        }
+    }
+
+    proc tab_complete {args} {
+        set subcmds {on off toggle status help}
+        if {[llength $args] == 2} {
+            return $subcmds
+        }
+        if {[llength $args] == 3 && [lindex $args 1] eq "help"} {
+            return $subcmds
+        }
+        return {}
+    }
+
+    proc status_text {} {
+        variable active
+        variable created
+        variable font_path
+        set act_str [expr {$active ? "ON" : "OFF"}]
+        set btl_str [expr {[is_battle_active] ? "Active" : "Inactive"}]
+        set osd_str [expr {$created ? "Visible" : "Hidden"}]
+        if {$font_path ne "" && [file exists $font_path]} {
+            set fnt_str "$font_path (found)"
+        } elseif {$font_path ne ""} {
+            set fnt_str "$font_path (MISSING -> default font)"
+        } else {
+            set fnt_str "(default font)"
+        }
+        return "Overlay : $act_str\nBattle  : $btl_str\nOSD     : $osd_str\nFont    : $fnt_str"
     }
 
     # 16bit リトルエンディアン取得
@@ -187,8 +290,7 @@ namespace eval ::ff1_overlay {
             create_text_widget "$wname.l5" 3 27 0xffd080ff ""
         }
 
-        # 敵用ウィジェット (最大9体分: HP, ATK/DEF, ACC/EVA の3行構成)
-        # 横幅 48px、行間ピッチ(6-7px)で高さ 24px
+        # 敵用ウィジェット (最大9体分: HP, ATK/DEF, ACC/EVA, MDEF/STS の4行構成)
         for {set i 0} {$i < 9} {incr i} {
             set wname "ff1_osd.e$i"
             osd create rectangle $wname \
@@ -296,6 +398,7 @@ namespace eval ::ff1_overlay {
                 set_text_cached "$wname.l1" "" 0xffffffff
                 set_text_cached "$wname.l2" "" 0xffffffff
                 set_text_cached "$wname.l3" "" 0xffffffff
+                set_text_cached "$wname.l4" "" 0xffffffff
                 continue
             }
 
@@ -347,24 +450,39 @@ namespace eval ::ff1_overlay {
     }
 }
 
-# コンソール用トグルコマンド
-proc ff1_overlay {{cmd "toggle"}} {
+# コンソール用コマンド
+proc ff1_overlay {{cmd ""} args} {
     switch -- $cmd {
         "on" {
             set ::ff1_overlay::active 1
-            puts "FF1 Battle Overlay: ON"
+            if {$::ff1_overlay::after_id eq ""} {
+                ::ff1_overlay::start
+            }
+            return "FF1 Battle Overlay: ON"
         }
         "off" {
             set ::ff1_overlay::active 0
             ::ff1_overlay::destroy_widgets
-            puts "FF1 Battle Overlay: OFF"
+            return "FF1 Battle Overlay: OFF"
         }
-        "toggle" - default {
+        "toggle" {
             if {$::ff1_overlay::active} {
-                ff1_overlay off
+                return [ff1_overlay off]
             } else {
-                ff1_overlay on
+                return [ff1_overlay on]
             }
+        }
+        "status" {
+            return [::ff1_overlay::status_text]
+        }
+        "help" {
+            return [::ff1_overlay::help_proc ff1_overlay [lindex $args 0]]
+        }
+        "" {
+            return [::ff1_overlay::help_proc ff1_overlay]
+        }
+        default {
+            error "Unknown subcommand '$cmd'. Available: on, off, toggle, status, help"
         }
     }
 }
@@ -372,5 +490,5 @@ proc ff1_overlay {{cmd "toggle"}} {
 ::ff1_overlay::start
 puts "======================================================="
 puts " MSX2 Final Fantasy Battle OSD Overlay Loaded!"
-puts { コマンド: ff1_overlay [on | off | toggle]}
+puts " Usage: ff1_overlay {on|off|toggle|status|help}"
 puts "======================================================="

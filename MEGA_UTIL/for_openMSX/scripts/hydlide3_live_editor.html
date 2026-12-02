@@ -1,0 +1,2452 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="retro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ハイドライド3 ライブエディタ</title>
+<style>
+  :root{
+    --page-bg:#000000;
+    --win-bg:#001894;
+    --win-dark:#000e58;
+    --win-sub:#001270;
+    --win-hover:#0a28b8;
+    --win-sel:#002ea8;
+    --frame-outer:#ffffff;
+    --frame-mid:#0020b4;
+    --border:#ffffff;
+    --border-soft:rgba(255,255,255,.32);
+    --border-row:rgba(255,255,255,.18);
+    --text:#ffffff;
+    --title:#1ee058;
+    --accent:#30d0ff;
+    --val:#1ee058;
+    --danger:#ff4040;
+    --amber:#f0a800;
+    --mp-blue:#2460ff;
+    --muted:#9ab0f0;
+    --gauge-bg:#000000;
+    --gauge-track:#141414;
+    --gauge-scale:#ffffff;
+    --input-bg:#000e58;
+    --input-focus:#000838;
+    --tab-sel-bg:#000e58;
+    --tab-sel-fg:#ff4040;
+    --btn-bg:#000e58;
+    --flag-on-bg:#002878;
+    --hex-bg:#000000;
+    --badge-bg:#000a3c;
+  }
+  [data-theme="light"]{
+    --page-bg:#edf1f8;
+    --win-bg:#ffffff;
+    --win-dark:#f3f6fc;
+    --win-sub:#f6f8fd;
+    --win-hover:#e5ecfb;
+    --win-sel:#d9e5ff;
+    --frame-outer:#1b3fae;
+    --frame-mid:#c9d6f2;
+    --border:#b9c7e6;
+    --border-soft:#d9e1f2;
+    --border-row:#e5eaf5;
+    --text:#1c2434;
+    --title:#122a75;
+    --accent:#1b4dc4;
+    --val:#167a32;
+    --danger:#c62828;
+    --amber:#c77700;
+    --mp-blue:#1e56e0;
+    --muted:#65728c;
+    --gauge-bg:#f8faff;
+    --gauge-track:#dde4f2;
+    --gauge-scale:#7f8fae;
+    --input-bg:#ffffff;
+    --input-focus:#f2f6ff;
+    --tab-sel-bg:#1b3fae;
+    --tab-sel-fg:#ffffff;
+    --btn-bg:#ffffff;
+    --flag-on-bg:#e4f3e8;
+    --hex-bg:#f7f9fd;
+    --badge-bg:#eef2fb;
+  }
+
+  *{box-sizing:border-box}
+  html,body{
+    margin:0; padding:0;
+    background:var(--page-bg);
+    color:var(--text);
+    font-family:"BIZ UDGothic","MS Gothic","Hiragino Kaku Gothic ProN","Yu Gothic UI",monospace;
+    font-size:12.5px;
+    line-height:1.4;
+    scrollbar-gutter:stable;
+  }
+  .shell{
+    width:560px;
+    min-width:560px;
+    margin:4px auto;
+    padding:0 4px 8px;
+  }
+
+  /* 上部ツールバー */
+  .topbar{
+    display:flex;
+    flex-wrap:wrap;
+    gap:5px;
+    align-items:center;
+    justify-content:space-between;
+    padding:4px 2px 6px;
+  }
+  .conn{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    font-weight:700;
+    font-size:12px;
+  }
+  .dot{
+    width:9px; height:9px;
+    border:1px solid var(--border);
+    background:var(--danger);
+    display:inline-block;
+  }
+  .dot.ok{background:var(--val)}
+  .top-btns{display:flex; gap:4px; flex-wrap:wrap}
+
+  /* 外枠 */
+  .outer-frame{
+    border:2px solid var(--frame-outer);
+    outline:2px solid var(--frame-mid);
+    box-shadow:inset 0 0 0 2px var(--frame-mid), inset 0 0 0 4px var(--frame-outer);
+    padding:9px;
+    background:var(--page-bg);
+  }
+
+  /* ウィンドウ */
+  .win{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    padding:7px 9px;
+    margin-bottom:7px;
+  }
+  .win:last-child{margin-bottom:0}
+  .win-title{
+    color:var(--title);
+    font-weight:700;
+    letter-spacing:.05em;
+    margin:0 0 6px;
+    padding-bottom:3px;
+    border-bottom:1px solid var(--border-soft);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+    flex-wrap:wrap;
+  }
+  .win-title .sub{
+    color:var(--accent);
+    font-size:11px;
+    font-weight:400;
+  }
+  .subhead{
+    font-size:11.5px;
+    color:var(--accent);
+    font-weight:700;
+    margin:7px 0 4px;
+    padding-top:5px;
+    border-top:1px dashed var(--border-soft);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+  }
+  .subhead:first-of-type{margin-top:0; padding-top:0; border-top:none}
+
+  .black-win{
+    background:var(--gauge-bg);
+    border:2px solid var(--frame-outer);
+    box-shadow:inset 0 0 0 2px var(--frame-mid), inset 0 0 0 3px var(--frame-outer);
+    padding:6px 8px;
+  }
+
+  button{
+    font:inherit;
+    font-size:11.5px;
+    font-weight:700;
+    color:var(--text);
+    background:var(--btn-bg);
+    border:1px solid var(--border);
+    padding:3px 7px;
+    cursor:pointer;
+    border-radius:0;
+  }
+  button:hover:not(:disabled){background:var(--win-hover)}
+  button:disabled{opacity:.45; cursor:not-allowed}
+  button.active{color:var(--val); border-color:var(--val)}
+  button.warn{color:var(--danger); border-color:var(--danger)}
+  button.mini{font-size:11px; padding:1px 6px; font-weight:700}
+
+  /* サマリー */
+  .summary{
+    display:grid;
+    grid-template-columns:1fr 192px;
+    gap:7px;
+    margin-bottom:7px;
+  }
+  .sum-info{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    padding:6px 8px;
+    display:flex;
+    flex-direction:column;
+    justify-content:space-between;
+    gap:3px;
+    min-width:0;
+  }
+  .sum-row{
+    display:flex;
+    justify-content:space-between;
+    gap:6px;
+    white-space:nowrap;
+  }
+  .sum-name{color:var(--accent); font-weight:700; font-size:14px; overflow:hidden; text-overflow:ellipsis}
+  .sum-val{color:var(--val); font-weight:700}
+  .sum-cyan{color:var(--accent); font-weight:700}
+  .sum-meta{
+    margin-top:3px;
+    padding-top:3px;
+    border-top:1px solid var(--border-soft);
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+    font-size:11.5px;
+  }
+  .badges{
+    display:flex;
+    flex-wrap:wrap;
+    gap:3px;
+    margin-top:3px;
+    min-height:18px;
+  }
+  .bdg{
+    font-size:10.5px;
+    font-weight:700;
+    padding:0 5px;
+    border:1px solid var(--border-soft);
+    background:var(--badge-bg);
+    color:var(--accent);
+    white-space:nowrap;
+  }
+  .bdg.bad{color:var(--danger); border-color:var(--danger)}
+  .bdg.good{color:var(--val); border-color:var(--val)}
+  .bdg.warn{color:var(--amber); border-color:var(--amber)}
+
+  /* 4色ゲージ */
+  .gauge-item{margin-bottom:4px}
+  .gauge-item:last-child{margin-bottom:0}
+  .gauge-head{
+    display:flex;
+    justify-content:space-between;
+    font-size:11px;
+    line-height:1.2;
+    margin-bottom:2px;
+  }
+  .gauge-track{
+    height:9px;
+    background:var(--gauge-track);
+    position:relative;
+    overflow:hidden;
+  }
+  .gauge-fill{height:100%; width:0%; transition:width .12s linear}
+  .gauge-fill.life{background:#1ee058}
+  .gauge-fill.life.poison{background:#b46aff}
+  .gauge-fill.atk{background:#00b4de}
+  .gauge-fill.mp{background:var(--mp-blue)}
+  .gauge-fill.arm{background:var(--amber)}
+  .gauge-scale{
+    height:4px;
+    border-bottom:1px solid var(--gauge-scale);
+    background:repeating-linear-gradient(
+      to right,
+      var(--gauge-scale) 0 1px,
+      transparent 1px 15px
+    );
+  }
+
+  /* 5タブ */
+  .tabs{
+    display:grid;
+    grid-template-columns:repeat(5,1fr);
+    gap:4px;
+    margin-bottom:7px;
+  }
+  .tab{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    color:var(--text);
+    padding:5px 2px;
+    text-align:center;
+    font-size:11.5px;
+    font-weight:700;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  .tab:hover{background:var(--win-hover)}
+  .tab.sel{
+    color:var(--tab-sel-fg);
+    background:var(--tab-sel-bg);
+    border-color:var(--border);
+  }
+  .pane{display:none}
+  .pane.sel{display:block}
+
+  /* フォーム部品 */
+  input[type=text],input[type=number],select{
+    font:inherit;
+    background:var(--input-bg);
+    color:var(--val);
+    border:1px solid var(--border);
+    padding:2px 4px;
+    border-radius:0;
+    height:23px;
+  }
+  input[type=text]{color:var(--accent)}
+  input[type=number]{text-align:right; padding-right:0.35em}
+  input[type=number]::-webkit-inner-spin-button{margin-left:0.15em}
+  select{color:var(--text)}
+  input:focus,select:focus{
+    outline:1px solid var(--accent);
+    border-color:var(--accent);
+    background:var(--input-focus);
+  }
+  input.err{border-color:var(--danger); color:var(--danger)}
+
+  .w2{width:3.8em}
+  .w3{width:4.4em}
+  .w5{width:5.5em}
+  .w8{width:7.2em}
+  .wname{width:10em}
+  .rng{color:var(--muted); font-size:10px; font-weight:400; letter-spacing:0}
+
+  .grid4{display:grid; grid-template-columns:minmax(0, 0.98fr) minmax(0, 0.98fr) minmax(0, 0.94fr) minmax(0, 1.10fr); gap:5px; align-items:end}
+  .rows{display:flex; flex-wrap:wrap; gap:6px 8px; align-items:flex-end}
+  .rows + .rows{margin-top:6px}
+  .fld{display:flex; flex-direction:column; gap:2px; min-width:0; align-items:flex-start}
+  .fld label{font-size:11px; color:var(--text); white-space:nowrap; display:flex; gap:4px; align-items:center}
+  .fld label .meter{color:var(--accent); font-size:10.5px}
+  .fld label .meter.err{color:var(--danger); font-weight:700}
+  .grid4 .fld select{width:100%}
+  .inline-row{display:flex; gap:4px; align-items:center; flex-wrap:wrap}
+
+  /* 能力値テーブル */
+  .stat-cols{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+  }
+  table.stat-tbl{width:100%; border-collapse:collapse}
+  table.stat-tbl th,table.stat-tbl td{
+    padding:2px 3px;
+    border-bottom:1px solid var(--border-row);
+    text-align:left;
+  }
+  table.stat-tbl th{font-size:11px; color:var(--accent); font-weight:700}
+  table.stat-tbl td.nm{color:var(--text); white-space:nowrap}
+  table.stat-tbl td.val{white-space:nowrap}
+  .agi-bar{
+    margin-top:6px;
+    padding-top:5px;
+    border-top:1px dashed var(--border-soft);
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px 10px;
+    align-items:flex-end;
+  }
+
+  /* 所持品20枠 */
+  .item-list{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    grid-auto-flow:column;
+    grid-template-rows:repeat(10, auto);
+    border:1px solid var(--border);
+    background:var(--win-dark);
+    margin-bottom:6px;
+  }
+  .item-row{
+    display:grid;
+    grid-template-columns:10px 20px 1fr 30px 13px;
+    gap:2px;
+    align-items:center;
+    padding:2.5px 4px 2.5px 3px;
+    border-bottom:1px solid var(--border-row);
+    cursor:pointer;
+    user-select:none;
+    min-width:0;
+  }
+  .item-row:nth-child(-n+10){border-right:1px solid var(--border-soft)}
+  .item-row:nth-child(10),.item-row:nth-child(20){border-bottom:none}
+  .item-row:hover{background:var(--win-hover)}
+  .item-row.sel{background:var(--win-sel); outline:1px solid var(--border); outline-offset:-1px}
+  .item-cur{color:var(--text); font-weight:700; text-align:center; font-size:10.5px}
+  .item-slot{color:var(--muted); font-size:10.5px; text-align:right; padding-right:7px}
+  .item-nm{color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px}
+  .item-nm.empty{color:var(--muted)}
+  .item-cnt{color:var(--accent); text-align:right; font-size:11px}
+  .item-use{color:var(--val); text-align:center; font-size:11px; font-weight:700}
+
+  .slot-editor{
+    border:1px solid var(--border);
+    background:var(--win-sub);
+    padding:6px 7px;
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+  }
+  .slot-editor-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    font-size:11.5px;
+    color:var(--accent);
+    font-weight:700;
+    gap:6px;
+    flex-wrap:wrap;
+  }
+  .edit-row{display:flex; gap:4px; align-items:center; flex-wrap:wrap}
+  .edit-row select{flex:1; min-width:0}
+  .edit-row input[type=text]{width:120px}
+
+  /* フラグトグル */
+  .flag-grid{display:grid; grid-template-columns:1fr 1fr; gap:4px}
+  .flag-btn{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:4px;
+    padding:3.5px 6px;
+    text-align:left;
+    font-weight:400;
+    background:var(--win-dark);
+    border:1px solid var(--border-soft);
+  }
+  .flag-btn .flag-lbl{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px}
+  .flag-btn .st{font-weight:700; font-size:10.5px; color:var(--muted); flex-shrink:0}
+  .flag-btn.on{border-color:var(--val); background:var(--flag-on-bg)}
+  .flag-btn.on .st{color:var(--val)}
+
+  /* 聖なる光 5x2 */
+  .light-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:4px}
+  .light-btn{
+    padding:3px 2px;
+    text-align:center;
+    font-size:11px;
+    background:var(--win-dark);
+    border:1px solid var(--border-soft);
+    color:var(--muted);
+  }
+  .light-btn.on{
+    border-color:var(--val);
+    background:var(--flag-on-bg);
+    color:var(--val);
+  }
+
+  /* 宝箱40箇所 */
+  .chest-list{
+    max-height:230px;
+    overflow-y:auto;
+    border:1px solid var(--border);
+    background:var(--win-dark);
+    display:grid;
+    grid-template-columns:1fr 1fr;
+  }
+  .chest-row{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    padding:3px 5px;
+    border-bottom:1px solid var(--border-row);
+    border-right:1px solid var(--border-row);
+    cursor:pointer;
+    user-select:none;
+    min-width:0;
+  }
+  .chest-row:hover{background:var(--win-hover)}
+  .chest-row.on{background:var(--flag-on-bg)}
+  .chest-chk{
+    width:13px; height:13px;
+    border:1px solid var(--border);
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    font-size:10px;
+    font-weight:700;
+    color:var(--val);
+    flex-shrink:0;
+  }
+  .chest-txt{min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px}
+  .chest-area{color:var(--muted); font-size:10px}
+
+  /* 重量バー・合計金額 */
+  .wbar-wrap{width:100%; padding-bottom:2px}
+  .wbar-txt{font-size:11px; color:var(--accent); margin-bottom:2px; white-space:nowrap}
+  .wbar-track{height:8px; background:var(--gauge-track); border:1px solid var(--border); position:relative}
+  .wbar-fill{height:100%; background:#28c8f8; width:0%}
+  .wbar-fill.over{background:var(--danger)}
+  .wbar-mark{position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--amber)}
+  .gold-box{
+    height:23px;
+    line-height:21px;
+    padding:0 6px;
+    border:1px solid var(--border-soft);
+    background:var(--badge-bg);
+    color:var(--accent);
+    font-weight:700;
+    min-width:6.6em;
+    text-align:right;
+  }
+
+  /* Hex ダンプ */
+  .hex{
+    font-size:11px;
+    line-height:1.38;
+    background:var(--hex-bg);
+    border:1px solid var(--border);
+    padding:5px 6px;
+    overflow-x:auto;
+    white-space:pre;
+    color:var(--text);
+  }
+  .hex .adr{color:var(--accent)}
+  .hex .b{cursor:help}
+  .hex .b:hover{background:var(--win-sel)}
+  .hex .chg{color:var(--danger); font-weight:700}
+
+  .statusline{
+    padding:5px 2px 2px;
+    font-size:11px;
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+    min-height:22px;
+    align-items:center;
+  }
+  .statusline .msg{color:var(--accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .statusline .msg.err{color:var(--danger)}
+  .statusline .lang-ind{font-size:11px; white-space:nowrap; color:var(--val)}
+
+  .note{font-size:10.5px; color:var(--muted); margin-top:4px; line-height:1.4}
+  .chk-inline{font-size:11px; color:var(--accent); display:flex; align-items:center; gap:3px; white-space:nowrap}
+  .chk-inline input{accent-color:var(--val); margin:0}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 上部ツールバー -->
+  <div class="topbar">
+    <div class="conn">
+      <span class="dot" id="connDot"></span>
+      <span id="connText">接続待ち...</span>
+    </div>
+    <div class="top-btns">
+      <button id="btnAuto" class="active" title="500msごとにRAMを自動同期">自動:ON</button>
+      <button id="btnReload" title="手動で再読込">読込</button>
+      <button id="btnPause" title="openMSXの一時停止を切替">PAUSE</button>
+      <button id="btnHeal" title="体力・魔力を全快し、毒・空腹・眠気・移動不能・魔法封印を解除">完全回復</button>
+      <button id="btnTheme" title="画面の配色を切り替え">色:実機</button>
+    </div>
+  </div>
+
+  <div class="outer-frame">
+    <!-- サマリー -->
+    <div class="summary">
+      <div class="sum-info">
+        <div>
+          <div class="sum-name" id="s_name">---</div>
+          <div class="sum-row"><span>職業</span><span class="sum-val" id="s_class">---</span></div>
+          <div class="sum-row"><span>レベル / 精神力</span><span class="sum-val" id="s_lvMind">0 / 0</span></div>
+          <div class="sum-row"><span>所持金</span><span class="sum-cyan" id="s_gold">$0</span></div>
+        </div>
+        <div class="sum-meta">
+          <div class="sum-row">
+            <span>Day <span class="sum-val" id="s_day">1</span> <span class="sum-val" id="s_time">0:00</span></span>
+            <span class="sum-cyan" id="s_pos">地上 (0,0)</span>
+          </div>
+          <div class="badges" id="s_badges"></div>
+        </div>
+      </div>
+      <div class="black-win">
+        <div class="gauge-item">
+          <div class="gauge-head"><span>Life</span><span class="sum-val" id="g_lifeTxt">0/0</span></div>
+          <div class="gauge-track"><div class="gauge-fill life" id="g_life"></div></div>
+          <div class="gauge-scale"></div>
+        </div>
+        <div class="gauge-item">
+          <div class="gauge-head"><span>Attack point</span><span class="sum-cyan" id="g_atkTxt">0</span></div>
+          <div class="gauge-track"><div class="gauge-fill atk" id="g_atk"></div></div>
+          <div class="gauge-scale"></div>
+        </div>
+        <div class="gauge-item">
+          <div class="gauge-head"><span>Magic point</span><span class="sum-val" id="g_mpTxt">0/0</span></div>
+          <div class="gauge-track"><div class="gauge-fill mp" id="g_mp"></div></div>
+          <div class="gauge-scale"></div>
+        </div>
+        <div class="gauge-item">
+          <div class="gauge-head"><span>Armor class</span><span class="sum-val" id="g_armTxt">0</span></div>
+          <div class="gauge-track"><div class="gauge-fill arm" id="g_arm"></div></div>
+          <div class="gauge-scale"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5タブ -->
+    <div class="tabs">
+      <button class="tab sel" data-tab="status">ステータス</button>
+      <button class="tab" data-tab="equip">装備・所持</button>
+      <button class="tab" data-tab="world">探索・状態</button>
+      <button class="tab" data-tab="progress">進行・入手</button>
+      <button class="tab" data-tab="detail">詳細・Hex</button>
+    </div>
+
+    <!-- タブ1: ステータス -->
+    <div class="pane sel" id="pane_status">
+      <div class="win">
+        <div class="win-title">基本情報 <span class="sub">D004H–D041H</span></div>
+        <div class="rows">
+          <div class="fld">
+            <label>
+              <span>名前 <span class="rng">+00</span></span>
+              <span class="meter" id="nameMeter">0.0/8.0 (0/16B)</span>
+            </label>
+            <div class="inline-row">
+              <input type="text" id="f_name" class="wname">
+              <button id="btnNameApply">反映</button>
+            </div>
+          </div>
+          <div class="fld">
+            <label>職業 <span class="rng">+13</span></label>
+            <select id="f_class" style="width:11.8em"></select>
+          </div>
+          <div class="fld">
+            <label>初期職業 <span class="rng">+3D</span> <span id="initClassHint" class="rng"></span></label>
+            <select id="f_initClass" style="width:13.2em" title="キャラ作成時の職業（昇格後も不変）。僧侶・修道士は魔道師の館の習得EXPが半額"></select>
+          </div>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>レベル <span class="rng">+12</span></label><input type="number" id="f_level" min="0" max="255" class="w3"></div>
+          <div class="fld"><label>魔法Lv <span class="rng">+24</span></label><input type="number" id="f_magicLv" min="0" max="12" class="w2" title="習得済み魔法の数（0〜12）。5以上で宝箱の魔法解除（調査）が使用可能"></div>
+          <div class="fld">
+            <label>妖精 <span class="rng">+3B</span></label>
+            <button id="btnFairy" class="mini">OFF</button>
+          </div>
+          <div class="fld">
+            <label>怪物 <span class="rng">+3C (5–24)</span></label>
+            <div class="inline-row">
+              <button id="btnMonster" class="mini">OFF</button>
+              <input type="number" id="f_monsterVal" min="0" max="255" class="w2" title="作成時は5〜24が格納(0以外で怪物扱い)">
+            </div>
+          </div>
+          <div class="fld">
+            <label>クリア済 <span class="rng">+FC/FB</span></label>
+            <button id="btnClear" class="mini">OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">体力・魔力・精神力・経験値</div>
+        <div class="rows">
+          <div class="fld"><label>体力(現在) <span class="rng">+16</span></label><input type="number" id="f_lifeCur" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>体力(最大) <span class="rng">+14</span></label><input type="number" id="f_lifeMax" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>危険体力 <span class="rng">+18</span></label><input type="number" id="f_lifeDng" min="0" max="65535" class="w5" title="Lv20以下の体力成長基準値。現在体力が「危険体力÷2+1」未満で危険表示、光線銃(×10)/振動波(×2)の基準"></div>
+          <div class="fld"><label>魔力(現在) <span class="rng">+20</span></label><input type="number" id="f_mpCur" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>魔力(最大) <span class="rng">+1E</span></label><input type="number" id="f_mpMax" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>MP増加基準 <span class="rng">+22 (2B)</span></label><input type="number" id="f_mpGrow" min="0" max="65535" class="w5" title="Lv20以下のレベルアップ時に最大MPを増やす基準値（幸運基礎値で揺らぐ）"></div>
+        </div>
+        <div class="rows">
+          <div class="fld">
+            <label>精神力 <span class="rng">+34</span> <span id="mindAlign" class="bdg">中庸</span></label>
+            <input type="number" id="f_mind" min="0" max="255" class="w3" title="善悪度（0〜32:悪 / 33〜65:中庸 / 66以上:善）。66以上で聖なる光・VIPカード・ガイザック戦ダメージ有効、買値にも影響">
+          </div>
+          <div class="fld">
+            <label>経験値 <span class="rng">+35 (999999超は表示崩れ)</span></label>
+            <input type="number" id="f_exp" min="0" max="16777215" class="w8">
+          </div>
+          <div class="fld">
+            <label>次Lv必要EXP <span class="rng">+38</span></label>
+            <div class="inline-row">
+              <input type="number" id="f_nextExp" min="0" max="65535" class="w5">
+              <button id="btnCalcExp" class="mini" title="現在レベルから Lv²×100 (上限65535) を計算">計算</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">
+          <span>能力値 <span class="sub">各 0–255</span></span>
+          <div class="inline-row">
+            <label class="chk-inline" title="装備・基礎値・使いこなす重量の変更時に攻撃/防御/実効機敏さ/リーチ/同時発射上限を同時再計算して書き込みます">
+              <input type="checkbox" id="chkAutoStat_s" class="chk-auto-stat" checked>能力自動再計算
+            </label>
+            <label class="chk-inline" title="腕力変更時に持てる/使いこなす重量を、所持品・金貨・持てる重量変更時に総重量と重さレベルを同時再計算して書き込みます">
+              <input type="checkbox" id="chkAutoWeight_s" class="chk-auto-weight" checked>重量自動再計算
+            </label>
+            <button id="btnRecalcStat" class="mini active" title="装備・基礎値・使いこなす重量から攻撃/防御/実効機敏さ/リーチ/同時発射上限を再計算">能力再計算</button>
+            <button id="btnRecalcWeightStat" class="mini" title="腕力・所持品・金貨から持てる/使いこなす/総重量と重さレベルを再計算">重量再計算</button>
+          </div>
+        </div>
+        <div class="stat-cols">
+          <table class="stat-tbl">
+            <thead><tr><th>項目</th><th>現在</th><th>基礎</th></tr></thead>
+            <tbody id="statBodyL"></tbody>
+          </table>
+          <table class="stat-tbl">
+            <thead><tr><th>項目</th><th>現在</th><th>基礎</th></tr></thead>
+            <tbody id="statBodyR"></tbody>
+          </table>
+        </div>
+        <div class="agi-bar">
+          <span style="font-weight:700;padding-bottom:3px">機敏さ <span class="rng">(3B構成)</span></span>
+          <div class="fld"><label>実効値 <span class="rng">+29</span></label><input type="number" id="f_agiEff" min="0" max="255" class="w3" title="敵攻撃の回避判定に使用（素の値−装備総重量kg、夜間は半減）"></div>
+          <div class="fld"><label>素の値 <span class="rng">+2A</span></label><input type="number" id="f_agiRaw" min="0" max="255" class="w3" title="レベルアップで成長する素の機敏さ。装備再計算時に装備重量(kg)を引いて実効値を算出"></div>
+          <div class="fld"><label>初期値 <span class="rng">+2B</span></label><input type="number" id="f_agiInit" min="0" max="255" class="w3" title="キャラ作成時の初期値（固定）。Lv20以下の機敏さ成長計算の基準"></div>
+        </div>
+        <div class="agi-bar">
+          <span style="font-weight:700;padding-bottom:3px">重量 <span class="rng">(g)</span></span>
+          <div class="fld"><label>持てる重量 <span class="rng">+3E</span></label><input type="number" id="f_wHaveStat" min="0" max="65535" class="w5" title="腕力(現在)×140g。総重量がこれ以上になると超過分に応じて重さレベルが上昇"></div>
+          <div class="fld"><label>使いこなす重量 <span class="rng">+40</span></label><input type="number" id="f_wMasterStat" min="0" max="65535" class="w5" title="腕力(現在)×42+500g。装備武器の重さがこれ以上だと超過500gごとに現在攻撃値が半減"></div>
+          <div class="fld"><label>重さレベル <span class="rng">+46</span></label><div class="inline-row"><input type="number" id="f_wStageStat" min="0" max="255" class="w3" title="0:通常(1/2) / 1:軽超過(1/4) / 3:中超過(1/8) / 255:重超過(1/256)"><button id="btnWeightLv0Stat" class="mini" title="重さレベルを0（移動速度ペナルティなし）にする">→0</button></div></div>
+          <span id="statWeightRef" style="color:var(--accent);font-size:11px;padding-bottom:3px">総重量: 0g (0%)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- タブ2: 装備・所持 -->
+    <div class="pane" id="pane_equip">
+      <div class="win">
+        <div class="win-title">
+          <span>装備・戦闘レンジ</span>
+          <div class="inline-row">
+            <label class="chk-inline" title="装備・基礎値・使いこなす重量の変更時に攻撃/防御/実効機敏さ/リーチ/同時発射上限を同時再計算して書き込みます">
+              <input type="checkbox" id="chkAutoStat_e" class="chk-auto-stat" checked>能力自動再計算
+            </label>
+            <label class="chk-inline" title="腕力変更時に持てる/使いこなす重量を、所持品・金貨・持てる重量変更時に総重量と重さレベルを同時再計算して書き込みます">
+              <input type="checkbox" id="chkAutoWeight_e" class="chk-auto-weight" checked>重量自動再計算
+            </label>
+            <button id="btnRecalcStatEquip" class="mini active" title="装備・基礎値・使いこなす重量から攻撃/防御/実効機敏さ/リーチ/同時発射上限を再計算">能力再計算</button>
+          </div>
+        </div>
+        <div class="grid4">
+          <div class="fld" style="align-items:stretch"><label>武器 <span class="rng">+93</span></label><select id="f_weapon"></select></div>
+          <div class="fld" style="align-items:stretch"><label>鎧 <span class="rng">+94 (FF=宇宙服)</span></label><select id="f_armor" title="1〜6:通常鎧 / 255(FFH):宇宙服（防御+40固定・盾兜と排他・機敏計算は5kg換算）"></select></div>
+          <div class="fld" style="align-items:stretch"><label>盾 <span class="rng">+95</span></label><select id="f_shield"></select></div>
+          <div class="fld" style="align-items:stretch"><label>兜 <span class="rng">+96</span></label><select id="f_helmet"></select></div>
+        </div>
+        <div class="rows" style="margin-top:6px">
+          <div class="fld"><label>直接攻撃距離 <span class="rng">+97</span></label><input type="number" id="f_dirLen" min="0" max="255" class="w3" title="近接武器のリーチ（半キャラ単位、未装備時1）"></div>
+          <div class="fld"><label>飛び道具距離 <span class="rng">+98</span></label><input type="number" id="f_flyLen" min="0" max="255" class="w3" title="飛び道具の射程（半キャラ単位、未装備・近接専用は0、偉大な弓は99）"></div>
+          <div class="fld"><label>同時発射上限 <span class="rng">+99</span></label><input type="number" id="f_maxBullets" min="0" max="255" class="w3" title="画面上に同時存在できるプレイヤー飛び道具の最大数（最大3）"></div>
+          <div class="fld"><label>連射ウェイト <span class="rng">+B8</span></label><input type="number" id="f_rapidWait" min="0" max="255" class="w3" title="連続攻撃の待機ループ数（通常10、戦士の石使用中で0＝連射可）"></div>
+        </div>
+        <div class="note">※「能力自動再計算」ONで攻撃/防御/機敏/距離/発射上限を、「重量自動再計算」ONで総重量・重さレベルを即時反映できます（見た目グラフィックの更新のみゲーム内着脱時）。</div>
+      </div>
+
+      <div class="win">
+        <div class="win-title"><span>所持品 (20枠) <span class="rng">+47–82</span></span> <span class="sub" id="itemCountTxt">0 / 20</span></div>
+        <div class="item-list" id="itemList"></div>
+        <div class="slot-editor">
+          <div class="slot-editor-head">
+            <span id="slotEditTitle">選択中: 枠 #1 (+47H–49H)</span>
+            <label class="chk-inline" title="戦士の石・雲の石・バラリスの像・次元のお守りの専用フラグも同時更新">
+              <input type="checkbox" id="chkSyncSpecial" checked>専用フラグ連動
+            </label>
+          </div>
+          <div class="edit-row">
+            <select id="editCat" style="flex:0 0 102px">
+              <option value="all">すべて</option>
+              <option value="weapon">武器</option>
+              <option value="armor">防具</option>
+              <option value="consumable">回復・道具</option>
+              <option value="key">貴重品</option>
+            </select>
+            <input type="text" id="editFilter" placeholder="絞り込み...">
+            <button id="btnSlotUp" title="1つ上と入替">↑</button>
+            <button id="btnSlotDown" title="1つ下と入替">↓</button>
+          </div>
+          <div class="edit-row">
+            <select id="editItemSel"></select>
+          </div>
+          <div class="edit-row">
+            <span style="font-size:11.5px">個数</span>
+            <input type="number" id="editItemCnt" value="1" min="0" max="255" class="w3">
+            <label class="chk-inline"><input type="checkbox" id="editItemUse">使用中</label>
+            <span style="flex:1"></span>
+            <button id="btnSlotApply" class="active">書き換え</button>
+            <button id="btnSlotClear" class="warn">空欄</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">
+          <span>重量・金貨</span>
+          <button id="btnRecalcWeight" class="mini" title="腕力・所持品・金貨から持てる/使いこなす/総重量と重さレベルを再計算">重量再計算</button>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>持てる重量 <span class="rng">+3E</span></label><input type="number" id="f_wHave" min="0" max="65535" class="w5" title="腕力(現在)×140g。総重量がこれ以上になると超過分に応じて重さレベルが上昇"></div>
+          <div class="fld"><label>使いこなす重量 <span class="rng">+40</span></label><input type="number" id="f_wMaster" min="0" max="65535" class="w5" title="腕力(現在)×42+500g。装備武器の重さがこれ以上だと超過500gごとに現在攻撃値が半減"></div>
+          <div class="fld"><label>総重量 <span class="rng">+42</span></label><input type="number" id="f_wAll" min="0" max="65535" class="w5" title="所持品20枠と金貨(1枚10g)の合計重量。持てる重量以上になると移動が遅くなる"></div>
+          <div class="fld"><label>重さレベル <span class="rng">+46</span></label><div class="inline-row"><input type="number" id="f_wStage" min="0" max="255" class="w3" title="0:通常(1/2) / 1:軽超過(1/4) / 3:中超過(1/8) / 255:重超過(1/256)"><button id="btnWeightLv0" class="mini" title="重さレベルを0（移動速度ペナルティなし）にする">→0</button></div></div>
+        </div>
+        <div class="rows">
+          <div class="fld" style="flex:1;min-width:140px;align-items:stretch">
+            <div class="wbar-wrap">
+              <div class="wbar-txt" id="wbarPct">重量 0%</div>
+              <div class="wbar-track">
+                <div class="wbar-fill" id="wbarFill"></div>
+                <div class="wbar-mark" id="wbarMark" title="使いこなす重量"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>$10金貨 <span class="rng">+83</span></label><input type="number" id="f_c10" min="0" max="255" class="w3" title="1枚10gとして総重量に加算（最大255枚）"></div>
+          <div class="fld"><label>$100金貨 <span class="rng">+84</span></label><input type="number" id="f_c100" min="0" max="255" class="w3" title="1枚10gとして総重量に加算（最大255枚）"></div>
+          <div class="fld"><label>$1000金貨 <span class="rng">+85</span></label><input type="number" id="f_c1000" min="0" max="255" class="w3" title="1枚10gとして総重量に加算（最大255枚）"></div>
+          <div class="fld" style="flex:1;align-items:flex-end"><label>合計金額</label><div class="gold-box" id="goldTotalTxt">$0</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- タブ3: 探索・状態 -->
+    <div class="pane" id="pane_world">
+      <div class="win">
+        <div class="win-title">
+          <span>状態異常・生活</span>
+          <button id="btnCureAll" class="mini active">状態異常を全解除</button>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>毒 <span class="rng">+A7</span></label><button id="btnPoison" class="mini">OFF</button></div>
+          <div class="fld"><label>空腹 <span class="rng">+AE</span></label><button id="btnHunger" class="mini">OFF</button></div>
+          <div class="fld"><label>食事経過 <span class="rng">+AF (360)</span></label><input type="number" id="f_mealCnt" min="0" max="65535" class="w5" title="1分ごとに+1。360(6時間)で食料を自動消費、食料なしだと空腹になり以後16分ごとにレベル分ダメージ"></div>
+          <div class="fld"><label>活動時間 <span class="rng">+B1 (16h眠い)</span></label><input type="number" id="f_awake" min="0" max="255" class="w3" title="1時間ごとに+1。16時間以上で「眠い」＆実効腕力低下、48時間以上で実効腕力1（宿泊・キャンプで0）"></div>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>移動不能 <span class="rng">+A8</span></label><button id="btnBind" class="mini">OFF</button></div>
+          <div class="fld"><label>残入力回数 <span class="rng">+A9</span></label><input type="number" id="f_bindCnt" min="0" max="255" class="w3" title="移動不能を解除するまでに必要な残り方向入力回数（発生時20）"></div>
+          <div class="fld"><label>魔法封印 <span class="rng">+AB</span></label><input type="number" id="f_silence" min="0" max="255" class="w3" title="0以外の間は魔法使用不可（毎分-1、幻聴の罠で1が設定される）"></div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">時刻・ランプ・一時効果 <span class="sub">共通ワーク DABFH / DACCH–DAD1H</span></div>
+        <div class="rows">
+          <div class="fld"><label>時 <span class="rng">+B2</span></label><input type="number" id="f_hour" min="0" max="23" class="w2"></div>
+          <div class="fld"><label>分 <span class="rng">+B3</span></label><input type="number" id="f_min" min="0" max="59" class="w2"></div>
+          <div class="fld"><label>経過日数 <span class="rng">+B5 (2B)</span></label><input type="number" id="f_days" min="0" max="65535" class="w5"></div>
+          <div class="fld">
+            <label>昼夜区分 <span class="rng">DACD</span></label>
+            <select id="w_dayNight" style="width:9.5em" title="0:夜（20:00〜4:59・防御力と機敏さが半減） / 1:朝夕・起床 / 2:昼（7:00〜17:59）">
+              <option value="0">0: 夜 (防御/機敏半減)</option>
+              <option value="1">1: 朝夕・起床</option>
+              <option value="2">2: 昼</option>
+            </select>
+          </div>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>オイル残量 <span class="rng">+86</span></label><input type="number" id="f_oil" min="0" max="255" class="w3" title="ランプ点灯中は4分ごとに-1（通常・スーパーとも消費速度は同じ）。20未満で警告、0で消灯"></div>
+          <div class="fld"><label>スーパーオイル <span class="rng">+87</span></label><button id="btnSuperOil" class="mini" title="ランプ点灯時の可視範囲を切り替え（通常:1キャラ分 / スーパー:2キャラ分）">OFF</button></div>
+          <div class="fld"><label>点灯中 <span class="rng">DAD0</span></label><button id="btnLampOn" class="mini" title="ランプ点灯状態（点灯中のみ4分ごとにオイル残量を消費）">OFF</button></div>
+          <div class="fld">
+            <label>可視範囲 <span class="rng">+9F</span></label>
+            <select id="f_sight" style="width:10.5em" title="暗い洞窟（慰霊・禁断の洞窟）での可視範囲テーブル切替">
+              <option value="0">0: 全体</option>
+              <option value="1">1: スーパーオイル</option>
+              <option value="2">2: オイル</option>
+              <option value="3">3: 暗闇</option>
+            </select>
+          </div>
+        </div>
+        <div class="subhead">
+          <span>魔法持続時間・その他カウンタ</span>
+          <button id="btnMaxBuffs" class="mini active">3魔法を240分延長</button>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>無敵(分) <span class="rng">DABF</span></label><input type="number" id="w_invinc" min="0" max="255" class="w3"></div>
+          <div class="fld"><label>防衛(分) <span class="rng">DACE</span></label><input type="number" id="w_protect" min="0" max="255" class="w3"></div>
+          <div class="fld"><label>攻撃(分) <span class="rng">DACF</span></label><input type="number" id="w_enhance" min="0" max="255" class="w3"></div>
+          <div class="fld"><label>悪怪物撃破 <span class="rng">DACC</span></label><input type="number" id="w_evilKill" min="0" max="255" class="w2" title="悪属性の怪物撃破数 (10体で精神力+1)"></div>
+          <div class="fld"><label>VIP回数 <span class="rng">DAD1</span></label><input type="number" id="w_vipCnt" min="0" max="255" class="w2" title="VIPカード使用回数 (上限10回)"></div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">現在位置・宇宙・退避位置</div>
+        <div class="rows">
+          <div class="fld">
+            <label>マップ <span class="rng">+9B</span></label>
+            <select id="f_mapSel" style="width:14em"></select>
+          </div>
+          <div class="fld"><label>キー <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3" title="マップ内の現在画面番号（イベント照合キー）。画面端移動で±1または±横画面数だけ変化"></div>
+          <div class="fld"><label>座標Y <span class="rng">+A1</span></label><input type="number" id="f_posY" min="0" max="255" class="w2"></div>
+          <div class="fld"><label>座標X <span class="rng">+A2</span></label><input type="number" id="f_posX" min="0" max="255" class="w2"></div>
+          <div class="fld">
+            <label>向き <span class="rng">+A4</span></label>
+            <select id="f_dir" style="width:5.2em">
+              <option value="1">1:上</option>
+              <option value="2">2:下</option>
+              <option value="4">4:左</option>
+              <option value="8">8:右</option>
+            </select>
+          </div>
+          <div class="fld"><label>階数 <span class="rng">+C0</span></label><input type="number" id="f_floor" min="0" max="255" class="w3" title="ハーベルの塔・地下マップの現在階数（エレベーター行き先や魔法「深度」の表示に使用）"></div>
+        </div>
+        <div class="rows">
+          <div class="fld">
+            <label>宇宙座標 Y / X <span class="rng">+C1 / +C2</span></label>
+            <div class="inline-row">
+              <input type="number" id="f_spaceY" min="0" max="31" class="w2" title="宇宙Y (+C1H)">
+              <input type="number" id="f_spaceX" min="0" max="31" class="w2" title="宇宙X (+C2H)">
+            </div>
+          </div>
+          <div class="fld">
+            <label>目的地 Y / X <span class="rng">+C3 / +C4</span></label>
+            <div class="inline-row">
+              <input type="number" id="f_destY" min="0" max="255" class="w3" title="目的地Y (+C3H)">
+              <input type="number" id="f_destX" min="0" max="255" class="w3" title="目的地X (+C4H)">
+            </div>
+          </div>
+        </div>
+        <div class="subhead"><span>退避位置 (魔法「移動」・脱出時の帰還先)</span></div>
+        <div class="rows">
+          <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:13em"></select></div>
+          <div class="fld"><label>キー <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3"></div>
+          <div class="fld"><label>Y <span class="rng">+BB</span></label><input type="number" id="f_savY" min="0" max="255" class="w2"></div>
+          <div class="fld"><label>X <span class="rng">+BC</span></label><input type="number" id="f_savX" min="0" max="255" class="w2"></div>
+          <div class="fld">
+            <label>向き <span class="rng">+BD</span></label>
+            <select id="f_savDir" style="width:5em">
+              <option value="1">1:上</option>
+              <option value="2">2:下</option>
+              <option value="4">4:左</option>
+              <option value="8">8:右</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- タブ4: 進行・宝箱 -->
+    <div class="pane" id="pane_progress">
+      <div class="win">
+        <div class="win-title">イベント進行・アイテム同期フラグ</div>
+        <div class="rows" style="margin-bottom:6px">
+          <div class="fld">
+            <label><span id="lblDragon">ドラゴンの牙進行</span> <span class="rng">+88</span></label>
+            <select id="f_dragon" style="width:16em">
+              <option value="0">0: 未発生</option>
+              <option value="1">1: マッドドラゴン撃破</option>
+              <option value="2">2: 完了 (宝物庫許可)</option>
+            </select>
+          </div>
+        </div>
+        <div class="subhead"><span>ストーリー・施設フラグ</span></div>
+        <div class="flag-grid" id="storyFlagGrid"></div>
+        <div class="subhead"><span>所持アイテム同期フラグ (専用領域)</span></div>
+        <div class="flag-grid" id="itemSyncFlagGrid"></div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">
+          <span>聖なる光 (禁断の洞窟 10箇所) <span class="rng">+F0–FA</span></span>
+          <div class="inline-row">
+            <span class="sub" id="lightCountTxt">達成: 0 / 10</span>
+            <button id="btnLightsAll" class="mini active">全ON</button>
+            <button id="btnLightsNone" class="mini warn">全OFF</button>
+          </div>
+        </div>
+        <div class="light-grid" id="lightGrid"></div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">
+          <span>マップ上の配置アイテム (全40箇所) <span class="rng">+C5–EC</span></span>
+          <span class="sub" id="chestCountTxt">0 / 40</span>
+        </div>
+        <div class="edit-row" style="margin-bottom:5px">
+          <select id="chestAreaFilter" style="flex:1"></select>
+          <button id="btnChestAllOn" class="mini" title="選択中エリアの項目を全て入手済にする">全て入手済</button>
+          <button id="btnChestAllOff" class="mini warn" title="選択中エリアの項目を全て未入手にする">全て未入手</button>
+        </div>
+        <div class="chest-list" id="chestList"></div>
+      </div>
+    </div>
+
+    <!-- タブ5: 詳細・Hex -->
+    <div class="pane" id="pane_detail">
+      <div class="win">
+        <div class="win-title">システム設定 <span class="sub">D000H–D003H (即時反映)</span></div>
+        <div class="rows">
+          <div class="fld"><label>BGM抑止 <span class="rng">D000</span></label><button id="btnBgmMute" class="mini" title="ONにすると次のBGM再生・切替時からBGMが鳴らなくなります（再生中の曲は即時停止せず、効果音には影響しません）">OFF</button></div>
+          <div class="fld">
+            <label>表示言語 <span class="rng">D001</span></label>
+            <select id="s_langSel" style="width:10.5em" title="0:日本語のみ / 1:システム英語＋会話日本語 / 2:英語のみ（ライブエディタ上のアイテム名も英語表示に切替）">
+              <option value="0">0: 日本語のみ</option>
+              <option value="1">1: 英語＋日本語</option>
+              <option value="2">2: 英語のみ</option>
+            </select>
+          </div>
+          <div class="fld">
+            <label>ゲームスピード <span class="rng">D003 (0速–15遅)</span></label>
+            <input type="number" id="s_speed" min="0" max="15" class="w2" title="0(最速)〜15(最遅)、初期値3。1ループあたり最低「設定値+1」フレーム待機">
+          </div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">低レベル内部ワーク</div>
+        <div class="rows">
+          <div class="fld"><label>キャラ番号 <span class="rng">+A0</span></label><input type="number" id="f_charIdx" min="0" max="3" class="w2" title="セーブスロット番号（0〜3）。宿泊・キャンプ時の保存先枠を決定"></div>
+          <div class="fld"><label>移動周期 <span class="rng">+11</span></label><input type="number" id="f_moveSkip" min="0" max="255" class="w3" title="毎ループ+1され、偶数時は移動スキップ・奇数時は(値>>1)と重さレベル(+46)のANDが0のときだけ移動"></div>
+          <div class="fld"><label>直前キー <span class="rng">+9C</span></label><input type="number" id="f_prevKey" min="0" max="255" class="w3" title="直前にいた画面のイベントキー(+9A)の退避値。画面端で引き返したかの判定に使用"></div>
+          <div class="fld"><label>横画面数 <span class="rng">+9E</span></label><input type="number" id="f_mapCols" min="0" max="255" class="w3" title="現在マップの横方向画面数。画面上下端の移動時にキー(+9A)をこの値だけ増減する"></div>
+          <div class="fld"><label>仮の向き <span class="rng">+A3</span></label><input type="number" id="f_tmpDir" min="0" max="255" class="w2" title="移動判定・イベント時に先行設定される向き（1:上 / 2:下 / 4:左 / 8:右）。確定後に現在の向き(+A4)へ複写"></div>
+          <div class="fld"><label>歩行アニメ <span class="rng">+A5</span></label><input type="number" id="f_walkAnim" min="0" max="255" class="w3" title="移動のたびに+1（宇宙マップ除く）。ビット0の偶奇で足踏みパターンを切り替え"></div>
+        </div>
+        <div class="rows">
+          <div class="fld"><label>前回入力方向 <span class="rng">+AA</span></label><input type="number" id="f_bindDir" min="0" max="255" class="w2" title="移動不能中に前回入力した方向ビット（同一方向の押しっぱなしによる連続減算を防止）"></div>
+          <div class="fld"><label>1分周期 <span class="rng">+B4</span></label><input type="number" id="f_subTick" min="0" max="255" class="w3" title="20ループごとにゲーム内1分経過するサブカウンタ"></div>
+          <div class="fld"><label>乱数状態 <span class="rng">+B9</span></label><input type="number" id="f_rndState" min="0" max="255" class="w3" title="乱数生成ルーチンが読み書きする状態値（エンディング認定コードの鍵にも使用）"></div>
+          <div class="fld"><label>MSX2乱数 <span class="rng">+FD (2B)</span></label><input type="number" id="f_msx2Rnd" min="0" max="65535" class="w5" title="MSX2版の乱数ルーチンが参照する2バイトカウンタ（MSX1版では未使用）"></div>
+          <div class="fld"><label>攻撃中/SUM <span class="rng">+FF</span></label><input type="number" id="f_tailByte" min="0" max="255" class="w3" title="セーブ上はチェックサム位置だが、プレイ中はプレイヤー攻撃動作中フラグ（0:通常 / 1:攻撃中）に流用"></div>
+        </div>
+        <div class="note" id="workRefTxt">被ダメ硬直(DABE): 0 / 毒間隔(DACB): 0 / オイル間隔(DAD6): 0</div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">RAM ライブダンプ <span class="sub">D004H–D103H (ホバーで項目名表示)</span></div>
+        <div class="hex" id="hexDump"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="statusline">
+    <span class="msg" id="logMsg">openMSX へ接続中...</span>
+    <span class="lang-ind" id="langInd">LANG: ---</span>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ===== ゲーム定数（最新解析準拠） =====
+const FONT = [
+  " !\"#$%&'()*+,-./0123456789:;<=>?",
+  "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[¥]^_",
+  "`abcdefghijklmnopqrstuvwxyz{|}~-",
+  "♠♥♣♦○●をぁぃぅぇぉゃゅょっ",
+  "❼あいうえおかきくけこさしすせそ",
+  "Ⅲ。「」、・ヲァィゥェォャュョッ",
+  "ーアイウエオカキクケコサシスセソ",
+  "タチツテトナニヌネノハヒフヘホマ",
+  "ミムメモヤユヨラリルレロワン゛゜",
+  "たちつてとなにぬねのはひふへほま",
+  "みむめもやゆよらりるれろわん"
+].join("");
+
+const HW = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝｧｨｩｪｫｬｭｮｯ｡｢｣､･ｰﾞﾟ";
+const FW = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワンァィゥェォャュョッ。「」、・ー゛゜";
+const DAKU = {"ガ":"カ゛","ギ":"キ゛","グ":"ク゛","ゲ":"ケ゛","ゴ":"コ゛","ザ":"サ゛","ジ":"シ゛","ズ":"ス゛","ゼ":"セ゛","ゾ":"ソ゛","ダ":"タ゛","ヂ":"チ゛","ヅ":"ツ゛","デ":"テ゛","ド":"ト゛","バ":"ハ゛","ビ":"ヒ゛","ブ":"フ゛","ベ":"ヘ゛","ボ":"ホ゛","パ":"ハ゜","ピ":"ヒ゜","プ":"フ゜","ペ":"ヘ゜","ポ":"ホ゜","ヴ":"ウ゛","が":"か゛","ぎ":"き゛","ぐ":"く゛","げ":"け゛","ご":"こ゛","ざ":"さ゛","じ":"し゛","ず":"す゛","ぜ":"せ゛","ぞ":"そ゛","だ":"た゛","ぢ":"ち゛","づ":"つ゛","で":"て゛","ど":"と゛","ば":"は゛","び":"ひ゛","ぶ":"ふ゛","べ":"へ゛","ぼ":"ほ゛","ぱ":"は゜","ぴ":"ひ゜","ぷ":"ふ゜","ぺ":"へ゜","ぽ":"ほ゜"};
+
+const CLASSES = [
+  ["戦士","Fighter"],["強盗","Robber"],["僧侶","Priest"],["修道士","Monk"],
+  ["強者","Warrior"],["盗賊","Thief"],["僧正","Bishop"],["僧正","Bishop"],["英雄","Hero"]
+];
+
+const ITEMS_JP = ["ナイフ","短剣","長剣","聖なる剣","銀製の剣","炎の剣","光の剣","スリング","やり","小型の弓","偉大な弓","こん棒","オノ","戦闘用のオノ","革の服","鎖かたびら","鋼製のヨロイ","銀製のヨロイ","魔法のヨロイ","妖精のヨロイ","盾","精神の盾","鋼製の盾","命の盾","妖精の盾","かぶと","和風かぶと","星飾りのかぶと","妖精のかぶと","体力回復剤","解毒剤","薬草","+3体力回復剤","+5体力回復剤","完全体力回復剤","ソーマの杯","まやかしの薬","両替機","神の十字架","戦士の石","キャンプの道具","真夜中の目","魔法のお守り","食料","ランプ","オイル","スーパーオイル","$10金貨","$100金貨","$1000金貨","VIPカード","ニベアんクリーム","熱田神宮のお守り","由美ちゃん人形","T&Eパック","おどレーター","漬物の石","太陽のオイル","ドラゴンの牙","ジムの巻物","暗証カード","雲の石","角笛","バラリスの像","出口のお守り","宇宙コンパス","宇宙服","次元のお守り","聖水"];
+const ITEMS_EN = ["Dagger","Short Sword","Long Sword","Holy Sword","Silver Sword","Fire Sword","Laser Sword","Sling","Spear","Little Bow","Great Bow","Club","Axe","Battle Axe","Leather Suit","Chain Armor","Steel Armor","Silver Armor","Magic Armor","Fairy Armor","Shield","Mind Shield","Steel Shield","Life Shield","Fairy Shield","Helmet","Yamatec","Star Helmet","Fairy Helmet","Heal","Antidote","Herb","+3 Heal","+5 Heal","Max Heal","Cup of Soma","Phony medicine","Gold Exchanger","Cross of God","Stone of Fighter","Tool of Camp","Midnight eye","Amulet of Magic","Food","Lamp","Oil","Super oil","$10 Gold-Coin","$100 Gold-Coin","$1000 Gold-Coin","VIP Card","Cream of NIBEA'N","Amulet of ATSUTA","Doll of YUMI","T&E Package","Odo-Later","Stone of Pickles","Sun-Oil","Fang of Dragon","JIM's Scroll","ID-Card","Stone of Cloud","Bugle","Idol of VARALYS","Amulet of Exit","Space Compass","Space Suit","Amulet of DM.","Holy water"];
+
+const ITEM_WEIGHT = [
+  500,2000,4000,6000,8000,3000,3000,1000,3000,3000,6000,1000,5000,10000,
+  3000,5000,10000,20000,5000,10000,
+  2000,5000,10000,10000,10000,
+  1000,3000,5000,5000,
+  100,100,300,100,100,100,300,300,
+  500,1000,1000,5000,1000,1000,500,1000,500,500,10,10,10,
+  100,1000,1000,500,1000,1000,10000,500,
+  500,1000,100,200,500,500,500,1000,10000,500,500
+];
+
+// 武器性能 [攻撃力, 飛び道具固定値か, 直接距離, 飛距離, 同時発射上限] (0=未装備, 1..14)
+const WEAPON_SPEC = [
+  [0,false,1,0,0],
+  [7,false,1,0,0],[15,false,2,0,0],[30,false,3,0,0],[50,false,3,0,0],
+  [70,false,3,0,0],[50,false,2,15,2],[100,false,3,0,0],
+  [20,true,0,5,1],[30,true,0,10,2],[50,true,0,15,2],[180,true,0,99,3],
+  [10,false,1,0,0],[40,false,1,0,0],[80,false,1,0,0]
+];
+const ARMOR_DEF  = [0,10,20,40,80,30,60];
+const SHIELD_DEF = [0,5,10,20,30,40];
+const HELMET_DEF = [0,3,10,15,25];
+
+const MAP_NAMES = [
+  "地上","異次元","森の街","地下の街","水のお城","幻想の街","天空のお城",
+  "ハーベルの塔 1F","ハーベルの塔 2F","ハーベルの塔 3F","ハーベルの塔 4F","ハーベルの塔 5F","ハーベルの塔 6F",
+  "ハーベルの塔 7–30F","ハーベルの塔 31–190F","ハーベルの塔 191–196F","ハーベルの塔 197F",
+  "天空の街","ハーベルの塔 199F","ハーベルの塔 200F",
+  "慰霊の洞窟","禁断の洞窟 B1F","禁断の洞窟 B2F","宇宙空間","宇宙船",
+  "失われた宮殿 1F","失われた宮殿 2F","失われた宮殿 3F",
+  "時のとびら B1F","時のとびら B2F","時のとびら B3F","時のとびら B4F","時のとびら B5F","ガイザックの間"
+];
+
+// 2バイト対の能力値（機敏さは3バイト構成のため別枠）
+const STATS_PAIR = [
+  ["腕力",0x1C,0x1D,"攻撃命中と持てる/使いこなす重量の計算基準（活動時間16h以上で実効低下）","キャラ作成時の初期値（固定）。Lv20以下の攻撃値成長計算に使用"],
+  ["攻撃値",0x25,0x26,"与ダメージ計算に使用（基礎値＋武器＋戦士の石、武器重量超過で半減）","素の攻撃値。近接武器・炎の剣装備時の攻撃力計算の基準（飛び道具は固定値）"],
+  ["防御値",0x27,0x28,"被ダメージ軽減に使用（基礎値＋防具＋神の十字架、夜間は半減）","素の防御値。装備再計算時に防具・神の十字架を加算する基準"],
+  ["器用さ",0x2C,0x2D,"宝箱の物理罠解除に使用（現在値+乱数≧256で成功）","キャラ作成時の初期値（固定）。Lv20以下の器用さ成長計算の基準"],
+  ["教養",0x2E,0x2F,"防衛・攻撃・無敵の持続時間と宝箱の魔法解除に使用","キャラ作成時の初期値（固定）。Lv20以下の教養成長計算の基準"],
+  ["幸運",0x30,0x31,"宝箱の物理罠解除の乱数上限計算に使用","キャラ作成時の初期値（固定）。全能力の成長幅・与ダメ追加判定・物理罠解除に使用"],
+  ["魅力",0x32,0x33,"ステータス表示用の現在値（売買価格の計算は基礎値のみ参照）","キャラ作成時の初期値（固定）。ショップの買値・売値計算に使用（高いほど有利）"]
+];
+
+const NUMFIELDS = [
+  ["f_level",0x12,1,0,255,"レベル"],
+  ["f_monsterVal",0x3C,1,0,255,"怪物フラグ値"],
+  ["f_lifeCur",0x16,2,0,65535,"体力(現在)"],
+  ["f_lifeMax",0x14,2,0,65535,"体力(最大)"],
+  ["f_lifeDng",0x18,2,0,65535,"危険体力"],
+  ["f_mpCur",0x20,2,0,65535,"魔力(現在)"],
+  ["f_mpMax",0x1E,2,0,65535,"魔力(最大)"],
+  ["f_mpGrow",0x22,2,0,65535,"MP増加基準"],
+  ["f_magicLv",0x24,1,0,12,"魔法Lv"],
+  ["f_mind",0x34,1,0,255,"精神力"],
+  ["f_exp",0x35,3,0,16777215,"経験値"],
+  ["f_nextExp",0x38,2,0,65535,"次Lv必要EXP"],
+  ["f_agiEff",0x29,1,0,255,"機敏さ(実効値)"],
+  ["f_agiRaw",0x2A,1,0,255,"機敏さ(素の値)"],
+  ["f_agiInit",0x2B,1,0,255,"機敏さ(初期値)"],
+  ["f_dirLen",0x97,1,0,255,"直接攻撃距離"],
+  ["f_flyLen",0x98,1,0,255,"飛び道具距離"],
+  ["f_maxBullets",0x99,1,0,255,"同時発射上限"],
+  ["f_rapidWait",0xB8,1,0,255,"連射ウェイト"],
+  ["f_wHave",0x3E,2,0,65535,"持てる重量"],
+  ["f_wHaveStat",0x3E,2,0,65535,"持てる重量"],
+  ["f_wMaster",0x40,2,0,65535,"使いこなす重量"],
+  ["f_wMasterStat",0x40,2,0,65535,"使いこなす重量"],
+  ["f_wAll",0x42,2,0,65535,"道具総重量"],
+  ["f_wStage",0x46,1,0,255,"重さレベル"],
+  ["f_wStageStat",0x46,1,0,255,"重さレベル"],
+  ["f_c10",0x83,1,0,255,"$10金貨"],
+  ["f_c100",0x84,1,0,255,"$100金貨"],
+  ["f_c1000",0x85,1,0,255,"$1000金貨"],
+  ["f_mealCnt",0xAF,2,0,65535,"食事経過"],
+  ["f_awake",0xB1,1,0,255,"活動時間"],
+  ["f_bindCnt",0xA9,1,0,255,"移動不能中の残入力回数"],
+  ["f_silence",0xAB,1,0,255,"魔法封印"],
+  ["f_hour",0xB2,1,0,23,"時刻(時)"],
+  ["f_min",0xB3,1,0,59,"時刻(分)"],
+  ["f_days",0xB5,2,0,65535,"経過日数"],
+  ["f_oil",0x86,1,0,255,"オイル残量"],
+  ["f_evKey",0x9A,1,0,255,"イベントキー"],
+  ["f_posY",0xA1,1,0,255,"座標Y"],
+  ["f_posX",0xA2,1,0,255,"座標X"],
+  ["f_floor",0xC0,1,0,255,"階数"],
+  ["f_spaceY",0xC1,1,0,31,"宇宙座標Y"],
+  ["f_spaceX",0xC2,1,0,31,"宇宙座標X"],
+  ["f_destY",0xC3,1,0,255,"目的地Y"],
+  ["f_destX",0xC4,1,0,255,"目的地X"],
+  ["f_savKey",0xBE,1,0,255,"退避キー"],
+  ["f_savY",0xBB,1,0,255,"退避座標Y"],
+  ["f_savX",0xBC,1,0,255,"退避座標X"],
+  ["f_charIdx",0xA0,1,0,3,"キャラ番号"],
+  ["f_moveSkip",0x11,1,0,255,"移動周期"],
+  ["f_prevKey",0x9C,1,0,255,"直前キー"],
+  ["f_mapCols",0x9E,1,0,255,"横画面数"],
+  ["f_tmpDir",0xA3,1,0,255,"仮の向き"],
+  ["f_walkAnim",0xA5,1,0,255,"歩行アニメ"],
+  ["f_bindDir",0xAA,1,0,255,"移動不能中の前回入力方向"],
+  ["f_subTick",0xB4,1,0,255,"1分周期カウンタ"],
+  ["f_rndState",0xB9,1,0,255,"乱数状態"],
+  ["f_msx2Rnd",0xFD,2,0,65535,"MSX2乱数"],
+  ["f_tailByte",0xFF,1,0,255,"攻撃中/SUM"]
+];
+
+const WORK_NUMFIELDS = [
+  ["w_invinc",1,0,255,"無敵残り分(DABF)"],
+  ["w_protect",16,0,255,"防衛残り分(DACE)"],
+  ["w_enhance",17,0,255,"攻撃残り分(DACF)"],
+  ["w_evilKill",14,0,255,"悪怪物撃破数(DACC)"],
+  ["w_vipCnt",19,0,255,"VIP使用回数(DAD1)"]
+];
+
+const EQUIPS = [
+  ["f_weapon",0x93,0,13,-1,"武器"],
+  ["f_armor",0x94,14,19,13,"鎧"],
+  ["f_shield",0x95,20,24,19,"盾"],
+  ["f_helmet",0x96,25,28,24,"兜"]
+];
+
+// [表示ラベル(または接尾辞), オフセット, ON値, 連動アイテムID(任意)]
+const STORY_FLAGS = [
+  ["入手済",0x89,1,60],
+  ["使用済",0x8F,1,54],
+  ["エレベーター稼働",0x90,1],
+  ["宝箱下の洞窟発見",0x91,1],
+  ["使用済",0x92,1,59],
+  ["転送ポッド扉開放",0xED,1],
+  ["レーザーバリア解除",0xEE,1],
+  ["宮殿コンピュータ起動",0xEF,1]
+];
+
+const ITEM_SYNC_FLAGS = [
+  [" 使用中",0x8A,1,61],
+  [" 入手",0x8B,0x3F,63],
+  [" 受取",0x8C,1,64],
+  [" 使用",0x8D,1,67],
+  [" 使用中",0x8E,1,39]
+];
+
+// 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH) [オフセット, エリア, アイテムID(複数は配列), 補足]
+const CHESTS = [
+  [0xC5,"地上",37,"罠なし"],
+  [0xC6,"地下の街",8,"毒針・難50"],
+  [0xC7,"地下の街",0,"罠なし"],
+  [0xC8,"地下の街",7,"爆弾・難100/洞窟"],
+  [0xC9,"水のお城",56,"罠なし"],
+  [0xCA,"水のお城",11,"罠なし"],
+  [0xCB,"水のお城",59,"罠なし"],
+  [0xCC,"水のお城",55,"罠なし"],
+  [0xCD,"水のお城",32,"罠なし"],
+  [0xCE,"水のお城",56,"罠なし"],
+  [0xCF,"水のお城",53,"罠なし"],
+  [0xD0,"水のお城",44,"罠なし"],
+  [0xD1,"水のお城",30,"罠なし"],
+  [0xD2,"水のお城",39,"罠なし"],
+  [0xD3,"ハーベルの塔",42,"2F・罠なし"],
+  [0xD4,"ハーベルの塔",55,"5F・罠なし"],
+  [0xD5,"ハーベルの塔",54,"46F足元"],
+  [0xD6,"ハーベルの塔",[6,4],"113F足元"],
+  [0xD7,"ハーベルの塔",61,"176F足元"],
+  [0xD8,"慰霊の洞窟",58,"毒針・難200"],
+  [0xD9,"慰霊の洞窟",34,"罠なし"],
+  [0xDA,"慰霊の洞窟",52,"毒針・難50"],
+  [0xDB,"慰霊の洞窟",18,"幻聴・難150"],
+  [0xDC,"慰霊の洞窟",43,"罠なし"],
+  [0xDD,"慰霊の洞窟",67,"足元"],
+  [0xDE,"慰霊の洞窟",17,"電撃・難150"],
+  [0xDF,"禁断の洞窟",56,"B1F・毒針・難200"],
+  [0xE0,"禁断の洞窟",19,"B1F・罠なし"],
+  [0xE1,"禁断の洞窟",63,"B2F・光線銃・難220"],
+  [0xE2,"禁断の洞窟",5,"B2F・罠なし"],
+  [0xE3,"宇宙船",28,"光線銃・難200"],
+  [0xE4,"宇宙船",10,"毒針・難10"],
+  [0xE5,"宇宙船",62,"爆弾・難176"],
+  [0xE6,"失われた宮殿",57,"1F・罠なし"],
+  [0xE7,"失われた宮殿",32,"1F・罠なし"],
+  [0xE8,"失われた宮殿",66,"2F足元"],
+  [0xE9,"失われた宮殿",65,"3F・振動波・難200"],
+  [0xEA,"失われた宮殿",31,"3F・罠なし"],
+  [0xEB,"時のとびら",24,"B1F・毒針・難208"],
+  [0xEC,"時のとびら",40,"B4F・光線銃・難160"]
+];
+
+// Hexダンプ ツールチップ用オフセット名
+const OFFSET_DESC = (() => {
+  const m = new Array(256).fill("未使用/予約");
+  for (let i = 0; i < 16; i++) m[i] = "名前[" + i + "]";
+  m[0x10]="名前終端(00H)"; m[0x11]="移動周期カウンタ"; m[0x12]="レベル"; m[0x13]="職業";
+  m[0x14]="最大Life(L)"; m[0x15]="最大Life(H)"; m[0x16]="現在Life(L)"; m[0x17]="現在Life(H)";
+  m[0x18]="危険体力(L)"; m[0x19]="危険体力(H)"; m[0x1A]="睡眠時0クリア";
+  m[0x1C]="腕力(現在)"; m[0x1D]="腕力(基礎)"; m[0x1E]="最大MP(L)"; m[0x1F]="最大MP(H)";
+  m[0x20]="現在MP(L)"; m[0x21]="現在MP(H)"; m[0x22]="MP増加基準(L)"; m[0x23]="MP増加基準(H)";
+  m[0x24]="魔法レベル"; m[0x25]="攻撃力(現在)"; m[0x26]="攻撃力(基礎)";
+  m[0x27]="防御力(現在)"; m[0x28]="防御力(基礎)";
+  m[0x29]="機敏さ(実効値)"; m[0x2A]="機敏さ(素の値)"; m[0x2B]="機敏さ(初期値)";
+  m[0x2C]="器用さ(現在)"; m[0x2D]="器用さ(基礎)"; m[0x2E]="教養(現在)"; m[0x2F]="教養(基礎)";
+  m[0x30]="幸運(現在)"; m[0x31]="幸運(基礎)"; m[0x32]="魅力(現在)"; m[0x33]="魅力(基礎)";
+  m[0x34]="精神力"; m[0x35]="経験値(L)"; m[0x36]="経験値(M)"; m[0x37]="経験値(H)";
+  m[0x38]="次Lv必要EXP(L)"; m[0x39]="次Lv必要EXP(H)";
+  m[0x3B]="妖精フラグ"; m[0x3C]="怪物フラグ(5-24)"; m[0x3D]="初期職業";
+  m[0x3E]="持てる重量(L)"; m[0x3F]="持てる重量(H)"; m[0x40]="使いこなす重量(L)"; m[0x41]="使いこなす重量(H)";
+  m[0x42]="道具総重量(L)"; m[0x43]="道具総重量(H)"; m[0x46]="重さレベル";
+  for (let i = 0; i < 20; i++){
+    const b = 0x47 + i * 3;
+    m[b] = "所持品#" + (i + 1) + " ID"; m[b + 1] = "所持品#" + (i + 1) + " 個数"; m[b + 2] = "所持品#" + (i + 1) + " 使用中";
+  }
+  m[0x83]="$10金貨"; m[0x84]="$100金貨"; m[0x85]="$1000金貨";
+  m[0x86]="オイル残量"; m[0x87]="スーパーオイル";
+  m[0x88]="ドラゴンの牙進行"; m[0x89]="暗証カード入手済"; m[0x8A]="雲の石使用"; m[0x8B]="バラリスの像入手";
+  m[0x8C]="出口のお守り受取"; m[0x8D]="次元のお守り使用"; m[0x8E]="戦士の石使用"; m[0x8F]="T&Eパック使用";
+  m[0x90]="エレベーター稼働"; m[0x91]="宝箱下の洞窟発見"; m[0x92]="ジムの巻物使用";
+  m[0x93]="武器"; m[0x94]="鎧(FF=宇宙服)"; m[0x95]="盾"; m[0x96]="兜";
+  m[0x97]="直接攻撃距離"; m[0x98]="飛び道具距離"; m[0x99]="同時発射上限";
+  m[0x9A]="イベント照合キー"; m[0x9B]="マップ識別番号"; m[0x9C]="直前イベントキー";
+  m[0x9E]="マップ横画面数"; m[0x9F]="可視範囲テーブル"; m[0xA0]="プレイ中キャラ番号";
+  m[0xA1]="座標Y"; m[0xA2]="座標X"; m[0xA3]="仮の向き"; m[0xA4]="現在の向き"; m[0xA5]="歩行アニメ";
+  m[0xA7]="毒フラグ"; m[0xA8]="移動不能フラグ"; m[0xA9]="移動不能中の残入力回数"; m[0xAA]="移動不能中の前回入力方向";
+  m[0xAB]="魔法封印カウンタ"; m[0xAC]="幻聴未使用(L)"; m[0xAD]="幻聴未使用(H)";
+  m[0xAE]="空腹フラグ"; m[0xAF]="食事経過(L)"; m[0xB0]="食事経過(H)"; m[0xB1]="連続活動時間(時)";
+  m[0xB2]="時刻(時)"; m[0xB3]="時刻(分)"; m[0xB4]="周期サブカウンタ"; m[0xB5]="経過日数(L)"; m[0xB6]="経過日数(H)";
+  m[0xB8]="連射ウェイト"; m[0xB9]="乱数状態";
+  m[0xBB]="退避座標Y"; m[0xBC]="退避座標X"; m[0xBD]="退避向き"; m[0xBE]="退避キー"; m[0xBF]="退避マップ";
+  m[0xC0]="現在の階数"; m[0xC1]="宇宙座標Y"; m[0xC2]="宇宙座標X"; m[0xC3]="目的地Y"; m[0xC4]="目的地X";
+  m[0xED]="転送ポッド扉開放"; m[0xEE]="レーザーバリア解除"; m[0xEF]="宮殿コンピュータ起動";
+  for (let i = 0; i < 10; i++) m[0xF0 + i] = "聖なる光 #" + (i + 1);
+  m[0xFA]="聖なる光達成数"; m[0xFB]="認定コードクリア値"; m[0xFC]="ゲームクリア済";
+  m[0xFD]="MSX2乱数(L)"; m[0xFE]="MSX2乱数(H)"; m[0xFF]="チェックサム/攻撃中";
+  return m;
+})();
+
+function itemCategory(id){
+  if (id <= 13) return "weapon";
+  if (id <= 28 || id === 66) return "armor";
+  if (id <= 49) return "consumable";
+  return "key";
+}
+function isEnglishItemMode(){ return sysBytes[1] === 2; }
+function itemLabel(id){
+  if (id === 0xFF) return isEnglishItemMode() ? "(Empty)" : "（空欄）";
+  const arr = isEnglishItemMode() ? ITEMS_EN : ITEMS_JP;
+  return arr[id] ? arr[id] : ((isEnglishItemMode() ? "Unknown #" : "不明 #") + id);
+}
+const CHEST_BY_OFF = new Map(CHESTS.map(c => [c[0], c]));
+const FLAG_BY_OFF = new Map([...STORY_FLAGS, ...ITEM_SYNC_FLAGS].map(f => [f[1], f]));
+function chestItemLabel(itemIds){
+  return Array.isArray(itemIds)
+    ? itemIds.map(id => itemLabel(id)).join("/")
+    : itemLabel(itemIds);
+}
+function flagLabel(def){
+  const [label, , , itemId] = def;
+  if (itemId == null) return label;
+  const sep = (isEnglishItemMode() && !label.startsWith(" ")) ? " " : "";
+  return itemLabel(itemId) + sep + label;
+}
+function dragonLabel(){
+  return itemLabel(58) + (isEnglishItemMode() ? " 進行" : "進行");
+}
+function getOffsetDesc(i){
+  const ch = CHEST_BY_OFF.get(i);
+  if (ch) return "配置アイテム:" + ch[1] + "/" + chestItemLabel(ch[2]);
+  const fl = FLAG_BY_OFF.get(i);
+  if (fl && fl[3] != null) return flagLabel(fl);
+  if (i === 0x88) return dragonLabel();
+  return OFFSET_DESC[i];
+}
+function mapNameShort(id){
+  return MAP_NAMES[id] ? MAP_NAMES[id] : ("Map#" + id);
+}
+
+// ===== 状態 =====
+let ram = new Uint8Array(256);
+let prevRam = null;
+let sysBytes = [0,1,0,3];
+let workBytes = new Uint8Array(25);
+let lastItemEnglishMode = null;
+let paused = false;
+let connected = false;
+let autoSync = true;
+let busy = false;
+let selectedSlot = 0;
+let slotEditorInitialized = false;
+let autoRecalcStat = true;
+let autoRecalcWeight = true;
+
+const $ = id => document.getElementById(id);
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, "0");
+
+function getValFrom(buf, off, size){
+  let v = 0;
+  for (let i = size - 1; i >= 0; i--) v = v * 256 + buf[off + i];
+  return v;
+}
+function setValTo(buf, off, size, v){
+  for (let i = 0; i < size; i++){ buf[off + i] = v & 0xFF; v = Math.floor(v / 256); }
+}
+function getVal(off, size){ return getValFrom(ram, off, size); }
+function makeIntPatches(off, size, v){
+  const out = [];
+  for (let i = 0; i < size; i++){ out.push([off + i, v & 0xFF]); v = Math.floor(v / 256); }
+  return out;
+}
+function clampInt(raw, min, max){
+  const s = String(raw).trim();
+  if (s === "") return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  let v = Math.trunc(n), clamped = false;
+  if (v < min){ v = min; clamped = true; }
+  if (v > max){ v = max; clamped = true; }
+  return { value: v, clamped };
+}
+
+// ===== テーマ切替 =====
+function applyTheme(t){
+  document.documentElement.dataset.theme = t;
+  $("btnTheme").textContent = (t === "light") ? "色:明" : "色:実機";
+  try { localStorage.setItem("hyd3_live_theme", t); } catch(_){}
+}
+function initTheme(){
+  let t = "retro";
+  try { const s = localStorage.getItem("hyd3_live_theme"); if (s === "light" || s === "retro") t = s; } catch(_){}
+  applyTheme(t);
+}
+
+// ===== 実機計算式による再計算 =====
+function setAutoRecalcStat(v){
+  autoRecalcStat = !!v;
+  document.querySelectorAll(".chk-auto-stat").forEach(el => { el.checked = autoRecalcStat; });
+}
+function setAutoRecalcWeight(v){
+  autoRecalcWeight = !!v;
+  document.querySelectorAll(".chk-auto-weight").forEach(el => { el.checked = autoRecalcWeight; });
+}
+
+function recalcWeightStageOnSim(sim){
+  const wHave = getValFrom(sim, 0x3E, 2);
+  const wAll = getValFrom(sim, 0x42, 2);
+  let stage = 0;
+  if (wAll >= wHave){
+    const over = wAll - wHave;
+    if (over < 500) stage = 1;
+    else if (over < 1500) stage = 3;
+    else stage = 0xFF;
+  }
+  sim[0x46] = stage;
+}
+
+function recalcWeightLimitsOnSim(sim){
+  const strCur = sim[0x1C];
+  setValTo(sim, 0x3E, 2, Math.min(65535, strCur * 140));
+  setValTo(sim, 0x40, 2, Math.min(65535, strCur * 42 + 500));
+  recalcWeightStageOnSim(sim);
+}
+
+function recalcLoadWeightOnSim(sim){
+  let wAll = (sim[0x83] + sim[0x84] + sim[0x85]) * 10;
+  for (let i = 0; i < 20; i++){
+    const id = sim[0x47 + i * 3], cnt = sim[0x48 + i * 3];
+    if (id < ITEM_WEIGHT.length) wAll += ITEM_WEIGHT[id] * cnt;
+  }
+  setValTo(sim, 0x42, 2, Math.min(65535, wAll));
+  recalcWeightStageOnSim(sim);
+}
+
+function recalcAllWeightsOnSim(sim){
+  recalcWeightLimitsOnSim(sim);
+  recalcLoadWeightOnSim(sim);
+}
+
+function recalcCombatOnSim(sim){
+  const wMaster = getValFrom(sim, 0x40, 2);
+  const wpn = sim[0x93], arm = sim[0x94], shd = sim[0x95], hlm = sim[0x96];
+  const spec = WEAPON_SPEC[wpn] || WEAPON_SPEC[0];
+
+  // 神の十字架 (ID38) 使用中チェック
+  let hasCross = false;
+  for (let i = 0; i < 20; i++){
+    if (sim[0x47 + i * 3] === 38 && sim[0x49 + i * 3] !== 0) hasCross = true;
+  }
+  const fighterStone = sim[0x8E] !== 0;
+
+  // 攻撃力
+  let atk = spec[0] + (fighterStone ? 15 : 0) + (spec[1] ? 0 : sim[0x26]);
+  atk = Math.min(255, atk);
+  let wpnWeight = 0;
+  if (wpn >= 1 && wpn <= 14){
+    wpnWeight = ITEM_WEIGHT[wpn - 1];
+    if (wpnWeight >= wMaster){
+      const times = Math.floor((wpnWeight - wMaster) / 500) + 1;
+      for (let t = 0; t < times; t++) atk = atk >> 1;
+    }
+  }
+  sim[0x25] = atk;
+
+  // 防御力
+  let def = sim[0x28] + (hasCross ? 15 : 0);
+  if (arm === 0xFF){
+    def += 40;
+  } else {
+    def += (ARMOR_DEF[arm] || 0) + (SHIELD_DEF[shd] || 0) + (HELMET_DEF[hlm] || 0);
+  }
+  sim[0x27] = Math.min(255, def);
+
+  // 実効機敏さ（実機準拠: 宇宙服FFHは5000g換算）
+  let eqW = wpnWeight;
+  if (arm === 0xFF) eqW += 5000;
+  else if (arm >= 1 && arm <= 6) eqW += ITEM_WEIGHT[arm + 13];
+  if (arm !== 0xFF){
+    if (shd >= 1 && shd <= 5) eqW += ITEM_WEIGHT[shd + 19];
+    if (hlm >= 1 && hlm <= 4) eqW += ITEM_WEIGHT[hlm + 24];
+  }
+  const agiDiff = sim[0x2A] - Math.floor(eqW / 1000);
+  sim[0x29] = agiDiff < 0 ? 1 : agiDiff;
+
+  // リーチ・同時発射上限
+  sim[0x97] = spec[2];
+  sim[0x98] = spec[3];
+  sim[0x99] = spec[4];
+}
+
+// ===== 名前変換＆表示幅 =====
+function charHalfUnits(code){
+  if (code === 0xDE || code === 0xDF) return 0;
+  if (code >= 0x20 && code <= 0x7F) return 1;
+  return 2;
+}
+function decodeName(){
+  let out = "";
+  for (let i = 0; i < 16; i++){
+    const c = ram[i];
+    if (c === 0) break;
+    out += (c >= 0x20 && c <= 0xFD && FONT[c - 0x20]) ? FONT[c - 0x20] : "?";
+  }
+  return out;
+}
+function encodeName(str){
+  let norm = "";
+  for (const ch of str){
+    const hi = HW.indexOf(ch);
+    norm += (hi >= 0) ? FW[hi] : ch;
+  }
+  const bytes = [];
+  let halfUnits = 0;
+  for (const ch of norm){
+    const parts = DAKU[ch] ? DAKU[ch] : ch;
+    for (const p of parts){
+      let code;
+      if (p === "\\") code = 0x5C;
+      else {
+        const idx = FONT.indexOf(p);
+        if (idx < 0) return { error: "「" + p + "」はゲーム内フォントに無い文字です", bytes, halfUnits };
+        code = idx + 0x20;
+      }
+      bytes.push(code);
+      halfUnits += charHalfUnits(code);
+    }
+  }
+  if (halfUnits > 16) return { error: "表示幅が8.0文字を超えています (" + (halfUnits / 2).toFixed(1) + "/8.0)", bytes, halfUnits };
+  if (bytes.length > 16) return { error: "データ長が16バイトを超えています (" + bytes.length + "/16B)", bytes, halfUnits };
+  return { bytes, halfUnits };
+}
+function updateNameMeter(){
+  const inp = $("f_name"), meter = $("nameMeter"), btn = $("btnNameApply");
+  const r = encodeName(inp.value);
+  meter.textContent = (r.halfUnits / 2).toFixed(1) + "/8.0 (" + r.bytes.length + "/16B)";
+  const hasErr = !!r.error;
+  meter.classList.toggle("err", hasErr);
+  inp.classList.toggle("err", hasErr);
+  btn.disabled = hasErr;
+  return r;
+}
+
+// ===== 通信 =====
+function setLog(text, isErr){
+  const el = $("logMsg");
+  el.textContent = text;
+  el.classList.toggle("err", !!isErr);
+}
+function setConnected(ok){
+  connected = ok;
+  $("connDot").classList.toggle("ok", ok);
+  $("connText").textContent = ok ? "openMSX 接続中" : "未接続";
+}
+
+function applyState(data, syncSlotEditor){
+  prevRam = ram.slice();
+  for (let i = 0; i < 256; i++) ram[i] = data.ram[i];
+  sysBytes = data.sys || [0,1,0,3];
+  if (data.work && data.work.length >= 25){
+    for (let i = 0; i < 25; i++) workBytes[i] = data.work[i];
+  }
+  paused = !!data.paused;
+  setConnected(true);
+
+  const engMode = isEnglishItemMode();
+  if (lastItemEnglishMode !== engMode){
+    lastItemEnglishMode = engMode;
+    rebuildEquipSelects();
+    rebuildEditItemSelect();
+    updateProgressLabels();
+  }
+  renderAll();
+  if (!slotEditorInitialized || syncSlotEditor){
+    slotEditorInitialized = true;
+    loadSelectedSlotToEditor();
+  }
+}
+
+async function fetchWithTimeout(url, options, timeoutMs){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try { return await fetch(url, Object.assign({}, options, { signal: ctrl.signal })); }
+  finally { clearTimeout(timer); }
+}
+
+async function fetchState(manual){
+  if (busy) return;
+  busy = true;
+  try {
+    const res = await fetchWithTimeout("/api/state", { cache: "no-store" }, 2500);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "取得失敗");
+    applyState(data, !!manual);
+    if (manual) setLog("RAMを読み込みました。", false);
+  } catch (e){
+    setConnected(false);
+    setLog("接続できません: " + (e.name === "AbortError" ? "応答タイムアウト" : e.message), true);
+  } finally {
+    busy = false;
+  }
+}
+
+async function sendPatchPayload(payload, label, syncSlotEditor){
+  const hasAny = (payload.patches && payload.patches.length) ||
+                 (payload.sysPatches && payload.sysPatches.length) ||
+                 (payload.workPatches && payload.workPatches.length);
+  if (!hasAny) return;
+  try {
+    const res = await fetchWithTimeout("/api/patch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }, 3000);
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
+    applyState(data, !!syncSlotEditor);
+    if (label) setLog(label + " を書き込みました。", false);
+  } catch (e){
+    setLog("書き込みエラー: " + (e.name === "AbortError" ? "応答タイムアウト" : e.message), true);
+  }
+}
+function sendPatches(patches, label, syncSlotEditor){
+  return sendPatchPayload({ patches }, label, syncSlotEditor);
+}
+function diffSimAndSend(sim, label, syncSlotEditor){
+  const patches = [];
+  for (let i = 0; i < 256; i++) if (sim[i] !== ram[i]) patches.push([i, sim[i]]);
+  if (!patches.length){ setLog(label + "：変更はありません。", false); return; }
+  sendPatches(patches, label, syncSlotEditor);
+}
+
+async function togglePause(){
+  try {
+    const res = await fetchWithTimeout("/api/pause", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paused: !paused })
+    }, 3000);
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "切替失敗");
+    paused = !!data.paused;
+    renderTopState();
+    setLog(paused ? "openMSX を一時停止しました。" : "openMSX を再開しました。", false);
+  } catch (e){
+    setLog("PAUSE切替エラー: " + (e.name === "AbortError" ? "応答タイムアウト" : e.message), true);
+  }
+}
+
+// ===== UI 構築 =====
+function rebuildEquipSelects(){
+  const eng = isEnglishItemMode();
+  for (const [id, off, first, last, K] of EQUIPS){
+    const sel = $(id);
+    const curVal = ram[off];
+    sel.innerHTML = "";
+    const none = document.createElement("option");
+    none.value = 0; none.textContent = eng ? "(None)" : "（なし）";
+    sel.appendChild(none);
+    for (let it = first; it <= last; it++){
+      const o = document.createElement("option");
+      o.value = it - K; o.textContent = itemLabel(it);
+      sel.appendChild(o);
+    }
+    if (id === "f_armor"){
+      const sp = document.createElement("option");
+      sp.value = 255; sp.textContent = itemLabel(66);
+      sel.appendChild(sp);
+    }
+    setSelectWithFallback(sel, curVal);
+  }
+}
+
+function updateProgressLabels(){
+  $("lblDragon").textContent = dragonLabel();
+  document.querySelectorAll(".flag-btn").forEach(btn => {
+    if (!btn._def) return;
+    const off = btn._def[1];
+    const lbl = flagLabel(btn._def);
+    btn.title = lbl + " (+" + hex2(off) + "H)";
+    btn.querySelector(".flag-lbl").innerHTML = `${lbl} <span class="rng">+${hex2(off)}</span>`;
+  });
+}
+
+function fillMapSelect(sel){
+  sel.innerHTML = "";
+  MAP_NAMES.forEach((nm, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = hex2(i) + ": " + nm;
+    sel.appendChild(o);
+  });
+}
+
+function buildUI(){
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("sel"));
+      document.querySelectorAll(".pane").forEach(p => p.classList.remove("sel"));
+      btn.classList.add("sel");
+      $("pane_" + btn.dataset.tab).classList.add("sel");
+    });
+  });
+
+  const cs = $("f_class"), ics = $("f_initClass");
+  CLASSES.forEach((c, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = i + ": " + c[0] + " (" + c[1] + ")";
+    cs.appendChild(o);
+    if (i < 4){
+      const o2 = document.createElement("option");
+      o2.value = i; o2.textContent = i + ": " + c[0] + (i >= 2 ? " (魔法半額)" : "");
+      ics.appendChild(o2);
+    }
+  });
+
+  // 能力値テーブル (腕力〜魅力の2B対)
+  const sbL = $("statBodyL"), sbR = $("statBodyR");
+  STATS_PAIR.forEach(([name, oc, ob, tc, tb], idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="nm">${name} <span class="rng">+${hex2(oc)}/${hex2(ob)}</span></td>` +
+      `<td class="val"><input type="number" min="0" max="255" class="stat-in w3" data-off="${oc}" data-label="${name}(現在)" title="${tc}"></td>` +
+      `<td class="val"><input type="number" min="0" max="255" class="stat-in w3" data-off="${ob}" data-label="${name}(基礎)" title="${tb}"></td>`;
+    (idx < 4 ? sbL : sbR).appendChild(tr);
+  });
+
+  rebuildEquipSelects();
+  fillMapSelect($("f_mapSel"));
+  fillMapSelect($("f_savMapSel"));
+
+  // 所持品20枠
+  const list = $("itemList");
+  for (let i = 0; i < 20; i++){
+    const row = document.createElement("div");
+    row.className = "item-row";
+    row.dataset.slot = i;
+    row.innerHTML = `<span class="item-cur"></span><span class="item-slot">${i + 1}</span>` +
+      `<span class="item-nm empty">（空欄）</span><span class="item-cnt"></span><span class="item-use"></span>`;
+    row.addEventListener("click", () => {
+      selectedSlot = i;
+      renderItemList();
+      loadSelectedSlotToEditor();
+    });
+    list.appendChild(row);
+  }
+  rebuildEditItemSelect();
+
+  // フラグボタン生成
+  const buildFlagBtns = (container, defs) => {
+    defs.forEach(def => {
+      const [, off, onVal] = def;
+      const b = document.createElement("button");
+      b.className = "flag-btn";
+      b.dataset.off = off;
+      b._def = def;
+      b.innerHTML = `<span class="flag-lbl"></span><span class="st">OFF</span>`;
+      b.addEventListener("click", () => {
+        const next = ram[off] ? 0 : onVal;
+        const sim = ram.slice();
+        sim[off] = next;
+        if (off === 0x8E){
+          if ($("chkSyncSpecial").checked) sim[0xB8] = next ? 0 : 10;
+          if (autoRecalcStat) recalcCombatOnSim(sim);
+        }
+        diffSimAndSend(sim, flagLabel(def) + " → " + (next ? "ON" : "OFF"));
+      });
+      container.appendChild(b);
+    });
+  };
+  buildFlagBtns($("storyFlagGrid"), STORY_FLAGS);
+  buildFlagBtns($("itemSyncFlagGrid"), ITEM_SYNC_FLAGS);
+  updateProgressLabels();
+
+  // 聖なる光 10箇所
+  const lg = $("lightGrid");
+  for (let i = 0; i < 10; i++){
+    const b = document.createElement("button");
+    b.className = "light-btn";
+    b.dataset.idx = i;
+    b.textContent = (i < 5 ? "B1" : "B2") + "#" + (i + 1);
+    b.title = "聖なる光 #" + (i + 1) + " (+" + hex2(0xF0 + i) + "H)";
+    b.addEventListener("click", () => {
+      const sim = ram.slice();
+      sim[0xF0 + i] = sim[0xF0 + i] ? 0 : 1;
+      let cnt = 0;
+      for (let k = 0; k < 10; k++) if (sim[0xF0 + k]) cnt++;
+      sim[0xFA] = cnt;
+      diffSimAndSend(sim, "聖なる光 #" + (i + 1) + " (達成:" + cnt + "/10)");
+    });
+    lg.appendChild(b);
+  }
+
+  // 宝箱エリアフィルタ
+  const areas = ["すべて", ...Array.from(new Set(CHESTS.map(c => c[1])))];
+  const caf = $("chestAreaFilter");
+  areas.forEach(a => {
+    const o = document.createElement("option");
+    o.value = a; o.textContent = "エリア: " + a;
+    caf.appendChild(o);
+  });
+  caf.addEventListener("change", renderChestList);
+  renderChestList();
+}
+
+function rebuildEditItemSelect(ensureId){
+  const cat = $("editCat").value;
+  const kw = $("editFilter").value.trim().toLowerCase();
+  const sel = $("editItemSel");
+  const prev = (ensureId !== undefined) ? String(ensureId) : sel.value;
+
+  sel.innerHTML = "";
+  const emptyOpt = document.createElement("option");
+  emptyOpt.value = 255; emptyOpt.textContent = itemLabel(0xFF);
+  sel.appendChild(emptyOpt);
+
+  for (let id = 0; id < ITEMS_JP.length; id++){
+    if (cat !== "all" && itemCategory(id) !== cat) continue;
+    const target = (id + " " + ITEMS_JP[id] + " " + ITEMS_EN[id]).toLowerCase();
+    if (kw && !target.includes(kw)) continue;
+    const o = document.createElement("option");
+    o.value = id; o.textContent = id + ": " + itemLabel(id) + " (" + ITEM_WEIGHT[id] + "g)";
+    sel.appendChild(o);
+  }
+  if (prev !== ""){
+    sel.value = prev;
+    if (sel.value !== prev && ensureId !== undefined && ensureId !== 255){
+      const o = document.createElement("option");
+      o.value = ensureId; o.textContent = ensureId + ": " + itemLabel(ensureId);
+      sel.appendChild(o);
+      sel.value = prev;
+    }
+  }
+}
+
+function loadSelectedSlotToEditor(){
+  const base = 0x47 + selectedSlot * 3;
+  const id = ram[base], cnt = ram[base + 1], use = ram[base + 2] !== 0;
+  $("slotEditTitle").textContent = "選択中: 枠 #" + (selectedSlot + 1) + " (+" + hex2(base) + "H–" + hex2(base + 2) + "H)";
+  $("editCat").value = "all";
+  $("editFilter").value = "";
+  rebuildEditItemSelect(id);
+  $("editItemCnt").value = (id === 0xFF) ? 1 : cnt;
+  $("editItemUse").checked = (id === 0xFF) ? false : use;
+  $("btnSlotUp").disabled = (selectedSlot === 0);
+  $("btnSlotDown").disabled = (selectedSlot === 19);
+}
+
+// ===== 描画 =====
+function setInputIfIdle(el, val){
+  if (document.activeElement === el) return false;
+  if (String(el.value) !== String(val)){ el.value = val; return true; }
+  return false;
+}
+function setSelectWithFallback(sel, v){
+  if (document.activeElement === sel) return;
+  sel.value = v;
+  if (sel.value !== String(v)){
+    const o = document.createElement("option");
+    o.value = v; o.textContent = hex2(v) + ": （不明: " + v + "）";
+    sel.appendChild(o);
+    sel.value = v;
+  }
+}
+function setToggleBtn(el, on, onTxt, offTxt, warnOn){
+  el.textContent = on ? (onTxt || "ON") : (offTxt || "OFF");
+  el.classList.toggle("active", on && !warnOn);
+  el.classList.toggle("warn", on && !!warnOn);
+}
+
+function renderTopState(){
+  const bp = $("btnPause");
+  bp.textContent = paused ? "PAUSE中" : "PAUSE";
+  bp.classList.toggle("warn", paused);
+  const ba = $("btnAuto");
+  ba.textContent = autoSync ? "自動:ON" : "自動:OFF";
+  ba.classList.toggle("active", autoSync);
+}
+
+function renderItemList(){
+  const rows = $("itemList").children;
+  let used = 0;
+  for (let i = 0; i < 20; i++){
+    const base = 0x47 + i * 3;
+    const id = ram[base], cnt = ram[base + 1], use = ram[base + 2] !== 0;
+    const isEmpty = (id === 0xFF);
+    if (!isEmpty) used++;
+    const row = rows[i];
+    const isSel = (i === selectedSlot);
+    row.classList.toggle("sel", isSel);
+    row.children[0].textContent = isSel ? "▶" : "";
+    const label = itemLabel(id);
+    const nmEl = row.children[2];
+    nmEl.textContent = label;
+    nmEl.className = "item-nm" + (isEmpty ? " empty" : "");
+    nmEl.title = isEmpty
+      ? ("+" + hex2(base) + "H " + label)
+      : ("+" + hex2(base) + "H #" + id + ": " + ITEMS_JP[id] + " / " + ITEMS_EN[id] + " (" + (ITEM_WEIGHT[id] || 0) + "g)");
+    row.children[3].textContent = isEmpty ? "" : ("×" + cnt);
+    row.children[4].textContent = (!isEmpty && use) ? "E" : "";
+  }
+  $("itemCountTxt").textContent = used + " / 20";
+}
+
+function renderChestList(){
+  const area = $("chestAreaFilter").value || "すべて";
+  const box = $("chestList");
+  box.innerHTML = "";
+  let totalOn = 0;
+  CHESTS.forEach(([off, ar, itemIds, note]) => {
+    const on = ram[off] !== 0;
+    if (on) totalOn++;
+    if (area !== "すべて" && ar !== area) return;
+    const item = chestItemLabel(itemIds);
+    const row = document.createElement("div");
+    row.className = "chest-row" + (on ? " on" : "");
+    row.title = "+" + hex2(off) + "H (D0" + hex2((0x04 + off) & 0xFF) + "H) " + ar + ": " + item + " [" + note + "]";
+    row.innerHTML = `<span class="chest-chk">${on ? "✓" : ""}</span>` +
+      `<span class="chest-txt"><span class="chest-area">[${ar}]</span> ${item}</span>`;
+    row.addEventListener("click", () => {
+      sendPatches([[off, on ? 0 : 1]], "配置アイテム「" + item + "」→ " + (on ? "未入手" : "入手済"));
+    });
+    box.appendChild(row);
+  });
+  $("chestCountTxt").textContent = totalOn + " / 40";
+}
+
+function renderAll(){
+  renderTopState();
+
+  const nm = decodeName() || "（名前なし）";
+  const cl = ram[0x13], initCl = ram[0x3D], lv = ram[0x12];
+  const mind = ram[0x34];
+  const lifeCur = getVal(0x16, 2), lifeMax = getVal(0x14, 2);
+  const mpCur = getVal(0x20, 2), mpMax = getVal(0x1E, 2);
+  const atkCur = ram[0x25], defCur = ram[0x27];
+  const gold = ram[0x83] * 10 + ram[0x84] * 100 + ram[0x85] * 1000;
+  const hh = ram[0xB2], mm = String(ram[0xB3]).padStart(2, "0");
+  const days = getVal(0xB5, 2);
+  const isMonster = ram[0x3C] !== 0;
+  const isPoison = ram[0xA7] !== 0;
+
+  $("s_name").textContent = nm;
+  const clsLabel = CLASSES[cl] ? CLASSES[cl][0] : ("職業" + cl);
+  $("s_class").textContent = isMonster ? ("怪物 (" + clsLabel + ")") : clsLabel;
+  const alignTxt = mind >= 66 ? "善" : (mind <= 32 ? "悪" : "中庸");
+  $("s_lvMind").textContent = "Lv" + lv + " / " + mind + "(" + alignTxt + ")";
+  $("s_gold").textContent = "$" + gold.toLocaleString();
+  $("goldTotalTxt").textContent = "$" + gold.toLocaleString();
+  $("s_day").textContent = days;
+  $("s_time").textContent = hh + ":" + mm;
+  $("s_pos").textContent = mapNameShort(ram[0x9B]) + " (" + ram[0xA2] + "," + ram[0xA1] + ")";
+
+  // コンディション＆バフバッジ
+  const bdgs = [];
+  if (isPoison) bdgs.push(["毒", "bad"]);
+  if (ram[0xAE]) bdgs.push(["空腹", "bad"]);
+  if (ram[0xB1] >= 16) bdgs.push([ram[0xB1] >= 48 ? "眠気(腕1)" : "眠い", "warn"]);
+  if (ram[0xA8]) bdgs.push(["移動不能:" + ram[0xA9], "bad"]);
+  if (ram[0xAB]) bdgs.push(["封印:" + ram[0xAB], "bad"]);
+  if (workBytes[15] === 0) bdgs.push(["夜(半減)", "warn"]);
+  if (workBytes[1]) bdgs.push(["無敵:" + workBytes[1], "good"]);
+  if (workBytes[16]) bdgs.push(["防衛:" + workBytes[16], "good"]);
+  if (workBytes[17]) bdgs.push(["攻撃:" + workBytes[17], "good"]);
+  if (workBytes[18]) bdgs.push(["ランプ:" + ram[0x86], ""]);
+  $("s_badges").innerHTML = bdgs.length
+    ? bdgs.map(([t, c]) => `<span class="bdg ${c}">${t}</span>`).join("")
+    : `<span class="bdg good">正常</span>`;
+
+  // 4色ゲージ
+  $("g_lifeTxt").textContent = (isPoison ? "[毒] " : "") + lifeCur + "/" + lifeMax;
+  $("g_life").classList.toggle("poison", isPoison);
+  $("g_life").style.width = (lifeMax > 0 ? Math.min(100, Math.round(lifeCur * 100 / lifeMax)) : 0) + "%";
+  $("g_atkTxt").textContent = atkCur;
+  $("g_atk").style.width = Math.min(100, Math.round(atkCur * 100 / 255)) + "%";
+  $("g_mpTxt").textContent = mpCur + "/" + mpMax;
+  $("g_mp").style.width = (mpMax > 0 ? Math.min(100, Math.round(mpCur * 100 / mpMax)) : 0) + "%";
+  $("g_armTxt").textContent = defCur;
+  $("g_arm").style.width = Math.min(100, Math.round(defCur * 100 / 255)) + "%";
+
+  // フォーム同期
+  if (setInputIfIdle($("f_name"), decodeName()) || document.activeElement !== $("f_name")){
+    updateNameMeter();
+  }
+  setSelectWithFallback($("f_class"), cl);
+  setSelectWithFallback($("f_initClass"), initCl);
+  $("initClassHint").textContent = initCl >= 2 ? "魔法EXP半額" : "";
+
+  const ma = $("mindAlign");
+  ma.textContent = alignTxt;
+  ma.className = "bdg " + (mind >= 66 ? "good" : (mind <= 32 ? "bad" : ""));
+
+  setToggleBtn($("btnFairy"), ram[0x3B] !== 0);
+  setToggleBtn($("btnMonster"), isMonster, "怪物", "通常", true);
+  setToggleBtn($("btnClear"), ram[0xFC] !== 0, "済", "未");
+  setToggleBtn($("btnPoison"), isPoison, "毒", "正常", true);
+  setToggleBtn($("btnHunger"), ram[0xAE] !== 0, "空腹", "正常", true);
+  setToggleBtn($("btnBind"), ram[0xA8] !== 0, "移動不能", "正常", true);
+  setToggleBtn($("btnSuperOil"), ram[0x87] !== 0, "スーパー", "通常");
+  setToggleBtn($("btnLampOn"), workBytes[18] !== 0, "点灯", "消灯");
+  setToggleBtn($("btnBgmMute"), sysBytes[0] !== 0, "抑止中", "通常", true);
+
+  for (const [id, off, size] of NUMFIELDS) setInputIfIdle($(id), getVal(off, size));
+  for (const [id, wOff] of WORK_NUMFIELDS) setInputIfIdle($(id), workBytes[wOff]);
+  document.querySelectorAll(".stat-in").forEach(inp => setInputIfIdle(inp, ram[Number(inp.dataset.off)]));
+
+  for (const [id, off] of EQUIPS) setSelectWithFallback($(id), ram[off]);
+  setSelectWithFallback($("f_mapSel"), ram[0x9B]);
+  setSelectWithFallback($("f_savMapSel"), ram[0xBF]);
+  setSelectWithFallback($("f_dir"), ram[0xA4]);
+  setSelectWithFallback($("f_savDir"), ram[0xBD]);
+  setSelectWithFallback($("f_sight"), ram[0x9F]);
+  setSelectWithFallback($("f_dragon"), ram[0x88]);
+  setSelectWithFallback($("w_dayNight"), workBytes[15]);
+  setSelectWithFallback($("s_langSel"), sysBytes[1]);
+  setInputIfIdle($("s_speed"), sysBytes[3]);
+
+  // 重量バー
+  const wAll = getVal(0x42, 2), wMaster = getVal(0x40, 2), wHave = getVal(0x3E, 2);
+  const wPctRaw = wHave > 0 ? Math.round(wAll * 100 / wHave) : 0;
+  $("wbarPct").textContent = "重量 " + wPctRaw + "% (" + wAll + " / " + wHave + "g)";
+  $("wbarFill").style.width = Math.min(100, wPctRaw) + "%";
+  $("wbarFill").classList.toggle("over", wAll > wHave);
+  $("wbarMark").style.left = (wHave > 0 ? Math.min(100, Math.round(wMaster * 100 / wHave)) : 0) + "%";
+  const swr = $("statWeightRef");
+  swr.textContent = "総重量: " + wAll.toLocaleString() + "g (" + wPctRaw + "%)";
+  swr.style.color = (wAll > wHave) ? "var(--danger)" : "var(--accent)";
+
+  // フラグボタン更新
+  document.querySelectorAll(".flag-btn").forEach(btn => {
+    const off = Number(btn.dataset.off);
+    const on = ram[off] !== 0;
+    btn.classList.toggle("on", on);
+    btn.querySelector(".st").textContent = on ? "ON" : "OFF";
+  });
+
+  // 聖なる光更新
+  const lBtns = $("lightGrid").children;
+  for (let i = 0; i < 10; i++) lBtns[i].classList.toggle("on", ram[0xF0 + i] !== 0);
+  $("lightCountTxt").textContent = "達成: " + ram[0xFA] + " / 10";
+
+  renderItemList();
+  renderChestList();
+
+  const langNames = ["日本語のみ", "日英併記", "英語のみ"];
+  $("langInd").textContent = "LANG: " + (langNames[sysBytes[1]] || ("値:" + sysBytes[1])) + " / SPD:" + sysBytes[3];
+  $("workRefTxt").textContent =
+    "被ダメ硬直(DABE): " + workBytes[0] +
+    " / 毒間隔(DACB): " + workBytes[13] +
+    " / オイル間隔(DAD6): " + workBytes[24];
+
+  renderHex();
+}
+
+function renderHex(){
+  const lines = [];
+  for (let row = 0; row < 256; row += 16){
+    const adr = (0xD004 + row).toString(16).toUpperCase().padStart(4, "0");
+    let cols = "";
+    for (let c = 0; c < 16; c++){
+      const i = row + c;
+      const h = hex2(ram[i]);
+      const changed = prevRam && prevRam[i] !== ram[i];
+      const tip = "+" + hex2(i) + "H (" + (0xD004 + i).toString(16).toUpperCase() + "H): " + getOffsetDesc(i);
+      cols += (c === 8 ? "  " : " ") + `<span class="b${changed ? " chg" : ""}" title="${tip}">${h}</span>`;
+    }
+    lines.push(`<span class="adr">${adr}:</span>${cols}`);
+  }
+  $("hexDump").innerHTML = lines.join("\n");
+}
+
+// ===== 所持品・装備連動 =====
+function syncSpecialFlagsOnSim(sim, touchedIds){
+  if (!$("chkSyncSpecial").checked) return;
+  const scan = (targetId) => {
+    let has = false, inUse = false;
+    for (let i = 0; i < 20; i++){
+      const b = 0x47 + i * 3;
+      if (sim[b] === targetId){ has = true; if (sim[b + 2] !== 0) inUse = true; }
+    }
+    return { has, inUse };
+  };
+  if (touchedIds.has(39)){
+    const st = scan(39);
+    sim[0x8E] = st.inUse ? 1 : 0;
+    if (st.inUse) sim[0xB8] = 0;
+    else if (!st.has) sim[0xB8] = 10;
+  }
+  if (touchedIds.has(61)) sim[0x8A] = scan(61).inUse ? 1 : 0;
+  if (touchedIds.has(63)) sim[0x8B] = scan(63).has ? 0x3F : 0;
+  if (touchedIds.has(67)) sim[0x8D] = scan(67).inUse ? 1 : 0;
+}
+
+function writeSelectedSlot(newId, newCnt, newUse){
+  const sim = ram.slice();
+  const base = 0x47 + selectedSlot * 3;
+  const oldId = sim[base];
+
+  if (newId === 0xFF){
+    sim[base] = 0xFF; sim[base + 1] = 0; sim[base + 2] = 0;
+  } else {
+    sim[base] = newId; sim[base + 1] = newCnt; sim[base + 2] = newUse ? 1 : 0;
+  }
+
+  if (oldId !== 0xFF && oldId !== newId){
+    let stillHas = false;
+    for (let i = 0; i < 20; i++) if (sim[0x47 + i * 3] === oldId) stillHas = true;
+    if (!stillHas){
+      for (const [, eOff, first, last, K] of EQUIPS){
+        if (oldId >= first && oldId <= last && sim[eOff] === (oldId - K)) sim[eOff] = 0;
+      }
+      if (oldId === 66 && sim[0x94] === 0xFF) sim[0x94] = 0;
+    }
+  }
+  syncSpecialFlagsOnSim(sim, new Set([oldId, newId]));
+  if (autoRecalcWeight) recalcLoadWeightOnSim(sim);
+  if (autoRecalcStat) recalcCombatOnSim(sim);
+
+  const desc = (newId === 0xFF)
+    ? ("枠 #" + (selectedSlot + 1) + " を空欄に変更")
+    : ("枠 #" + (selectedSlot + 1) + " → " + itemLabel(newId) + " ×" + newCnt);
+  diffSimAndSend(sim, desc, true);
+}
+
+function swapSlots(a, b){
+  if (a < 0 || a > 19 || b < 0 || b > 19 || a === b) return;
+  const ba = 0x47 + a * 3, bb = 0x47 + b * 3;
+  const patches = [];
+  for (let j = 0; j < 3; j++){
+    patches.push([ba + j, ram[bb + j]]);
+    patches.push([bb + j, ram[ba + j]]);
+  }
+  selectedSlot = b;
+  sendPatches(patches, "枠 #" + (a + 1) + " と #" + (b + 1) + " を入替", true);
+}
+
+function findItemSlotSim(sim, itemId){
+  for (let i = 0; i < 20; i++) if (sim[0x47 + i * 3] === itemId) return i;
+  return -1;
+}
+function findEmptySlotSim(sim){
+  for (let i = 0; i < 20; i++) if (sim[0x47 + i * 3] === 0xFF) return i;
+  return -1;
+}
+function storedToItemId(off, stored, K){
+  if (stored === 0) return -1;
+  if (off === 0x94 && stored === 0xFF) return 66;
+  return stored + K;
+}
+
+function changeEquip(off, K, newStored, label){
+  const oldStored = ram[off];
+  if (newStored === oldStored) return;
+  const sim = ram.slice();
+  const oldItem = storedToItemId(off, oldStored, K);
+  const newItem = storedToItemId(off, newStored, K);
+
+  // 宇宙服(鎧=FFH)と盾・兜の排他処理
+  if (off === 0x94 && newStored === 0xFF){
+    for (const [eOff, eK] of [[0x95, 19], [0x96, 24]]){
+      if (sim[eOff]){
+        const s = findItemSlotSim(sim, sim[eOff] + eK);
+        if (s >= 0) sim[0x49 + s * 3] = 0;
+        sim[eOff] = 0;
+      }
+    }
+  } else if ((off === 0x95 || off === 0x96) && newStored !== 0 && sim[0x94] === 0xFF){
+    const s = findItemSlotSim(sim, 66);
+    if (s >= 0) sim[0x49 + s * 3] = 0;
+    sim[0x94] = 0;
+  }
+
+  if (newItem >= 0){
+    const slotB = findItemSlotSim(sim, newItem);
+    if (oldItem >= 0 && oldItem !== newItem){
+      const slotA = findItemSlotSim(sim, oldItem);
+      if (slotA >= 0 && slotB >= 0){
+        for (let j = 0; j < 3; j++){
+          const t = sim[0x47 + slotA * 3 + j];
+          sim[0x47 + slotA * 3 + j] = sim[0x47 + slotB * 3 + j];
+          sim[0x47 + slotB * 3 + j] = t;
+        }
+      } else if (slotA >= 0){
+        sim[0x47 + slotA * 3] = newItem;
+        sim[0x48 + slotA * 3] = 1;
+        sim[0x49 + slotA * 3] = 1;
+      } else if (slotB < 0){
+        const slot = findEmptySlotSim(sim);
+        if (slot < 0){ setLog("所持品に空きがないため装備できません。", true); renderAll(); return; }
+        sim[0x47 + slot * 3] = newItem; sim[0x48 + slot * 3] = 1;
+      }
+    } else if (slotB < 0){
+      const slot = findEmptySlotSim(sim);
+      if (slot < 0){ setLog("所持品に空きがないため装備できません。", true); renderAll(); return; }
+      sim[0x47 + slot * 3] = newItem; sim[0x48 + slot * 3] = 1;
+    }
+    const sNew = findItemSlotSim(sim, newItem);
+    if (sNew >= 0){
+      if (sim[0x48 + sNew * 3] === 0) sim[0x48 + sNew * 3] = 1;
+      sim[0x49 + sNew * 3] = 1;
+    }
+  }
+  if (oldItem >= 0 && oldItem !== newItem){
+    const sOld = findItemSlotSim(sim, oldItem);
+    if (sOld >= 0) sim[0x49 + sOld * 3] = 0;
+  }
+  sim[off] = newStored;
+
+  if (autoRecalcWeight) recalcLoadWeightOnSim(sim);
+  if (autoRecalcStat) recalcCombatOnSim(sim);
+  diffSimAndSend(sim, label + " → " + (newItem >= 0 ? itemLabel(newItem) : "なし"), true);
+}
+
+// ===== イベント接続 =====
+function bindEvents(){
+  $("btnReload").addEventListener("click", () => fetchState(true));
+  $("btnPause").addEventListener("click", togglePause);
+  $("btnTheme").addEventListener("click", () => {
+    const cur = document.documentElement.dataset.theme === "light" ? "retro" : "light";
+    applyTheme(cur);
+  });
+  $("btnAuto").addEventListener("click", () => {
+    autoSync = !autoSync;
+    renderTopState();
+    setLog(autoSync ? "自動更新をONにしました。" : "自動更新をOFFにしました。", false);
+  });
+
+  $("btnHeal").addEventListener("click", () => {
+    const lifeMax = getVal(0x14, 2), mpMax = getVal(0x1E, 2);
+    const patches = [
+      ...makeIntPatches(0x16, 2, lifeMax),
+      ...makeIntPatches(0x20, 2, mpMax),
+      [0xA7, 0], [0xA8, 0], [0xA9, 0], [0xAB, 0], [0xAE, 0], [0xAF, 0], [0xB0, 0], [0xB1, 0]
+    ];
+    sendPatches(patches, "完全回復(HP/MP全快・全状態異常解除)");
+  });
+
+  $("btnCureAll").addEventListener("click", () => {
+    sendPatches([[0xA7,0],[0xA8,0],[0xA9,0],[0xAB,0],[0xAE,0],[0xAF,0],[0xB0,0],[0xB1,0]], "状態異常・空腹・眠気を全解除");
+  });
+
+  // 名前
+  const applyName = () => {
+    const r = updateNameMeter();
+    if (r.error){ setLog(r.error, true); return; }
+    const patches = [];
+    for (let i = 0; i < 16; i++) patches.push([i, i < r.bytes.length ? r.bytes[i] : 0]);
+    patches.push([0x10, 0]);
+    sendPatches(patches, "名前");
+  };
+  $("f_name").addEventListener("input", () => { const r = updateNameMeter(); if (r.error) setLog(r.error, true); });
+  $("btnNameApply").addEventListener("click", applyName);
+  $("f_name").addEventListener("keydown", e => { if (e.key === "Enter") applyName(); });
+
+  // 基本トグル・セレクト
+  $("f_class").addEventListener("change", e => sendPatches([[0x13, Number(e.target.value)]], "職業"));
+  $("f_initClass").addEventListener("change", e => sendPatches([[0x3D, Number(e.target.value)]], "初期職業"));
+  $("btnFairy").addEventListener("click", () => sendPatches([[0x3B, ram[0x3B] ? 0 : 1]], "妖精フラグ"));
+  $("btnMonster").addEventListener("click", () => {
+    const next = ram[0x3C] ? 0 : 15;
+    sendPatches([[0x3C, next]], "怪物フラグ=" + next);
+  });
+  $("btnClear").addEventListener("click", () => {
+    const next = ram[0xFC] ? 0 : 1;
+    sendPatches([[0xFB, next], [0xFC, next]], "ゲームクリア済=" + next);
+  });
+  $("btnCalcExp").addEventListener("click", () => {
+    const lv = ram[0x12];
+    const req = Math.min(65535, lv * lv * 100);
+    sendPatches(makeIntPatches(0x38, 2, req), "次Lv必要EXP=" + req);
+  });
+  document.querySelectorAll(".chk-auto-stat").forEach(el => {
+    el.addEventListener("change", e => setAutoRecalcStat(e.target.checked));
+  });
+  document.querySelectorAll(".chk-auto-weight").forEach(el => {
+    el.addEventListener("change", e => setAutoRecalcWeight(e.target.checked));
+  });
+  const doRecalcStat = () => {
+    const sim = ram.slice();
+    recalcCombatOnSim(sim);
+    diffSimAndSend(sim, "攻撃/防御/実効機敏さ・リーチ・同時発射上限を再計算");
+  };
+  const doRecalcWeight = () => {
+    const sim = ram.slice();
+    recalcAllWeightsOnSim(sim);
+    diffSimAndSend(sim, "持てる/使いこなす/総重量と重さレベルを再計算");
+  };
+  const doWeightLv0 = () => {
+    sendPatches([[0x46, 0]], "重さレベル=0");
+  };
+  $("btnRecalcStat").addEventListener("click", doRecalcStat);
+  $("btnRecalcStatEquip").addEventListener("click", doRecalcStat);
+  $("btnRecalcWeight").addEventListener("click", doRecalcWeight);
+  $("btnRecalcWeightStat").addEventListener("click", doRecalcWeight);
+  $("btnWeightLv0").addEventListener("click", doWeightLv0);
+  $("btnWeightLv0Stat").addEventListener("click", doWeightLv0);
+
+  // 状態異常・ランプ・位置
+  $("btnPoison").addEventListener("click", () => sendPatches([[0xA7, ram[0xA7] ? 0 : 1]], "毒フラグ"));
+  $("btnHunger").addEventListener("click", () => sendPatches([[0xAE, ram[0xAE] ? 0 : 1]], "空腹フラグ"));
+  $("btnBind").addEventListener("click", () => {
+    const next = ram[0xA8] ? 0 : 1;
+    sendPatches([[0xA8, next], [0xA9, next ? 20 : 0]], "移動不能フラグ");
+  });
+  $("btnSuperOil").addEventListener("click", () => sendPatches([[0x87, ram[0x87] ? 0 : 1]], "スーパーオイル"));
+  $("btnLampOn").addEventListener("click", () => sendPatchPayload({ workPatches: [[18, workBytes[18] ? 0 : 1]] }, "ランプ点灯状態"));
+  $("btnMaxBuffs").addEventListener("click", () => {
+    sendPatchPayload({ workPatches: [[1, 240], [16, 240], [17, 240]] }, "無敵・防衛・攻撃を240分に設定");
+  });
+
+  $("f_mapSel").addEventListener("change", e => sendPatches([[0x9B, Number(e.target.value)]], "マップ番号"));
+  $("f_savMapSel").addEventListener("change", e => sendPatches([[0xBF, Number(e.target.value)]], "退避マップ"));
+  $("f_dir").addEventListener("change", e => {
+    const d = Number(e.target.value);
+    sendPatches([[0xA3, d], [0xA4, d]], "現在の向き");
+  });
+  $("f_savDir").addEventListener("change", e => sendPatches([[0xBD, Number(e.target.value)]], "退避向き"));
+  $("f_sight").addEventListener("change", e => sendPatches([[0x9F, Number(e.target.value)]], "可視範囲"));
+  $("f_dragon").addEventListener("change", e => sendPatches([[0x88, Number(e.target.value)]], dragonLabel()));
+  $("w_dayNight").addEventListener("change", e => sendPatchPayload({ workPatches: [[15, Number(e.target.value)]] }, "昼夜区分"));
+
+  // システム設定 (D000H-D003H)
+  $("btnBgmMute").addEventListener("click", () => sendPatchPayload({ sysPatches: [[0, sysBytes[0] ? 0 : 1]] }, "BGM抑止"));
+  $("s_langSel").addEventListener("change", e => sendPatchPayload({ sysPatches: [[1, Number(e.target.value)]] }, "表示言語"));
+  const commitSpeed = () => {
+    const r = clampInt($("s_speed").value, 0, 15);
+    if (!r){ $("s_speed").value = sysBytes[3]; return; }
+    $("s_speed").value = r.value;
+    sendPatchPayload({ sysPatches: [[3, r.value]] }, "ゲームスピード=" + r.value);
+  };
+  $("s_speed").addEventListener("change", commitSpeed);
+  $("s_speed").addEventListener("keydown", e => { if (e.key === "Enter"){ commitSpeed(); e.target.blur(); } });
+
+  // 数値入力 (RAM)
+  for (const [id, off, size, min, max, label] of NUMFIELDS){
+    const el = $(id);
+    const commit = () => {
+      const r = clampInt(el.value, min, max);
+      if (!r){ el.value = getVal(off, size); return; }
+      el.value = r.value;
+      const sim = ram.slice();
+      setValTo(sim, off, size, r.value);
+      if (autoRecalcWeight){
+        if (off === 0x83 || off === 0x84 || off === 0x85) recalcLoadWeightOnSim(sim);
+        else if (off === 0x3E || off === 0x42) recalcWeightStageOnSim(sim);
+      }
+      if (autoRecalcStat && (off === 0x2A || off === 0x40)){
+        recalcCombatOnSim(sim);
+      }
+      diffSimAndSend(sim, label + "=" + r.value + (r.clamped ? " (範囲調整)" : ""));
+    };
+    el.addEventListener("change", commit);
+    el.addEventListener("keydown", e => { if (e.key === "Enter"){ commit(); el.blur(); } });
+  }
+
+  // 数値入力 (共通ワーク)
+  for (const [id, wOff, min, max, label] of WORK_NUMFIELDS){
+    const el = $(id);
+    const commit = () => {
+      const r = clampInt(el.value, min, max);
+      if (!r){ el.value = workBytes[wOff]; return; }
+      el.value = r.value;
+      sendPatchPayload({ workPatches: [[wOff, r.value]] }, label + "=" + r.value);
+    };
+    el.addEventListener("change", commit);
+    el.addEventListener("keydown", e => { if (e.key === "Enter"){ commit(); el.blur(); } });
+  }
+
+  // 能力値2B対
+  document.querySelectorAll(".stat-in").forEach(inp => {
+    const off = Number(inp.dataset.off);
+    const commit = () => {
+      const r = clampInt(inp.value, 0, 255);
+      if (!r){ inp.value = ram[off]; return; }
+      inp.value = r.value;
+      const sim = ram.slice();
+      sim[off] = r.value;
+      if (off === 0x1C){
+        if (autoRecalcWeight) recalcWeightLimitsOnSim(sim);
+        if (autoRecalcStat) recalcCombatOnSim(sim);
+      } else if (autoRecalcStat && (off === 0x26 || off === 0x28)){
+        recalcCombatOnSim(sim);
+      }
+      diffSimAndSend(sim, inp.dataset.label + "=" + r.value);
+    };
+    inp.addEventListener("change", commit);
+    inp.addEventListener("keydown", e => { if (e.key === "Enter"){ commit(); inp.blur(); } });
+  });
+
+  // 装備セレクト
+  for (const [id, off, , , K, label] of EQUIPS){
+    $(id).addEventListener("change", e => changeEquip(off, K, Number(e.target.value), label));
+  }
+
+  // 所持品エディタ
+  $("editCat").addEventListener("change", () => rebuildEditItemSelect());
+  $("editFilter").addEventListener("input", () => rebuildEditItemSelect());
+  $("editItemSel").addEventListener("change", () => {
+    const id = Number($("editItemSel").value);
+    if (id !== 255 && Number($("editItemCnt").value) === 0) $("editItemCnt").value = 1;
+  });
+  $("btnSlotApply").addEventListener("click", () => {
+    const id = Number($("editItemSel").value);
+    if (id === 255){ writeSelectedSlot(0xFF, 0, false); return; }
+    const r = clampInt($("editItemCnt").value, 0, 255);
+    const cnt = r ? r.value : 1;
+    $("editItemCnt").value = cnt;
+    writeSelectedSlot(id, cnt, $("editItemUse").checked);
+  });
+  $("btnSlotClear").addEventListener("click", () => writeSelectedSlot(0xFF, 0, false));
+  $("btnSlotUp").addEventListener("click", () => swapSlots(selectedSlot, selectedSlot - 1));
+  $("btnSlotDown").addEventListener("click", () => swapSlots(selectedSlot, selectedSlot + 1));
+
+  // 聖なる光 一括
+  $("btnLightsAll").addEventListener("click", () => {
+    const patches = [];
+    for (let i = 0; i < 10; i++) patches.push([0xF0 + i, 1]);
+    patches.push([0xFA, 10]);
+    sendPatches(patches, "聖なる光 10箇所すべてON");
+  });
+  $("btnLightsNone").addEventListener("click", () => {
+    const patches = [];
+    for (let i = 0; i < 10; i++) patches.push([0xF0 + i, 0]);
+    patches.push([0xFA, 0]);
+    sendPatches(patches, "聖なる光 すべてOFF");
+  });
+
+  // 宝箱 一括（表示中エリア）
+  const bulkChests = (val) => {
+    const area = $("chestAreaFilter").value || "すべて";
+    const patches = [];
+    CHESTS.forEach(([off, ar]) => {
+      if (area === "すべて" || ar === area) patches.push([off, val]);
+    });
+    sendPatches(patches, "配置アイテム(" + area + ") → " + (val ? "全て入手済" : "全て未入手"));
+  };
+  $("btnChestAllOn").addEventListener("click", () => bulkChests(1));
+  $("btnChestAllOff").addEventListener("click", () => bulkChests(0));
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && autoSync) fetchState(false);
+  });
+}
+
+// ===== 起動 =====
+initTheme();
+buildUI();
+bindEvents();
+fetchState(false);
+setInterval(() => { if (autoSync) fetchState(false); }, 500);
+</script>
+</body>
+</html>

@@ -1,15 +1,18 @@
 ## ブラウザで動作するツール
 
-### MSX/MSX2版ハイドライド3用
+- [**MSX1/2版 ハイドライド3 PACセーブデータエディタ**](./MEGA_UTIL/html/hydlide3_pac_editor.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_pac_editor.md)
 
-- [MSX1/2版 ハイドライド3 PACセーブデータエディタ](./MEGA_UTIL/hydlide3_pac_editor.html)
+- [**MSX1/2版 ハイドライド3 リアルタイム パラメーターモニタ&エディタ**](./MEGA_UTIL/ReadMe_hydlide3_live_editor.md)  
+  **※ openMSXで実行中のハイドライド3をスクリプトを経由してブラウザ上でリアルタイムにパラメーター表示＆編集が可能**
 
-### FC版/MSX2版ファイナルファンタジー用
+- [**FC版/MSX2版 ファイナルファンタジー セーブデータエディタ**](./FF1SaveEditor/ff1_editor.html)
 
-- [FC版/MSX2版 ファイナルファンタジー セーブデータエディタ](./FF1SaveEditor/ff1_editor.html)
+- [**MSX2版 ファイナルファンタジー スプライト表示ツール**](./FF1SaveEditor/FFSprPreview.html)
 
-- [MSX2版 ファイナルファンタジー スプライト表示ツール](./FF1SaveEditor/FFSprPreview.html)
+## openMSX用スクリプト
 
+- [**MSX2版 ファイナルファンタジー 戦闘OSDオーバーレイ**](./FF1SaveEditor/FF1ReadMe_ff1_battle_overlay.md)
 
 ## 記事一覧
 
