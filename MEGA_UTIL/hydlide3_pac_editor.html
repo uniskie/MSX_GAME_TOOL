@@ -1,208 +1,988 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="retro">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ハイドライド3 PACセーブデータエディタ V0.5</title>
+<title>ハイドライド3 PACセーブデータエディタ V1.0</title>
 <style>
   :root{
-    --blue:#1b3fae; --blue-dark:#122a75; --ink:#1c2333; --mut:#5b6579;
-    --border:#dde3f0; --bg:#eef1f8; --err:#c62828; --ok:#2e7d32;
+    --page-bg:#000000;
+    --win-bg:#001894;
+    --win-dark:#000e58;
+    --win-sub:#001270;
+    --win-hover:#0a28b8;
+    --win-sel:#002ea8;
+    --frame-outer:#ffffff;
+    --frame-mid:#0020b4;
+    --border:#ffffff;
+    --border-soft:rgba(255,255,255,.32);
+    --border-row:rgba(255,255,255,.18);
+    --text:#ffffff;
+    --title:#1ee058;
+    --accent:#30d0ff;
+    --val:#1ee058;
+    --danger:#ff4040;
+    --amber:#f0a800;
+    --mp-blue:#2460ff;
+    --muted:#9ab0f0;
+    --gauge-bg:#000000;
+    --gauge-track:#141414;
+    --gauge-scale:#ffffff;
+    --input-bg:#000e58;
+    --input-focus:#000838;
+    --tab-sel-bg:#000e58;
+    --tab-sel-fg:#ff4040;
+    --btn-bg:#000e58;
+    --btn-pri-bg:#1446c8;
+    --btn-pri-fg:#ffffff;
+    --flag-on-bg:#002878;
+    --hex-bg:#000000;
+    --badge-bg:#000a3c;
   }
+  [data-theme="light"]{
+    --page-bg:#edf1f8;
+    --win-bg:#ffffff;
+    --win-dark:#f3f6fc;
+    --win-sub:#f6f8fd;
+    --win-hover:#e5ecfb;
+    --win-sel:#d9e5ff;
+    --frame-outer:#1b3fae;
+    --frame-mid:#c9d6f2;
+    --border:#b9c7e6;
+    --border-soft:#d9e1f2;
+    --border-row:#e5eaf5;
+    --text:#1c2434;
+    --title:#122a75;
+    --accent:#1b4dc4;
+    --val:#167a32;
+    --danger:#c62828;
+    --amber:#c77700;
+    --mp-blue:#1e56e0;
+    --muted:#65728c;
+    --gauge-bg:#f8faff;
+    --gauge-track:#dde4f2;
+    --gauge-scale:#7f8fae;
+    --input-bg:#ffffff;
+    --input-focus:#f2f6ff;
+    --tab-sel-bg:#1b3fae;
+    --tab-sel-fg:#ffffff;
+    --btn-bg:#ffffff;
+    --btn-pri-bg:#1b3fae;
+    --btn-pri-fg:#ffffff;
+    --flag-on-bg:#e4f3e8;
+    --hex-bg:#f7f9fd;
+    --badge-bg:#eef2fb;
+  }
+
   *{box-sizing:border-box}
-  body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",sans-serif;background:var(--bg);color:var(--ink)}
-  header{background:linear-gradient(135deg,#0a1e5e,#1b3fae);color:#fff;padding:18px 22px}
-  header h1{margin:0;font-size:21px;letter-spacing:.04em}
-  header p{margin:5px 0 0;font-size:12.5px;opacity:.85;max-width:920px;line-height:1.6}
-  main{max-width:1180px;margin:0 auto;padding:18px 16px 28px}
-  #drop{border:2px dashed #9db1e4;border-radius:12px;background:#fff;padding:20px;text-align:center;color:var(--mut);cursor:pointer;transition:border-color .15s,background .15s}
-  #drop:hover{border-color:var(--blue)}
-  #drop.drag{background:#e3ebff;border-color:var(--blue)}
-  #drop .big{font-size:15px;font-weight:700;color:var(--blue-dark);margin-bottom:4px}
-  .toprow{display:flex;gap:12px;align-items:center}
-  .toprow #drop{flex:1}
-  #downloadBtn{white-space:nowrap}
-  .toolbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:14px 0 10px;box-shadow:0 1px 3px rgba(20,30,80,.06)}
-  .toolbar .info{font-size:13px;color:var(--mut)}
-  .toolbar select{width:auto}
-  button{font:inherit;cursor:pointer;border-radius:7px;border:1px solid var(--blue);background:var(--blue);color:#fff;padding:8px 20px;font-weight:700;box-shadow:0 1px 3px rgba(20,30,120,.25)}
-  button:hover:not(:disabled){background:#2650c9}
-  button:disabled{background:#aab4d4;border-color:#aab4d4;cursor:not-allowed;box-shadow:none}
-  select,input[type=text],input[type=number]{font:inherit;padding:6px 8px;border:1px solid #a9badd;border-radius:6px;background:#fff;color:var(--ink)}
-  select:focus,input:focus{outline:2px solid #b9ccff;outline-offset:0;border-color:var(--blue)}
-  input.err,select.err{border-color:var(--err);background:#fdecea}
-  input[readonly]{background:#f2f5fc;color:var(--mut)}
-  .layout{display:grid;grid-template-columns:252px 1fr;gap:16px;align-items:start}
-  @media(max-width:820px){.layout{grid-template-columns:1fr}}
-  .charlist{display:flex;flex-direction:column;gap:8px}
-  .char{border:1px solid var(--border);border-left:6px solid #b9c6e6;border-radius:10px;background:#fff;padding:10px 12px;cursor:pointer;text-align:left;width:100%;color:var(--ink);font-weight:400;box-shadow:none}
-  .char:hover{border-color:#9db1e4;background:#f7faff}
-  .char.sel{border-left-color:var(--blue);background:#eaf0ff;box-shadow:0 1px 4px rgba(0,0,90,.15)}
-  .char .nm{font-size:16px;font-weight:700}
-  .char .sub{font-size:12px;color:var(--mut);margin-top:2px}
-  .badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;margin-left:6px;vertical-align:middle}
-  .badge.ok{background:#e2f2e4;color:var(--ok)}
-  .badge.dirty{background:#fff3d6;color:#8a6d00}
-  .badge.bad{background:#fdecea;color:var(--err)}
-  section.card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:13px 16px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(20,30,80,.05)}
-  section.card h2{margin:0 0 12px;font-size:15px;color:var(--blue-dark);border-left:4px solid var(--blue);padding-left:8px}
-  /* 入力欄は中身の桁数に合わせた幅で、横に流して並べる */
-  .rows{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:flex-end}
-  .fld{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
-  .fld label{font-size:12px;color:var(--mut);white-space:nowrap}
-  .fld label .rng{color:#98a2b8;font-size:11px}
-  .n3 input[type=number]{width:5.6em}
-  .n5 input[type=number]{width:7.2em}
-  .n8 input[type=number]{width:9.8em}
-  #f_name{width:25em;max-width:100%}
-  #f_gold{width:8.6em}
-  /* 能力値は他の欄と同じくラベルを上にし、列の幅を揃える */
-  #statGrid{display:grid;grid-template-columns:repeat(auto-fill,6.2em);gap:10px 14px}
-  #statGrid input[type=number]{width:5.6em}
-  .itemTables{display:flex;gap:16px;align-items:flex-start}
-  .itemTables table{flex:1;min-width:0}
-  @media(max-width:1080px){.itemTables{flex-direction:column}.itemTables table{width:100%}}
-  table.items{width:100%;border-collapse:collapse;font-size:13px}
-  table.items th,table.items td{padding:3px 5px;border-bottom:1px solid var(--border)}
-  table.items th{font-size:12px;color:var(--mut);text-align:left;background:#f2f5fc}
-  table.items tbody tr:nth-child(even){background:#f8faff}
-  table.items td.no{width:30px;color:#98a2b8;text-align:right}
-  table.items td.cnt{width:92px}
-  table.items td.use{width:58px;text-align:center}
-  table.items select{width:100%}
-  table.items input[type=number]{width:5.6em}
-  table.items input[type=checkbox]{width:17px;height:17px;vertical-align:middle}
-  .msg{font-size:13px;margin:8px 0;min-height:1.2em}
-  .msg.err{color:var(--err)}
-  .msg.ok{color:var(--ok)}
-  footer{font-size:12px;color:#77808f;margin:18px 0 8px;line-height:1.7}
+  html,body{
+    margin:0; padding:0;
+    background:var(--page-bg);
+    color:var(--text);
+    font-family:"BIZ UDGothic","MS Gothic","Hiragino Kaku Gothic ProN","Yu Gothic UI",monospace;
+    font-size:13px;
+    line-height:1.42;
+    scrollbar-gutter:stable;
+  }
+
+  .shell{
+    max-width:1120px;
+    margin:0 auto;
+    padding:10px 12px 24px;
+  }
+
+  /* ヘッダ行 */
+  .topbar{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px 14px;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:10px;
+  }
+  .brand h1{
+    margin:0;
+    font-size:18px;
+    color:var(--title);
+    letter-spacing:.05em;
+  }
+  .brand p{
+    margin:2px 0 0;
+    font-size:11.5px;
+    color:var(--muted);
+  }
+  .top-actions{
+    display:flex;
+    gap:6px;
+    align-items:center;
+    flex-wrap:wrap;
+  }
+
+  /* ドロップゾーン */
+  #drop{
+    border:2px dashed var(--accent);
+    background:var(--win-bg);
+    padding:12px 16px;
+    text-align:center;
+    cursor:pointer;
+    margin-bottom:8px;
+    transition:background .12s;
+  }
+  #drop:hover,#drop.drag{background:var(--win-hover)}
+  #drop .big{font-size:14px; font-weight:700; color:var(--accent); margin-bottom:2px}
+  #drop .sub{font-size:11.5px; color:var(--muted)}
+  #drop.compact{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:10px;
+    text-align:left;
+    padding:7px 12px;
+  }
+  #drop.compact .big{font-size:12.5px; margin:0}
+
+  /* 外枠 */
+  .outer-frame{
+    border:2px solid var(--frame-outer);
+    outline:2px solid var(--frame-mid);
+    box-shadow:inset 0 0 0 2px var(--frame-mid), inset 0 0 0 4px var(--frame-outer);
+    padding:10px;
+    background:var(--page-bg);
+  }
+
+  /* 2ペイン本体 */
+  .layout{
+    display:grid;
+    grid-template-columns:256px 1fr;
+    gap:10px;
+    align-items:start;
+  }
+  @media(max-width:880px){.layout{grid-template-columns:1fr}}
+
+  /* ウィンドウ */
+  .win{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    padding:8px 10px;
+    margin-bottom:8px;
+  }
+  .win:last-child{margin-bottom:0}
+  .win-title{
+    color:var(--title);
+    font-weight:700;
+    letter-spacing:.05em;
+    margin:0 0 7px;
+    padding-bottom:3px;
+    border-bottom:1px solid var(--border-soft);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+    flex-wrap:wrap;
+  }
+  .win-title .sub{color:var(--accent); font-size:11.5px; font-weight:400}
+  .subhead{
+    font-size:11.5px;
+    color:var(--accent);
+    font-weight:700;
+    margin:8px 0 4px;
+    padding-top:6px;
+    border-top:1px dashed var(--border-soft);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+  }
+  .subhead:first-of-type{margin-top:0; padding-top:0; border-top:none}
+
+  .black-win{
+    background:var(--gauge-bg);
+    border:2px solid var(--frame-outer);
+    box-shadow:inset 0 0 0 2px var(--frame-mid), inset 0 0 0 3px var(--frame-outer);
+    padding:7px 9px;
+  }
+
+  button{
+    font:inherit;
+    font-size:12px;
+    font-weight:700;
+    color:var(--text);
+    background:var(--btn-bg);
+    border:1px solid var(--border);
+    padding:4px 9px;
+    cursor:pointer;
+    border-radius:0;
+  }
+  button:hover:not(:disabled){background:var(--win-hover)}
+  button:disabled{opacity:.45; cursor:not-allowed}
+  button.primary{background:var(--btn-pri-bg); color:var(--btn-pri-fg); border-color:var(--border)}
+  button.primary:hover:not(:disabled){filter:brightness(1.15)}
+  button.active{color:var(--val); border-color:var(--val)}
+  button.warn{color:var(--danger); border-color:var(--danger)}
+  button.mini{font-size:11px; padding:2px 6px}
+
+  /* 左サイドバー：4キャラリスト */
+  .charlist{display:flex; flex-direction:column; gap:6px; margin-bottom:8px}
+  .char{
+    width:100%;
+    text-align:left;
+    background:var(--win-dark);
+    border:1px solid var(--border-soft);
+    border-left:5px solid var(--border-soft);
+    padding:7px 8px;
+    font-weight:400;
+  }
+  .char:hover{background:var(--win-hover)}
+  .char.sel{
+    background:var(--win-sel);
+    border-color:var(--border);
+    border-left:5px solid var(--accent);
+  }
+  .char .nm{font-size:13.5px; font-weight:700; color:var(--accent); display:flex; justify-content:space-between; align-items:center; gap:4px}
+  .char .nm-txt{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .char .sub{font-size:11.5px; color:var(--muted); margin-top:2px}
+  .slot-ops{display:grid; grid-template-columns:1fr 1fr; gap:4px}
+  .side-meta{font-size:11px; color:var(--muted); margin-top:7px; line-height:1.55}
+
+  /* サマリー */
+  .summary{
+    display:grid;
+    grid-template-columns:1fr 224px;
+    gap:8px;
+    margin-bottom:8px;
+  }
+  @media(max-width:640px){.summary{grid-template-columns:1fr}}
+  .sum-info{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    padding:7px 10px;
+    display:flex;
+    flex-direction:column;
+    justify-content:space-between;
+    gap:3px;
+    min-width:0;
+  }
+  .sum-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px}
+  .sum-name{color:var(--accent); font-weight:700; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .sum-grid{display:grid; grid-template-columns:1fr 1fr; gap:2px 14px; font-size:12px}
+  .sum-row{display:flex; justify-content:space-between; gap:6px; white-space:nowrap}
+  .sum-val{color:var(--val); font-weight:700}
+  .sum-cyan{color:var(--accent); font-weight:700}
+  .badges{display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; padding-top:4px; border-top:1px solid var(--border-soft); min-height:22px}
+  .bdg{
+    font-size:10.5px;
+    font-weight:700;
+    padding:0 5px;
+    border:1px solid var(--border-soft);
+    background:var(--badge-bg);
+    color:var(--accent);
+    white-space:nowrap;
+  }
+  .bdg.bad{color:var(--danger); border-color:var(--danger)}
+  .bdg.good{color:var(--val); border-color:var(--val)}
+  .bdg.warn{color:var(--amber); border-color:var(--amber)}
+
+  /* 4色ゲージ */
+  .gauge-item{margin-bottom:4px}
+  .gauge-item:last-child{margin-bottom:0}
+  .gauge-head{display:flex; justify-content:space-between; font-size:11px; line-height:1.2; margin-bottom:2px}
+  .gauge-track{height:9px; background:var(--gauge-track); position:relative; overflow:hidden}
+  .gauge-fill{height:100%; width:0%; transition:width .12s linear}
+  .gauge-fill.life{background:#1ee058}
+  .gauge-fill.life.poison{background:#ff4040}
+  .gauge-fill.atk{background:#28c8f8}
+  .gauge-fill.mp{background:var(--mp-blue)}
+  .gauge-fill.arm{background:var(--amber)}
+  .gauge-scale{
+    height:4px;
+    border-bottom:1px solid var(--gauge-scale);
+    background:repeating-linear-gradient(to right, var(--gauge-scale) 0 1px, transparent 1px 16px);
+  }
+
+  /* 5タブ */
+  .tabs{
+    display:grid;
+    grid-template-columns:repeat(5,1fr);
+    gap:4px;
+    margin-bottom:8px;
+  }
+  .tab{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    color:var(--text);
+    padding:6px 4px;
+    text-align:center;
+    font-size:12px;
+    font-weight:700;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  .tab:hover{background:var(--win-hover)}
+  .tab.sel{color:var(--tab-sel-fg); background:var(--tab-sel-bg)}
+  .pane{display:none}
+  .pane.sel{display:block}
+
+  /* フォーム部品 */
+  input[type=text],input[type=number],select{
+    font:inherit;
+    background:var(--input-bg);
+    color:var(--val);
+    border:1px solid var(--border);
+    padding:2px 5px;
+    border-radius:0;
+    height:25px;
+  }
+  input[type=text]{color:var(--accent)}
+  input[type=number]{text-align:right; padding-right:0.35em}
+  input[type=number]::-webkit-inner-spin-button{margin-left:0.15em}
+  select{color:var(--text)}
+  input:focus,select:focus{outline:1px solid var(--accent); border-color:var(--accent); background:var(--input-focus)}
+  input.err,select.err{border-color:var(--danger); color:var(--danger)}
+
+  .w2{width:4em}
+  .w3{width:4.6em}
+  .w5{width:5.8em}
+  .w8{width:7.8em}
+  .wname{width:15em}
+  .rng{color:var(--muted); font-size:10.5px; font-weight:400}
+
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:7px 14px; align-items:end}
+  .grid4{display:grid; grid-template-columns:repeat(4,1fr); gap:7px 10px; align-items:end}
+  @media(max-width:680px){.grid4{grid-template-columns:1fr 1fr}}
+  .rows{display:flex; flex-wrap:wrap; gap:7px 14px; align-items:flex-end}
+  .rows + .rows{margin-top:7px}
+  .fld{display:flex; flex-direction:column; gap:2px; min-width:0; align-items:flex-start}
+  .fld label{font-size:11.5px; color:var(--text); white-space:nowrap; display:flex; gap:5px; align-items:center}
+  .fld label .meter{color:var(--accent); font-size:11px}
+  .fld label .meter.err{color:var(--danger); font-weight:700}
+  .grid2 .fld select,.grid4 .fld select{width:100%}
+  .inline-row{display:flex; gap:5px; align-items:center; flex-wrap:wrap}
+
+  /* 能力値テーブル */
+  .stat-cols{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  @media(max-width:600px){.stat-cols{grid-template-columns:1fr}}
+  table.stat-tbl{width:100%; border-collapse:collapse}
+  table.stat-tbl th,table.stat-tbl td{padding:3px 4px; border-bottom:1px solid var(--border-row); text-align:left}
+  table.stat-tbl th{font-size:11.5px; color:var(--accent)}
+  table.stat-tbl td.nm{white-space:nowrap}
+  table.stat-tbl td.val{white-space:nowrap}
+  .agi-bar{
+    margin-top:7px;
+    padding-top:6px;
+    border-top:1px dashed var(--border-soft);
+    display:flex;
+    flex-wrap:wrap;
+    gap:7px 14px;
+    align-items:flex-end;
+  }
+
+  /* 所持品20枠 */
+  .item-list{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    grid-auto-flow:column;
+    grid-template-rows:repeat(10, auto);
+    border:1px solid var(--border);
+    background:var(--win-dark);
+    margin-bottom:7px;
+  }
+  .item-row{
+    display:grid;
+    grid-template-columns:12px 20px 1fr 38px 16px;
+    gap:3px;
+    align-items:center;
+    padding:3px 6px;
+    border-bottom:1px solid var(--border-row);
+    cursor:pointer;
+    user-select:none;
+    min-width:0;
+  }
+  .item-row:nth-child(-n+10){border-right:1px solid var(--border-soft)}
+  .item-row:nth-child(10),.item-row:nth-child(20){border-bottom:none}
+  .item-row:hover{background:var(--win-hover)}
+  .item-row.sel{background:var(--win-sel); outline:1px solid var(--border); outline-offset:-1px}
+  .item-cur{color:var(--text); font-weight:700; text-align:center; font-size:11px}
+  .item-slot{color:var(--muted); font-size:11px; text-align:right}
+  .item-nm{color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px}
+  .item-nm.empty{color:var(--muted)}
+  .item-cnt{color:var(--accent); text-align:right; font-size:11.5px}
+  .item-use{color:var(--val); text-align:center; font-size:11.5px; font-weight:700}
+
+  .slot-editor{
+    border:1px solid var(--border);
+    background:var(--win-sub);
+    padding:7px 9px;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+  }
+  .slot-editor-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    font-size:12px;
+    color:var(--accent);
+    font-weight:700;
+    gap:6px;
+    flex-wrap:wrap;
+  }
+  .edit-row{display:flex; gap:5px; align-items:center; flex-wrap:wrap}
+  .edit-row select{flex:1; min-width:140px}
+  .edit-row input[type=text]{width:150px}
+
+  /* フラグ・聖なる光・宝箱 */
+  .flag-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:5px}
+  @media(max-width:680px){.flag-grid{grid-template-columns:1fr 1fr}}
+  .flag-btn{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:4px;
+    padding:4px 7px;
+    text-align:left;
+    font-weight:400;
+    background:var(--win-dark);
+    border:1px solid var(--border-soft);
+  }
+  .flag-btn .flag-lbl{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px}
+  .flag-btn .st{font-weight:700; font-size:10.5px; color:var(--muted); flex-shrink:0}
+  .flag-btn.on{border-color:var(--val); background:var(--flag-on-bg)}
+  .flag-btn.on .st{color:var(--val)}
+
+  .light-grid{display:grid; grid-template-columns:repeat(10,1fr); gap:4px}
+  @media(max-width:640px){.light-grid{grid-template-columns:repeat(5,1fr)}}
+  .light-btn{
+    padding:4px 2px;
+    text-align:center;
+    font-size:11px;
+    background:var(--win-dark);
+    border:1px solid var(--border-soft);
+    color:var(--muted);
+  }
+  .light-btn.on{border-color:var(--val); background:var(--flag-on-bg); color:var(--val)}
+
+  .chest-list{
+    max-height:260px;
+    overflow-y:auto;
+    border:1px solid var(--border);
+    background:var(--win-dark);
+    display:grid;
+    grid-template-columns:1fr 1fr;
+  }
+  @media(max-width:620px){.chest-list{grid-template-columns:1fr}}
+  .chest-row{
+    display:flex;
+    align-items:center;
+    gap:5px;
+    padding:3.5px 6px;
+    border-bottom:1px solid var(--border-row);
+    border-right:1px solid var(--border-row);
+    cursor:pointer;
+    user-select:none;
+    min-width:0;
+  }
+  .chest-row:hover{background:var(--win-hover)}
+  .chest-row.on{background:var(--flag-on-bg)}
+  .chest-chk{
+    width:14px; height:14px;
+    border:1px solid var(--border);
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    font-size:10.5px;
+    font-weight:700;
+    color:var(--val);
+    flex-shrink:0;
+  }
+  .chest-txt{min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px}
+  .chest-area{color:var(--muted); font-size:10.5px}
+
+  /* 重量バー・金額 */
+  .wbar-wrap{width:100%; padding-bottom:2px}
+  .wbar-txt{font-size:11.5px; color:var(--accent); margin-bottom:2px; white-space:nowrap}
+  .wbar-track{height:9px; background:var(--gauge-track); border:1px solid var(--border); position:relative}
+  .wbar-fill{height:100%; background:#28c8f8; width:0%}
+  .wbar-fill.over{background:var(--danger)}
+  .wbar-mark{position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--amber)}
+  .gold-box{
+    height:25px;
+    line-height:23px;
+    padding:0 8px;
+    border:1px solid var(--border-soft);
+    background:var(--badge-bg);
+    color:var(--accent);
+    font-weight:700;
+    min-width:7.5em;
+    text-align:right;
+  }
+
+  /* Hex */
+  .hex{
+    font-size:11.5px;
+    line-height:1.4;
+    background:var(--hex-bg);
+    border:1px solid var(--border);
+    padding:6px 8px;
+    overflow-x:auto;
+    white-space:pre;
+    color:var(--text);
+  }
+  .hex .adr{color:var(--accent)}
+  .hex .b{cursor:help}
+  .hex .b:hover{background:var(--win-sel)}
+  .hex .chg{color:var(--danger); font-weight:700}
+
+  .msgbar{
+    font-size:12px;
+    margin:6px 0 8px;
+    min-height:1.3em;
+    color:var(--accent);
+    display:flex;
+    justify-content:space-between;
+    gap:10px;
+    flex-wrap:wrap;
+  }
+  .msgbar.err{color:var(--danger)}
+  .msgbar.ok{color:var(--val)}
+  .note{font-size:11px; color:var(--muted); margin-top:4px; line-height:1.5}
+  .chk-inline{font-size:11.5px; color:var(--accent); display:flex; align-items:center; gap:4px; white-space:nowrap}
+  .chk-inline input{accent-color:var(--val); margin:0}
   .hidden{display:none}
 </style>
 </head>
 <body>
-<header>
-  <h1>ハイドライド3 PACセーブデータエディタ</h1>
-  <p>FMPAC / PAC のバックアップファイル(.pac)を開いて、ハイドライド3のキャラクターデータを編集します。処理はすべてこのブラウザの中で行われ、ファイルが外部に送信されることはありません。</p>
-</header>
-<main>
-  <div class="toprow">
-    <div id="drop">
-      <div class="big">.pac ファイルをここにドロップ、またはクリックして選択</div>
-      <div>対応形式: 先頭が「PAC2 BACKUP DATA」の 8206 バイトのファイル (openMSX の fmpac.pac など)</div>
-      <input type="file" id="fileInput" accept=".pac" class="hidden">
+<div class="shell">
+  <div class="topbar">
+    <div class="brand">
+      <h1>ハイドライド3 PACセーブデータエディタ</h1>
+      <p>FMPAC / PAC バックアップファイル (.pac) をブラウザ上で編集します（外部送信なし）。</p>
     </div>
-    <button id="downloadBtn" disabled>編集した .pac を保存</button>
+    <div class="top-actions">
+      <button id="btnTheme" title="画面の配色を切り替え">色:実機</button>
+      <button id="btnHeal" disabled title="選択中キャラのHP/MPを全快し、毒・空腹・眠気・移動不能・魔法封印を解除">完全回復</button>
+      <button id="downloadBtn" class="primary" disabled>編集した .pac を保存</button>
+    </div>
   </div>
-  <div class="msg" id="loadMsg"></div>
 
-  <div id="editor" class="hidden">
-    <div class="toolbar">
-      <span class="info" id="fileInfo"></span>
-      <span class="info" id="blockInfo"></span>
-    </div>
-    <div class="msg err" id="errMsg"></div>
+  <div id="drop">
+    <div class="big">.pac ファイルをここにドロップ、またはクリックして選択</div>
+    <div class="sub">対応形式: 先頭が「PAC2 BACKUP DATA」の 8,206 バイトのファイル (openMSX の fmpac.pac など)</div>
+    <input type="file" id="fileInput" accept=".pac" class="hidden">
+  </div>
+
+  <div class="msgbar" id="statusMsg">ファイルを開いてください。</div>
+
+  <div id="editor" class="outer-frame hidden">
     <div class="layout">
-      <div>
-        <div class="charlist" id="charList"></div>
-        <footer>
-          キャラクターを選ぶと右側にデータが表示されます。<br>
-          保存するとき、4人分すべてのチェックサムを再計算して書き込みます。ブロック1以外の中身は変更しません。
-        </footer>
-      </div>
-      <div id="formArea">
-        <section class="card">
-          <h2>基本</h2>
-          <div class="rows">
-            <div class="fld"><label>名前 <span class="rng">ゲーム内フォント16バイトまで (かな・英数)</span></label><input type="text" id="f_name"></div>
-            <div class="fld n3"><label>レベル <span class="rng">0〜255</span></label><input type="number" id="f_level" min="0" max="255"></div>
-            <div class="fld"><label>職業</label><select id="f_class"></select></div>
-            <div class="fld"><label>妖精フラグ</label><select id="f_fairy"><option value="0">0: なし</option><option value="1">1: あり</option></select></div>
-            <div class="fld"><label>怪物フラグ</label><select id="f_monster"><option value="0">0: なし</option><option value="1">1: 怪物</option></select></div>
-            <div class="fld"><label>ゲームクリア済み</label><select id="f_savior"><option value="0">0: 未クリア</option><option value="1">1: クリア済み</option></select></div>
+      <!-- 左サイドバー：4キャラ選択 -->
+      <aside>
+        <div class="win">
+          <div class="win-title"><span>キャラクター (4枠)</span><span class="sub" id="blockInfo">ブロック1</span></div>
+          <div class="charlist" id="charList"></div>
+          <div class="slot-ops">
+            <button id="btnCopyChar" class="mini" title="選択中キャラを別スロットへ複製">別枠へ複製</button>
+            <button id="btnSwapUp" class="mini" title="1つ上の枠と入れ替え">↑ 入替</button>
+            <button id="btnSwapDown" class="mini" title="1つ下の枠と入れ替え">↓ 入替</button>
+            <button id="btnDelChar" class="mini warn" title="選択中キャラを削除 (FFH埋め)">枠を削除</button>
           </div>
-        </section>
-
-        <section class="card">
-          <h2>体力・魔力</h2>
-          <div class="rows">
-            <div class="fld n5"><label>体力 (現在) <span class="rng">0〜65535</span></label><input type="number" id="f_lifeCur" min="0" max="65535"></div>
-            <div class="fld n5"><label>体力 (最大) <span class="rng">0〜65535</span></label><input type="number" id="f_lifeMax" min="0" max="65535"></div>
-            <div class="fld n5"><label>危険体力 <span class="rng">0〜65535</span></label><input type="number" id="f_lifeDng" min="0" max="65535"></div>
-            <div class="fld n5"><label>魔力 (現在) <span class="rng">0〜65535</span></label><input type="number" id="f_mpCur" min="0" max="65535"></div>
-            <div class="fld n5"><label>魔力 (最大) <span class="rng">0〜65535</span></label><input type="number" id="f_mpMax" min="0" max="65535"></div>
-            <div class="fld n3"><label>魔法レベル <span class="rng">0〜12</span></label><input type="number" id="f_magicLv" min="0" max="12"></div>
-            <div class="fld n8"><label>経験値 <span class="rng">0〜16777215</span></label><input type="number" id="f_exp" min="0" max="16777215"></div>
+          <div class="side-meta" id="fileMeta"></div>
+          <div class="side-meta">
+            保存時に有効キャラのチェックサムを自動再計算します。ブロック1以外の領域は変更しません。
           </div>
-        </section>
+        </div>
+      </aside>
 
-        <section class="card">
-          <h2>能力値 (現在 / 基本、各 0〜255)</h2>
-          <div id="statGrid"></div>
-        </section>
-
-        <section class="card">
-          <h2>装備</h2>
-          <div class="rows">
-            <div class="fld"><label>武器</label><select id="f_weapon"></select></div>
-            <div class="fld"><label>鎧</label><select id="f_armor"></select></div>
-            <div class="fld"><label>盾</label><select id="f_shield"></select></div>
-            <div class="fld"><label>兜</label><select id="f_helmet"></select></div>
-            <div class="fld n3"><label>直接攻撃距離 <span class="rng">0〜255</span></label><input type="number" id="f_dirLen" min="0" max="255"></div>
-            <div class="fld n3"><label>飛び道具距離 <span class="rng">0〜255</span></label><input type="number" id="f_flyLen" min="0" max="255"></div>
-            <div class="fld n3"><label>弾の種類 <span class="rng">0〜255</span></label><input type="number" id="f_bullet" min="0" max="255"></div>
-            <div class="fld n3"><label>連射攻撃ウェイト <span class="rng">0〜255 (0で最速連射)</span></label><input type="number" id="f_rapidWait" min="0" max="255"></div>
+      <!-- 右メイン：サマリー＋5タブ -->
+      <section>
+        <!-- サマリー -->
+        <div class="summary">
+          <div class="sum-info">
+            <div class="sum-top">
+              <div class="sum-name" id="s_name">---</div>
+              <span class="bdg" id="s_sumBadge">---</span>
+            </div>
+            <div class="sum-grid">
+              <div class="sum-row"><span>職業</span><span class="sum-val" id="s_class">---</span></div>
+              <div class="sum-row"><span>レベル / 精神力</span><span class="sum-val" id="s_lvMind">0 / 0</span></div>
+              <div class="sum-row"><span>所持金</span><span class="sum-cyan" id="s_gold">$0</span></div>
+              <div class="sum-row"><span>Day / Time</span><span class="sum-val" id="s_time">Day1 0:00</span></div>
+              <div class="sum-row"><span>現在地</span><span class="sum-cyan" id="s_pos">地上 (0,0)</span></div>
+              <div class="sum-row"><span>重量</span><span class="sum-cyan" id="s_weight">0 / 0g</span></div>
+            </div>
+            <div class="badges" id="s_badges"></div>
           </div>
-          <div class="msg err" id="equipMsg"></div>
-        </section>
-
-        <section class="card">
-          <h2>重量・コイン</h2>
-          <div class="rows">
-            <div class="fld n5"><label>持てる重量 <span class="rng">0〜65535</span></label><input type="number" id="f_wHave" min="0" max="65535"></div>
-            <div class="fld n5"><label>使いこなす重量 <span class="rng">0〜65535</span></label><input type="number" id="f_wMaster" min="0" max="65535"></div>
-            <div class="fld n5"><label>道具の総重量 <span class="rng">0〜65535</span></label><input type="number" id="f_wAll" min="0" max="65535"></div>
-            <div class="fld n3"><label>$10硬貨 <span class="rng">0〜255枚</span></label><input type="number" id="f_c10" min="0" max="255"></div>
-            <div class="fld n3"><label>$100硬貨 <span class="rng">0〜255枚</span></label><input type="number" id="f_c100" min="0" max="255"></div>
-            <div class="fld n3"><label>$1000硬貨 <span class="rng">0〜255枚</span></label><input type="number" id="f_c1000" min="0" max="255"></div>
-            <div class="fld"><label>合計金額</label><input type="text" id="f_gold" readonly></div>
+          <div class="black-win">
+            <div class="gauge-item">
+              <div class="gauge-head"><span>Life</span><span class="sum-val" id="g_lifeTxt">0/0</span></div>
+              <div class="gauge-track"><div class="gauge-fill life" id="g_life"></div></div>
+              <div class="gauge-scale"></div>
+            </div>
+            <div class="gauge-item">
+              <div class="gauge-head"><span>Attack point</span><span class="sum-cyan" id="g_atkTxt">0</span></div>
+              <div class="gauge-track"><div class="gauge-fill atk" id="g_atk"></div></div>
+              <div class="gauge-scale"></div>
+            </div>
+            <div class="gauge-item">
+              <div class="gauge-head"><span>Magic point</span><span class="sum-val" id="g_mpTxt">0/0</span></div>
+              <div class="gauge-track"><div class="gauge-fill mp" id="g_mp"></div></div>
+              <div class="gauge-scale"></div>
+            </div>
+            <div class="gauge-item">
+              <div class="gauge-head"><span>Armor class</span><span class="sum-val" id="g_armTxt">0</span></div>
+              <div class="gauge-track"><div class="gauge-fill arm" id="g_arm"></div></div>
+              <div class="gauge-scale"></div>
+            </div>
           </div>
-        </section>
+        </div>
 
-        <section class="card">
-          <h2>イベントフラグ</h2>
-          <div class="rows">
-            <div class="fld"><label>出口のお守り受取済</label><select id="f_exAmulet"><option value="0">0: 未受取</option><option value="1">1: 受取済</option></select></div>
-            <div class="fld"><label>T&amp;Eパック使用済</label><select id="f_tePack"><option value="0">0: 未使用</option><option value="1">1: 使用済</option></select></div>
-            <div class="fld"><label>エレベータースイッチ</label><select id="f_elevator"><option value="0">0: 停止</option><option value="1">1: 稼働</option></select></div>
-            <div class="fld"><label>ジムの巻物使用済</label><select id="f_palace"><option value="0">0: 未使用</option><option value="1">1: 使用済</option></select></div>
-          </div>
-        </section>
+        <!-- 5タブ -->
+        <div class="tabs">
+          <button class="tab sel" data-tab="status">ステータス</button>
+          <button class="tab" data-tab="equip">装備・所持</button>
+          <button class="tab" data-tab="world">探索・状態</button>
+          <button class="tab" data-tab="progress">進行・宝箱</button>
+          <button class="tab" data-tab="detail">詳細・Hex</button>
+        </div>
 
-        <section class="card">
-          <h2>所持品 (20種類まで)</h2>
-          <div class="itemTables">
-            <table class="items">
-              <thead><tr><th></th><th>アイテム</th><th>個数</th><th>使用中</th></tr></thead>
-              <tbody id="itemBody1"></tbody>
-            </table>
-            <table class="items">
-              <thead><tr><th></th><th>アイテム</th><th>個数</th><th>使用中</th></tr></thead>
-              <tbody id="itemBody2"></tbody>
-            </table>
+        <!-- タブ1: ステータス -->
+        <div class="pane sel" id="pane_status">
+          <div class="win">
+            <div class="win-title">基本情報 <span class="sub">+00H–+3DH</span></div>
+            <div class="rows">
+              <div class="fld">
+                <label>
+                  <span>名前 <span class="rng">+00</span></span>
+                  <span class="meter" id="nameMeter">0.0/8.0 (0/16B)</span>
+                </label>
+                <input type="text" id="f_name" class="wname">
+              </div>
+              <div class="fld"><label>職業 <span class="rng">+13</span></label><select id="f_class" style="width:11em"></select></div>
+              <div class="fld"><label>初期職業 <span class="rng">+3D</span> <span id="initClassHint" class="rng"></span></label><select id="f_initClass" style="width:10.5em"></select></div>
+              <div class="fld"><label>レベル <span class="rng">+12</span></label><input type="number" id="f_level" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>魔法Lv <span class="rng">+24</span></label><input type="number" id="f_magicLv" min="0" max="12" class="w2"></div>
+            </div>
+            <div class="rows">
+              <div class="fld"><label>妖精フラグ <span class="rng">+3B</span></label><button id="btnFairy" class="mini">OFF</button></div>
+              <div class="fld">
+                <label>怪物フラグ <span class="rng">+3C (作成時5–24)</span></label>
+                <div class="inline-row">
+                  <button id="btnMonster" class="mini">OFF</button>
+                  <input type="number" id="f_monsterVal" min="0" max="255" class="w2">
+                </div>
+              </div>
+              <div class="fld"><label>ゲームクリア済 <span class="rng">+FC/FB</span></label><button id="btnClear" class="mini">OFF</button></div>
+            </div>
           </div>
-        </section>
-      </div>
+
+          <div class="win">
+            <div class="win-title">体力・魔力・精神力・経験値</div>
+            <div class="rows">
+              <div class="fld"><label>体力(現在) <span class="rng">+16</span></label><input type="number" id="f_lifeCur" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>体力(最大) <span class="rng">+14</span></label><input type="number" id="f_lifeMax" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>危険体力 <span class="rng">+18</span></label><input type="number" id="f_lifeDng" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>魔力(現在) <span class="rng">+20</span></label><input type="number" id="f_mpCur" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>魔力(最大) <span class="rng">+1E</span></label><input type="number" id="f_mpMax" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>MP増加基準 <span class="rng">+22 (2B)</span></label><input type="number" id="f_mpGrow" min="0" max="65535" class="w5"></div>
+            </div>
+            <div class="rows">
+              <div class="fld">
+                <label>精神力 <span class="rng">+34</span> <span id="mindAlign" class="bdg">中庸</span></label>
+                <input type="number" id="f_mind" min="0" max="255" class="w3">
+              </div>
+              <div class="fld">
+                <label>経験値 <span class="rng">+35 (999999超は表示崩れ)</span></label>
+                <input type="number" id="f_exp" min="0" max="16777215" class="w8">
+              </div>
+              <div class="fld">
+                <label>次Lv必要EXP <span class="rng">+38</span></label>
+                <div class="inline-row">
+                  <input type="number" id="f_nextExp" min="0" max="65535" class="w5">
+                  <button id="btnCalcExp" class="mini" title="現在レベルから Lv²×100 (上限65535) を計算">計算</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">
+              <span>能力値 <span class="sub">各 0–255</span></span>
+              <button id="btnRecalcStat" class="mini active" title="装備・腕力・基礎値から攻撃/防御/機敏/重量を再計算">装備・重量を再計算</button>
+            </div>
+            <div class="stat-cols">
+              <table class="stat-tbl">
+                <thead><tr><th>項目</th><th>現在</th><th>基礎</th></tr></thead>
+                <tbody id="statBodyL"></tbody>
+              </table>
+              <table class="stat-tbl">
+                <thead><tr><th>項目</th><th>現在</th><th>基礎</th></tr></thead>
+                <tbody id="statBodyR"></tbody>
+              </table>
+            </div>
+            <div class="agi-bar">
+              <span style="font-weight:700;padding-bottom:3px">機敏さ <span class="rng">(3バイト構成)</span></span>
+              <div class="fld"><label>実効現在 <span class="rng">+29 (重量補正後)</span></label><input type="number" id="f_agiEff" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>素の現在 <span class="rng">+2A (成長値)</span></label><input type="number" id="f_agiRaw" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>初期値 <span class="rng">+2B (成長基準)</span></label><input type="number" id="f_agiInit" min="0" max="255" class="w3"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ2: 装備・所持 -->
+        <div class="pane" id="pane_equip">
+          <div class="win">
+            <div class="win-title">
+              <span>装備・戦闘レンジ</span>
+              <label class="chk-inline" title="装備や所持品変更時に攻撃/防御/機敏/距離/同時発射上限/重量も自動再計算します">
+                <input type="checkbox" id="chkAutoRecalc" checked>能力・重量も自動再計算
+              </label>
+            </div>
+            <div class="grid4">
+              <div class="fld" style="align-items:stretch"><label>武器 <span class="rng">+93</span></label><select id="f_weapon"></select></div>
+              <div class="fld" style="align-items:stretch"><label>鎧 <span class="rng">+94 (FF=宇宙服)</span></label><select id="f_armor"></select></div>
+              <div class="fld" style="align-items:stretch"><label>盾 <span class="rng">+95</span></label><select id="f_shield"></select></div>
+              <div class="fld" style="align-items:stretch"><label>兜 <span class="rng">+96</span></label><select id="f_helmet"></select></div>
+            </div>
+            <div class="rows" style="margin-top:7px">
+              <div class="fld"><label>直接攻撃距離 <span class="rng">+97</span></label><input type="number" id="f_dirLen" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>飛び道具距離 <span class="rng">+98</span></label><input type="number" id="f_flyLen" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>同時発射上限 <span class="rng">+99</span></label><input type="number" id="f_maxBullets" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>連射ウェイト <span class="rng">+B8 (0で最速)</span></label><input type="number" id="f_rapidWait" min="0" max="255" class="w3"></div>
+            </div>
+          </div>
+
+          <div class="win">
+            <div class="win-title"><span>所持品 (20枠・行を選んで書き換え) <span class="rng">+47–82</span></span> <span class="sub" id="itemCountTxt">0 / 20</span></div>
+            <div class="item-list" id="itemList"></div>
+            <div class="slot-editor">
+              <div class="slot-editor-head">
+                <span id="slotEditTitle">選択中: 枠 #1 (+47H–49H)</span>
+                <label class="chk-inline" title="戦士の石・雲の石・バラリスの像・次元のお守りの専用フラグも同時更新">
+                  <input type="checkbox" id="chkSyncSpecial" checked>専用フラグ連動
+                </label>
+              </div>
+              <div class="edit-row">
+                <select id="editCat" style="flex:0 0 115px">
+                  <option value="all">すべて</option>
+                  <option value="weapon">武器</option>
+                  <option value="armor">防具</option>
+                  <option value="consumable">回復・道具</option>
+                  <option value="key">貴重品</option>
+                </select>
+                <input type="text" id="editFilter" placeholder="アイテム絞り込み...">
+                <select id="editItemSel"></select>
+              </div>
+              <div class="edit-row">
+                <span>個数</span>
+                <input type="number" id="editItemCnt" value="1" min="0" max="255" class="w3">
+                <label class="chk-inline"><input type="checkbox" id="editItemUse">使用中</label>
+                <button id="btnSlotUp" class="mini" title="1つ上と入替">↑</button>
+                <button id="btnSlotDown" class="mini" title="1つ下と入替">↓</button>
+                <span style="flex:1"></span>
+                <button id="btnSlotApply" class="active">書き換え</button>
+                <button id="btnSlotClear" class="warn">空欄にする</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">
+              <span>重量・金貨</span>
+              <button id="btnRecalcWeight" class="mini">腕力・所持品から重量を再計算</button>
+            </div>
+            <div class="rows">
+              <div class="fld"><label>道具総重量 <span class="rng">+42</span></label><input type="number" id="f_wAll" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>使いこなす重量 <span class="rng">+40</span></label><input type="number" id="f_wMaster" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>持てる重量 <span class="rng">+3E</span></label><input type="number" id="f_wHave" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>重量段階 <span class="rng">+46</span></label><input type="number" id="f_wStage" min="0" max="255" class="w3"></div>
+              <div class="fld" style="flex:1;min-width:160px;align-items:stretch">
+                <div class="wbar-wrap">
+                  <div class="wbar-txt" id="wbarPct">重量 0%</div>
+                  <div class="wbar-track">
+                    <div class="wbar-fill" id="wbarFill"></div>
+                    <div class="wbar-mark" id="wbarMark" title="使いこなす重量"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="rows">
+              <div class="fld"><label>$10金貨 <span class="rng">+83</span></label><input type="number" id="f_c10" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>$100金貨 <span class="rng">+84</span></label><input type="number" id="f_c100" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>$1000金貨 <span class="rng">+85</span></label><input type="number" id="f_c1000" min="0" max="255" class="w3"></div>
+              <div class="fld" style="flex:1;align-items:flex-end"><label>合計金額</label><div class="gold-box" id="goldTotalTxt">$0</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ3: 探索・状態 -->
+        <div class="pane" id="pane_world">
+          <div class="win">
+            <div class="win-title">
+              <span>状態異常・生活</span>
+              <button id="btnCureAll" class="mini active">状態異常を全解除</button>
+            </div>
+            <div class="rows">
+              <div class="fld"><label>毒 <span class="rng">+A7</span></label><button id="btnPoison" class="mini">OFF</button></div>
+              <div class="fld"><label>空腹 <span class="rng">+AE</span></label><button id="btnHunger" class="mini">OFF</button></div>
+              <div class="fld"><label>食事経過 <span class="rng">+AF (360で食事)</span></label><input type="number" id="f_mealCnt" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>連続活動時間 <span class="rng">+B1 (16h眠い)</span></label><input type="number" id="f_awake" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>移動不能 <span class="rng">+A8</span></label><button id="btnBind" class="mini">OFF</button></div>
+              <div class="fld"><label>脱出残回数 <span class="rng">+A9</span></label><input type="number" id="f_bindCnt" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>魔法封印 <span class="rng">+AB</span></label><input type="number" id="f_silence" min="0" max="255" class="w3"></div>
+            </div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">時刻・経過日数・ランプ</div>
+            <div class="rows">
+              <div class="fld"><label>時 <span class="rng">+B2</span></label><input type="number" id="f_hour" min="0" max="23" class="w2"></div>
+              <div class="fld"><label>分 <span class="rng">+B3</span></label><input type="number" id="f_min" min="0" max="59" class="w2"></div>
+              <div class="fld"><label>経過日数 <span class="rng">+B5 (2B)</span></label><input type="number" id="f_days" min="0" max="65535" class="w5"></div>
+              <div class="fld"><label>オイル残量 <span class="rng">+86</span></label><input type="number" id="f_oil" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>スーパーオイル <span class="rng">+87</span></label><button id="btnSuperOil" class="mini">OFF</button></div>
+              <div class="fld">
+                <label>可視範囲 <span class="rng">+9F</span></label>
+                <select id="f_sight" style="width:9em">
+                  <option value="0">0: 全体</option>
+                  <option value="1">1: スーパーオイル</option>
+                  <option value="2">2: オイル</option>
+                  <option value="3">3: 暗闇</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">現在位置・宇宙・退避位置</div>
+            <div class="rows">
+              <div class="fld"><label>マップ <span class="rng">+9B</span></label><select id="f_mapSel" style="width:15em"></select></div>
+              <div class="fld"><label>イベントキー <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>座標Y <span class="rng">+A1</span></label><input type="number" id="f_posY" min="0" max="255" class="w2"></div>
+              <div class="fld"><label>座標X <span class="rng">+A2</span></label><input type="number" id="f_posX" min="0" max="255" class="w2"></div>
+              <div class="fld">
+                <label>向き <span class="rng">+A4</span></label>
+                <select id="f_dir" style="width:5.5em">
+                  <option value="1">1:上</option>
+                  <option value="2">2:下</option>
+                  <option value="4">4:左</option>
+                  <option value="8">8:右</option>
+                </select>
+              </div>
+              <div class="fld"><label>階数 <span class="rng">+C0</span></label><input type="number" id="f_floor" min="0" max="255" class="w3"></div>
+            </div>
+            <div class="rows">
+              <div class="fld">
+                <label>宇宙座標 Y / X <span class="rng">+C1 / +C2</span></label>
+                <div class="inline-row">
+                  <input type="number" id="f_spaceY" min="0" max="31" class="w2">
+                  <input type="number" id="f_spaceX" min="0" max="31" class="w2">
+                </div>
+              </div>
+              <div class="fld">
+                <label>目的地 Y / X <span class="rng">+C3 / +C4</span></label>
+                <div class="inline-row">
+                  <input type="number" id="f_destY" min="0" max="255" class="w3">
+                  <input type="number" id="f_destX" min="0" max="255" class="w3">
+                </div>
+              </div>
+            </div>
+            <div class="subhead"><span>退避位置 (魔法「移動」・脱出時の帰還先)</span></div>
+            <div class="rows">
+              <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:14em"></select></div>
+              <div class="fld"><label>キー <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>Y <span class="rng">+BB</span></label><input type="number" id="f_savY" min="0" max="255" class="w2"></div>
+              <div class="fld"><label>X <span class="rng">+BC</span></label><input type="number" id="f_savX" min="0" max="255" class="w2"></div>
+              <div class="fld">
+                <label>向き <span class="rng">+BD</span></label>
+                <select id="f_savDir" style="width:5.5em">
+                  <option value="1">1:上</option>
+                  <option value="2">2:下</option>
+                  <option value="4">4:左</option>
+                  <option value="8">8:右</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ4: 進行・宝箱 -->
+        <div class="pane" id="pane_progress">
+          <div class="win">
+            <div class="win-title">イベント進行・アイテム同期フラグ</div>
+            <div class="rows" style="margin-bottom:6px">
+              <div class="fld">
+                <label>ドラゴンの牙進行 <span class="rng">+88</span></label>
+                <select id="f_dragon" style="width:17em">
+                  <option value="0">0: 未発生</option>
+                  <option value="1">1: 依頼受諾 / 撃破</option>
+                  <option value="2">2: 完了 (宝物庫許可)</option>
+                </select>
+              </div>
+            </div>
+            <div class="subhead"><span>ストーリー・施設フラグ</span></div>
+            <div class="flag-grid" id="storyFlagGrid"></div>
+            <div class="subhead"><span>所持アイテム同期フラグ (専用領域)</span></div>
+            <div class="flag-grid" id="itemSyncFlagGrid"></div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">
+              <span>聖なる光 (禁断の洞窟 10箇所) <span class="rng">+F0–FA</span></span>
+              <div class="inline-row">
+                <span class="sub" id="lightCountTxt">達成: 0 / 10</span>
+                <button id="btnLightsAll" class="mini active">全ON</button>
+                <button id="btnLightsNone" class="mini warn">全OFF</button>
+              </div>
+            </div>
+            <div class="light-grid" id="lightGrid"></div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">
+              <span>宝箱・足元入手フラグ (全40箇所) <span class="rng">+C5–EC</span></span>
+              <span class="sub" id="chestCountTxt">0 / 40</span>
+            </div>
+            <div class="edit-row" style="margin-bottom:6px">
+              <select id="chestAreaFilter" style="flex:0 0 220px"></select>
+              <button id="btnChestAllOn" class="mini">表示分ON</button>
+              <button id="btnChestAllOff" class="mini warn">表示分OFF</button>
+            </div>
+            <div class="chest-list" id="chestList"></div>
+          </div>
+        </div>
+
+        <!-- タブ5: 詳細・Hex -->
+        <div class="pane" id="pane_detail">
+          <div class="win">
+            <div class="win-title">低レベル内部ワーク</div>
+            <div class="rows">
+              <div class="fld"><label>キャラ番号 <span class="rng">+A0</span></label><input type="number" id="f_charIdx" min="0" max="3" class="w2"></div>
+              <div class="fld"><label>移動間引き <span class="rng">+11</span></label><input type="number" id="f_moveSkip" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>直前キー <span class="rng">+9C</span></label><input type="number" id="f_prevKey" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>横画面数 <span class="rng">+9E</span></label><input type="number" id="f_mapCols" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>仮の向き <span class="rng">+A3</span></label><input type="number" id="f_tmpDir" min="0" max="255" class="w2"></div>
+              <div class="fld"><label>歩行アニメ <span class="rng">+A5</span></label><input type="number" id="f_walkAnim" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>拘束前方向 <span class="rng">+AA</span></label><input type="number" id="f_bindDir" min="0" max="255" class="w2"></div>
+              <div class="fld"><label>周期サブ <span class="rng">+B4</span></label><input type="number" id="f_subTick" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>乱数状態 <span class="rng">+B9</span></label><input type="number" id="f_rndState" min="0" max="255" class="w3"></div>
+              <div class="fld"><label>MSX2乱数 <span class="rng">+FD (2B)</span></label><input type="number" id="f_msx2Rnd" min="0" max="65535" class="w5"></div>
+            </div>
+            <div class="note" id="sumDetailTxt">チェックサム (+FFH): 格納 --H / 計算値 --H（保存時に自動更新）</div>
+          </div>
+
+          <div class="win">
+            <div class="win-title">キャラクターレコード 256バイト Hex ダンプ <span class="sub">読込時からの変化は赤 / ホバーで項目名表示</span></div>
+            <div class="hex" id="hexDump"></div>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
-  <footer>
-    使い方: .pac ファイルを開く → ブロック1のキャラクターを選んで編集 → 「編集した .pac を保存」で書き出す。<br>
-    元のファイルは上書きされません。書き出したファイルは、元のファイル名で保存されます。エミュレータの所定の場所に置き直して使ってください。
-  </footer>
-</main>
+</div>
+
 <script>
 "use strict";
-// ===== 定数データ =====
-// ゲーム内フォント (コード 0x20-0xFD)。資料「英数・仮名フォント(共通)」の並び
+
+// ===== ゲーム定数（最新解析準拠） =====
 const FONT = [
   " !\"#$%&'()*+,-./0123456789:;<=>?",
   "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[¥]^_",
@@ -216,71 +996,281 @@ const FONT = [
   "たちつてとなにぬねのはひふへほま",
   "みむめもやゆよらりるれろわん"
 ].join("");
+
+const HW = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝｧｨｩｪｫｬｭｮｯ｡｢｣､･ｰﾞﾟ";
+const FW = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワンァィゥェォャュョッ。「」、・ー゛゜";
+const DAKU = {"ガ":"カ゛","ギ":"キ゛","グ":"ク゛","ゲ":"ケ゛","ゴ":"コ゛","ザ":"サ゛","ジ":"シ゛","ズ":"ス゛","ゼ":"セ゛","ゾ":"ソ゛","ダ":"タ゛","ヂ":"チ゛","ヅ":"ツ゛","デ":"テ゛","ド":"ト゛","バ":"ハ゛","ビ":"ヒ゛","ブ":"フ゛","ベ":"ヘ゛","ボ":"ホ゛","パ":"ハ゜","ピ":"ヒ゜","プ":"フ゜","ペ":"ヘ゜","ポ":"ホ゜","ヴ":"ウ゛","が":"か゛","ぎ":"き゛","ぐ":"く゛","げ":"け゛","ご":"こ゛","ざ":"さ゛","じ":"し゛","ず":"す゛","ぜ":"せ゛","ぞ":"そ゛","だ":"た゛","ぢ":"ち゛","づ":"つ゛","で":"て゛","ど":"と゛","ば":"は゛","び":"ひ゛","ぶ":"ふ゛","べ":"へ゛","ぼ":"ほ゛","ぱ":"は゜","ぴ":"ひ゜","ぷ":"ふ゜","ぺ":"へ゜","ぽ":"ほ゜"};
+
 const CLASSES = [
   ["戦士","Fighter"],["強盗","Robber"],["僧侶","Priest"],["修道士","Monk"],
   ["強者","Warrior"],["盗賊","Thief"],["僧正","Bishop"],["僧正","Bishop"],["英雄","Hero"]
 ];
-const ITEMS_JP = ["ナイフ","短剣","長剣","聖なる剣","銀の剣","炎の剣","光の剣","スリング","やり","小型の弓","偉大な弓","こん棒","オノ","戦闘用のオノ","革の服","鎖かたびら","鋼製のヨロイ","銀製のヨロイ","魔法のヨロイ","妖精のヨロイ","盾","精神の盾","鋼製の盾","命の盾","妖精の盾","かぶと","和風かぶと","星飾りのかぶと","妖精のかぶと","体力回復剤","解毒剤","薬草","+3体力回復剤","+5体力回復剤","完全体力回復剤","ソーマの杯","まやかしの薬","両替機","神の十字架","戦士の石","キャンプの道具","真夜中の目","魔法のお守り","食料","ランプ","オイル","スーパーオイル","$10硬貨","$100硬貨","$1000硬貨","VIPカード","ニベあんクリーム","熱田神宮のお守り","由美ちゃん人形","T&Eパック","おどレーター","漬物の石","太陽のオイル","ドラゴンの牙","ジムの巻物","暗証カード","雲の石","角笛","バラリスの像","出口のお守り","宇宙コンパス","宇宙服","次元のお守り","聖水"];
-const ITEMS_EN = ["Dagger","Short Sword","Long Sword","Holy Sword","Silver Sword","Fire Sword","Laser Sword","Sling","Spear","Little Bow","Great Bow","Club","Axe","Battle Axe","Leather Suit","Chain Armor","Steel Armor","Silver Armor","Magic Armor","Fairy Armor","Shield","Mind Shield","Steel Shield","Life Shield","Fairy Shield","Helmet","Yamatec","Star Helmet","Fairy Helmet","Heal","Antidote","Herb","+3 Heal","+5 Heal","Max Heal","Cup of Soma","Phony Medicine","Gold Exchanger","Cross of God","Stone of Fighter","Tool of Camp","Midnight Eye","Amulet of Magic","Food","Lamp","Oil","Super Oil","$10-Coin","$100-Coin","$1000-Coin","VIP Card","Cream of NIBEA'N","Amulet of ATSUTA","Doll of YUMI","T&E Package","Odo-Later","Stone of Pickles","Sun-Oil","Fang of Dragon","JIM's Scroll","ID-Card","Stone of Cloud","Bugle","Idol of VARALYS","Amulet of Exit","Space Compass","Space Suit","Amulet of DM","Holy water"];
-function itemLabel(id){ return ITEMS_JP[id] + " (" + ITEMS_EN[id] + ")"; }
 
-// 能力値の並び [表示名, 現在値オフセット, 基本値オフセット]
-const STATS = [
-  ["腕力",0x1C,0x1D],["攻撃値",0x25,0x26],["防御値",0x27,0x28],
-  ["機敏さ",0x29,0x2A],["器用さ",0x2C,0x2D],["教養",0x2E,0x2F],
-  ["幸運",0x30,0x31],["魅力",0x32,0x33]
+const ITEMS_JP = ["ナイフ","短剣","長剣","聖なる剣","銀製の剣","炎の剣","光の剣","スリング","やり","小型の弓","偉大な弓","こん棒","オノ","戦闘用のオノ","革の服","鎖かたびら","鋼製のヨロイ","銀製のヨロイ","魔法のヨロイ","妖精のヨロイ","盾","精神の盾","鋼製の盾","命の盾","妖精の盾","かぶと","和風かぶと","星飾りのかぶと","妖精のかぶと","体力回復剤","解毒剤","薬草","+3体力回復剤","+5体力回復剤","完全体力回復剤","ソーマの杯","まやかしの薬","両替機","神の十字架","戦士の石","キャンプの道具","真夜中の目","魔法のお守り","食料","ランプ","オイル","スーパーオイル","$10金貨","$100金貨","$1000金貨","VIPカード","ニベアんクリーム","熱田神宮のお守り","由美ちゃん人形","T&Eパック","おどレーター","漬物の石","太陽のオイル","ドラゴンの牙","ジムの巻物","暗証カード","雲の石","角笛","バラリスの像","出口のお守り","宇宙コンパス","宇宙服","次元のお守り","聖水"];
+const ITEMS_EN = ["Dagger","Short Sword","Long Sword","Holy Sword","Silver Sword","Fire Sword","Laser Sword","Sling","Spear","Little Bow","Great Bow","Club","Axe","Battle Axe","Leather Suit","Chain Armor","Steel Armor","Silver Armor","Magic Armor","Fairy Armor","Shield","Mind Shield","Steel Shield","Life Shield","Fairy Shield","Helmet","Yamatec","Star Helmet","Fairy Helmet","Heal","Antidote","Herb","+3 Heal","+5 Heal","Max Heal","Cup of Soma","Phony medicine","Gold Exchanger","Cross of God","Stone of Fighter","Tool of Camp","Midnight eye","Amulet of Magic","Food","Lamp","Oil","Super oil","$10 Gold-Coin","$100 Gold-Coin","$1000 Gold-Coin","VIP Card","Cream of NIBEA'N","Amulet of ATSUTA","Doll of YUMI","T&E Package","Odo-Later","Stone of Pickles","Sun-Oil","Fang of Dragon","JIM's Scroll","ID-Card","Stone of Cloud","Bugle","Idol of VARALYS","Amulet of Exit","Space Compass","Space Suit","Amulet of DM.","Holy water"];
+
+const ITEM_WEIGHT = [
+  500,2000,4000,6000,8000,3000,3000,1000,3000,3000,6000,1000,5000,10000,
+  3000,5000,10000,20000,5000,10000,
+  2000,5000,10000,10000,10000,
+  1000,3000,5000,5000,
+  100,100,300,100,100,100,300,300,
+  500,1000,1000,5000,1000,1000,500,1000,500,500,10,10,10,
+  100,1000,1000,500,1000,1000,10000,500,
+  500,1000,100,200,500,500,500,1000,10000,500,500
 ];
-// 単独の数値フィールド [要素id, オフセット, バイト数, 最小, 最大]
+
+const WEAPON_SPEC = [
+  [0,false,1,0,0],
+  [7,false,1,0,0],[15,false,2,0,0],[30,false,3,0,0],[50,false,3,0,0],
+  [70,false,3,0,0],[50,false,2,15,2],[100,false,3,0,0],
+  [20,true,0,5,1],[30,true,0,10,2],[50,true,0,15,2],[180,true,0,99,3],
+  [10,false,1,0,0],[40,false,1,0,0],[80,false,1,0,0]
+];
+const ARMOR_DEF  = [0,10,20,40,80,30,60];
+const SHIELD_DEF = [0,5,10,20,30,40];
+const HELMET_DEF = [0,3,10,15,25];
+
+const MAP_NAMES = [
+  "地上","異次元","森の街","地下の街","水のお城","幻想の街","天空のお城",
+  "ハーベルの塔 1F","ハーベルの塔 2F","ハーベルの塔 3F","ハーベルの塔 4F","ハーベルの塔 5F","ハーベルの塔 6F",
+  "ハーベルの塔 7–30F","ハーベルの塔 31–190F","ハーベルの塔 191–196F","ハーベルの塔 197F",
+  "天空の街","ハーベルの塔 199F","ハーベルの塔 200F",
+  "慰霊の洞窟","禁断の洞窟 B1F","禁断の洞窟 B2F","宇宙空間","宇宙船",
+  "失われた宮殿 1F","失われた宮殿 2F","失われた宮殿 3F",
+  "時のとびら B1F","時のとびら B2F","時のとびら B3F","時のとびら B4F","時のとびら B5F","ガイザックの間"
+];
+
+const STATS_PAIR = [
+  ["腕力",0x1C,0x1D],["攻撃値",0x25,0x26],["防御値",0x27,0x28],["器用さ",0x2C,0x2D],
+  ["教養",0x2E,0x2F],["幸運",0x30,0x31],["魅力",0x32,0x33]
+];
+
 const NUMFIELDS = [
-  ["f_level",0x12,1,0,255],["f_lifeCur",0x16,2,0,65535],["f_lifeMax",0x14,2,0,65535],
-  ["f_lifeDng",0x18,2,0,65535],["f_mpCur",0x20,2,0,65535],["f_mpMax",0x1E,2,0,65535],
-  ["f_magicLv",0x24,1,0,12],["f_exp",0x35,3,0,16777215],
-  ["f_dirLen",0x97,1,0,255],["f_flyLen",0x98,1,0,255],["f_bullet",0x99,1,0,255],
-  ["f_rapidWait",0xB8,1,0,255],
-  ["f_wHave",0x3E,2,0,65535],["f_wMaster",0x40,2,0,65535],["f_wAll",0x42,2,0,65535],
-  ["f_c10",0x83,1,0,255],["f_c100",0x84,1,0,255],["f_c1000",0x85,1,0,255]
+  ["f_level",0x12,1,0,255],["f_monsterVal",0x3C,1,0,255],
+  ["f_lifeCur",0x16,2,0,65535],["f_lifeMax",0x14,2,0,65535],["f_lifeDng",0x18,2,0,65535],
+  ["f_mpCur",0x20,2,0,65535],["f_mpMax",0x1E,2,0,65535],["f_mpGrow",0x22,2,0,65535],
+  ["f_magicLv",0x24,1,0,12],["f_mind",0x34,1,0,255],
+  ["f_exp",0x35,3,0,16777215],["f_nextExp",0x38,2,0,65535],
+  ["f_agiEff",0x29,1,0,255],["f_agiRaw",0x2A,1,0,255],["f_agiInit",0x2B,1,0,255],
+  ["f_dirLen",0x97,1,0,255],["f_flyLen",0x98,1,0,255],["f_maxBullets",0x99,1,0,255],["f_rapidWait",0xB8,1,0,255],
+  ["f_wHave",0x3E,2,0,65535],["f_wMaster",0x40,2,0,65535],["f_wAll",0x42,2,0,65535],["f_wStage",0x46,1,0,255],
+  ["f_c10",0x83,1,0,255],["f_c100",0x84,1,0,255],["f_c1000",0x85,1,0,255],
+  ["f_mealCnt",0xAF,2,0,65535],["f_awake",0xB1,1,0,255],["f_bindCnt",0xA9,1,0,255],["f_silence",0xAB,1,0,255],
+  ["f_hour",0xB2,1,0,23],["f_min",0xB3,1,0,59],["f_days",0xB5,2,0,65535],["f_oil",0x86,1,0,255],
+  ["f_evKey",0x9A,1,0,255],["f_posY",0xA1,1,0,255],["f_posX",0xA2,1,0,255],["f_floor",0xC0,1,0,255],
+  ["f_spaceY",0xC1,1,0,31],["f_spaceX",0xC2,1,0,31],["f_destY",0xC3,1,0,255],["f_destX",0xC4,1,0,255],
+  ["f_savKey",0xBE,1,0,255],["f_savY",0xBB,1,0,255],["f_savX",0xBC,1,0,255],
+  ["f_charIdx",0xA0,1,0,3],["f_moveSkip",0x11,1,0,255],["f_prevKey",0x9C,1,0,255],["f_mapCols",0x9E,1,0,255],
+  ["f_tmpDir",0xA3,1,0,255],["f_walkAnim",0xA5,1,0,255],["f_bindDir",0xAA,1,0,255],["f_subTick",0xB4,1,0,255],
+  ["f_rndState",0xB9,1,0,255],["f_msx2Rnd",0xFD,2,0,65535]
 ];
-// フラグ (0 / 1) [要素id, オフセット]
-const FLAGS = [
-  ["f_fairy",0x3B],["f_monster",0x3C],["f_savior",0xFC],
-  ["f_exAmulet",0x8C],["f_tePack",0x8F],["f_elevator",0x90],["f_palace",0x92]
-];
-// 装備 [要素id, オフセット, アイテムID範囲の開始, 終了, K]
-// アイテムID = 格納値 + K (格納値 0 = 装備なし)。武器: K=-1 / 鎧: K=13 / 盾: K=19 / 兜: K=24
-// (炎の剣 ID5 → 武器の格納値 6、妖精の盾 ID24 → 盾の格納値 5、妖精のかぶと ID28 → 兜の格納値 4)
+
 const EQUIPS = [
-  ["f_weapon",0x93,0,13,-1],["f_armor",0x94,14,19,13],
-  ["f_shield",0x95,20,24,19],["f_helmet",0x96,25,28,24]
+  ["f_weapon",0x93,0,13,-1,"武器"],
+  ["f_armor",0x94,14,19,13,"鎧"],
+  ["f_shield",0x95,20,24,19,"盾"],
+  ["f_helmet",0x96,25,28,24,"兜"]
 ];
+
+const STORY_FLAGS = [
+  ["暗証カード入手済",0x89,1],
+  ["T&Eパック使用済",0x8F,1],
+  ["エレベーター稼働",0x90,1],
+  ["宝箱下の洞窟発見",0x91,1],
+  ["ジムの巻物使用済",0x92,1],
+  ["転送ポッド扉開放",0xED,1],
+  ["レーザーバリア解除",0xEE,1],
+  ["宮殿コンピュータ起動",0xEF,1]
+];
+
+const ITEM_SYNC_FLAGS = [
+  ["雲の石 使用中",0x8A,1],
+  ["バラリスの像 入手",0x8B,0x3F],
+  ["出口のお守り 受取",0x8C,1],
+  ["次元のお守り 使用",0x8D,1],
+  ["戦士の石 使用中",0x8E,1]
+];
+
+// 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH)
+const CHESTS = [
+  [0xC5,"地上","両替機","罠なし"],
+  [0xC6,"地下の街","やり","毒針・難50"],
+  [0xC7,"地下の街","ナイフ","罠なし"],
+  [0xC8,"地下の街","スリング","爆弾・難100/洞窟"],
+  [0xC9,"水のお城","漬物の石","罠なし"],
+  [0xCA,"水のお城","こん棒","罠なし"],
+  [0xCB,"水のお城","ジムの巻物","罠なし"],
+  [0xCC,"水のお城","おどレーター","罠なし"],
+  [0xCD,"水のお城","+3体力回復剤","罠なし"],
+  [0xCE,"水のお城","漬物の石","罠なし"],
+  [0xCF,"水のお城","由美ちゃん人形","罠なし"],
+  [0xD0,"水のお城","ランプ","罠なし"],
+  [0xD1,"水のお城","解毒剤","罠なし"],
+  [0xD2,"水のお城","戦士の石","罠なし"],
+  [0xD3,"ハーベルの塔","魔法のお守り","2F・罠なし"],
+  [0xD4,"ハーベルの塔","おどレーター","5F・罠なし"],
+  [0xD5,"ハーベルの塔","T&Eパック","46F足元"],
+  [0xD6,"ハーベルの塔","光の剣/銀製の剣","113F足元"],
+  [0xD7,"ハーベルの塔","雲の石","176F足元"],
+  [0xD8,"慰霊の洞窟","ドラゴンの牙","毒針・難200"],
+  [0xD9,"慰霊の洞窟","完全体力回復剤","罠なし"],
+  [0xDA,"慰霊の洞窟","熱田神宮のお守り","毒針・難50"],
+  [0xDB,"慰霊の洞窟","魔法のヨロイ","幻聴・難150"],
+  [0xDC,"慰霊の洞窟","食料","罠なし"],
+  [0xDD,"慰霊の洞窟","次元のお守り","足元"],
+  [0xDE,"慰霊の洞窟","銀製のヨロイ","電撃・難150"],
+  [0xDF,"禁断の洞窟","漬物の石","上層・毒針・難200"],
+  [0xE0,"禁断の洞窟","妖精のヨロイ","上層・罠なし"],
+  [0xE1,"禁断の洞窟","バラリスの像","下層・光線銃・難220"],
+  [0xE2,"禁断の洞窟","炎の剣","下層・罠なし"],
+  [0xE3,"宇宙船","妖精のかぶと","光線銃・難200"],
+  [0xE4,"宇宙船","偉大な弓","毒針・難10"],
+  [0xE5,"宇宙船","角笛","爆弾・難176"],
+  [0xE6,"失われた宮殿","太陽のオイル","1F・罠なし"],
+  [0xE7,"失われた宮殿","+3体力回復剤","1F・罠なし"],
+  [0xE8,"失われた宮殿","宇宙服","2F足元"],
+  [0xE9,"失われた宮殿","宇宙コンパス","3F・振動波・難200"],
+  [0xEA,"失われた宮殿","薬草","3F・罠なし"],
+  [0xEB,"時のとびら","妖精の盾","B1F・毒針・難208"],
+  [0xEC,"時のとびら","キャンプの道具","B4F・光線銃・難160"]
+];
+
+const OFFSET_DESC = (() => {
+  const m = new Array(256).fill("未使用/予約");
+  for (let i = 0; i < 16; i++) m[i] = "名前[" + i + "]";
+  m[0x10]="名前終端(00H)"; m[0x11]="移動間引きカウンタ"; m[0x12]="レベル"; m[0x13]="職業";
+  m[0x14]="最大Life(L)"; m[0x15]="最大Life(H)"; m[0x16]="現在Life(L)"; m[0x17]="現在Life(H)";
+  m[0x18]="危険体力(L)"; m[0x19]="危険体力(H)"; m[0x1A]="睡眠時0クリア";
+  m[0x1C]="腕力(現在)"; m[0x1D]="腕力(基礎)"; m[0x1E]="最大MP(L)"; m[0x1F]="最大MP(H)";
+  m[0x20]="現在MP(L)"; m[0x21]="現在MP(H)"; m[0x22]="MP増加基準(L)"; m[0x23]="MP増加基準(H)";
+  m[0x24]="魔法レベル"; m[0x25]="攻撃力(現在)"; m[0x26]="攻撃力(基礎)";
+  m[0x27]="防御力(現在)"; m[0x28]="防御力(基礎)";
+  m[0x29]="機敏さ(実効現在)"; m[0x2A]="機敏さ(素の現在)"; m[0x2B]="機敏さ(初期値)";
+  m[0x2C]="器用さ(現在)"; m[0x2D]="器用さ(基礎)"; m[0x2E]="教養(現在)"; m[0x2F]="教養(基礎)";
+  m[0x30]="幸運(現在)"; m[0x31]="幸運(基礎)"; m[0x32]="魅力(現在)"; m[0x33]="魅力(基礎)";
+  m[0x34]="精神力"; m[0x35]="経験値(L)"; m[0x36]="経験値(M)"; m[0x37]="経験値(H)";
+  m[0x38]="次Lv必要EXP(L)"; m[0x39]="次Lv必要EXP(H)";
+  m[0x3B]="妖精フラグ"; m[0x3C]="怪物フラグ(5-24)"; m[0x3D]="初期職業";
+  m[0x3E]="持てる重量(L)"; m[0x3F]="持てる重量(H)"; m[0x40]="使いこなす重量(L)"; m[0x41]="使いこなす重量(H)";
+  m[0x42]="道具総重量(L)"; m[0x43]="道具総重量(H)"; m[0x46]="重量段階";
+  for (let i = 0; i < 20; i++){
+    const b = 0x47 + i * 3;
+    m[b] = "所持品#" + (i + 1) + " ID"; m[b + 1] = "所持品#" + (i + 1) + " 個数"; m[b + 2] = "所持品#" + (i + 1) + " 使用中";
+  }
+  m[0x83]="$10金貨"; m[0x84]="$100金貨"; m[0x85]="$1000金貨";
+  m[0x86]="オイル残量"; m[0x87]="スーパーオイル";
+  m[0x88]="ドラゴンの牙進行"; m[0x89]="暗証カード入手済"; m[0x8A]="雲の石使用"; m[0x8B]="バラリスの像入手";
+  m[0x8C]="出口のお守り受取"; m[0x8D]="次元のお守り使用"; m[0x8E]="戦士の石使用"; m[0x8F]="T&Eパック使用";
+  m[0x90]="エレベーター稼働"; m[0x91]="宝箱下の洞窟発見"; m[0x92]="ジムの巻物使用";
+  m[0x93]="武器"; m[0x94]="鎧(FF=宇宙服)"; m[0x95]="盾"; m[0x96]="兜";
+  m[0x97]="直接攻撃距離"; m[0x98]="飛び道具距離"; m[0x99]="同時発射上限";
+  m[0x9A]="イベント照合キー"; m[0x9B]="マップ識別番号"; m[0x9C]="直前イベントキー";
+  m[0x9E]="マップ横画面数"; m[0x9F]="可視範囲テーブル"; m[0xA0]="プレイ中キャラ番号";
+  m[0xA1]="座標Y"; m[0xA2]="座標X"; m[0xA3]="仮の向き"; m[0xA4]="現在の向き"; m[0xA5]="歩行アニメ";
+  m[0xA7]="毒フラグ"; m[0xA8]="移動不能フラグ"; m[0xA9]="移動不能残回数"; m[0xAA]="移動不能前方向";
+  m[0xAB]="魔法封印カウンタ"; m[0xAC]="幻聴未使用(L)"; m[0xAD]="幻聴未使用(H)";
+  m[0xAE]="空腹フラグ"; m[0xAF]="食事経過(L)"; m[0xB0]="食事経過(H)"; m[0xB1]="連続活動時間(時)";
+  m[0xB2]="時刻(時)"; m[0xB3]="時刻(分)"; m[0xB4]="周期サブカウンタ"; m[0xB5]="経過日数(L)"; m[0xB6]="経過日数(H)";
+  m[0xB8]="連射ウェイト"; m[0xB9]="乱数状態";
+  m[0xBB]="退避座標Y"; m[0xBC]="退避座標X"; m[0xBD]="退避向き"; m[0xBE]="退避キー"; m[0xBF]="退避マップ";
+  m[0xC0]="現在の階数"; m[0xC1]="宇宙座標Y"; m[0xC2]="宇宙座標X"; m[0xC3]="目的地Y"; m[0xC4]="目的地X";
+  CHESTS.forEach(([off, area, item]) => { m[off] = "宝箱:" + area + "/" + item; });
+  m[0xED]="転送ポッド扉開放"; m[0xEE]="レーザーバリア解除"; m[0xEF]="宮殿コンピュータ起動";
+  for (let i = 0; i < 10; i++) m[0xF0 + i] = "聖なる光 #" + (i + 1);
+  m[0xFA]="聖なる光達成数"; m[0xFB]="認定コードクリア値"; m[0xFC]="ゲームクリア済";
+  m[0xFD]="MSX2乱数(L)"; m[0xFE]="MSX2乱数(H)"; m[0xFF]="チェックサム";
+  return m;
+})();
+
+function itemCategory(id){
+  if (id <= 13) return "weapon";
+  if (id <= 28 || id === 66) return "armor";
+  if (id <= 49) return "consumable";
+  return "key";
+}
+function itemLabel(id){
+  if (id === 0xFF) return "（空欄）";
+  return ITEMS_JP[id] ? (ITEMS_JP[id] + " (" + ITEMS_EN[id] + ")") : ("不明 #" + id);
+}
+function itemShortLabel(id){
+  if (id === 0xFF) return "（空欄）";
+  return ITEMS_JP[id] || ("不明 #" + id);
+}
+function mapNameShort(id){
+  return MAP_NAMES[id] ? MAP_NAMES[id] : ("Map#" + id);
+}
 
 // ===== 状態 =====
-let origBytes = null;   // 読み込んだファイル全体
+let origBytes = null;
+let origBlock = null;   // 読み込み直後の1024バイト (差分ハイライト用)
+let workBlock = null;   // 編集中の1024バイト
+let fileMode = "pac";   // "pac" (8206B) or "hd3" (1024B 隠し対応)
 let fileName = "";
-let workBlock = null;   // 編集中ブロックの 1024 バイト (Uint8Array)
-let curBlock = 0;       // 選択中ブロック (0-6)
-let curChar = 0;        // 選択中キャラクター (0-3)
+let curChar = 0;
+let selectedSlot = 0;
 let errorCount = 0;
 
 const $ = id => document.getElementById(id);
-function recBase(){ return curChar * 256; }
-function getVal(off, size){
-  let v = 0;
-  for (let i = size - 1; i >= 0; i--) v = v * 256 + workBlock[recBase() + off + i];
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, "0");
+
+function recBase(idx = curChar){ return idx * 256; }
+function getVal(off, size, idx = curChar){
+  const b = recBase(idx); let v = 0;
+  for (let i = size - 1; i >= 0; i--) v = v * 256 + workBlock[b + off + i];
   return v;
 }
-function setVal(off, size, v){
-  for (let i = 0; i < size; i++){ workBlock[recBase() + off + i] = v % 256; v = Math.floor(v / 256); }
+function setVal(off, size, v, idx = curChar){
+  const b = recBase(idx);
+  for (let i = 0; i < size; i++){ workBlock[b + off + i] = v & 0xFF; v = Math.floor(v / 256); }
 }
-function checksum(recIdx){
-  const b = recIdx * 256; let s = 0;
+function isAllFF(idx){
+  const b = recBase(idx);
+  for (let i = 0; i < 256; i++) if (workBlock[b + i] !== 0xFF) return false;
+  return true;
+}
+function isEmptyRec(idx){
+  if (isAllFF(idx)) return true;
+  return workBlock[recBase(idx)] === 0x00 && workBlock[recBase(idx) + 0x12] === 0x00;
+}
+function calcChecksum(idx){
+  const b = recBase(idx); let s = 0;
   for (let i = 0; i < 255; i++) s += workBlock[b + i];
   return (s + 0x4A) & 0xFF;
 }
-function checksumOk(recIdx){ return checksum(recIdx) === workBlock[recIdx * 256 + 255]; }
+function checksumOk(idx){ return calcChecksum(idx) === workBlock[recBase(idx) + 255]; }
+function isRecDirty(idx){
+  const b = recBase(idx);
+  for (let i = 0; i < 256; i++) if (workBlock[b + i] !== origBlock[b + i]) return true;
+  return false;
+}
 
-// ===== 名前の変換 =====
-function decodeName(recIdx){
-  const b = recIdx * 256; let out = "";
+// ===== テーマ切替 =====
+function applyTheme(t){
+  document.documentElement.dataset.theme = t;
+  $("btnTheme").textContent = (t === "light") ? "色:明" : "色:実機";
+  try { localStorage.setItem("hyd3_pac_theme", t); } catch(_){}
+}
+function initTheme(){
+  let t = "retro";
+  try { const s = localStorage.getItem("hyd3_pac_theme"); if (s === "light" || s === "retro") t = s; } catch(_){}
+  applyTheme(t);
+}
+
+function setStatus(text, type){
+  const el = $("statusMsg");
+  el.textContent = text;
+  el.className = "msgbar" + (type ? (" " + type) : "");
+}
+
+// ===== 名前変換＆幅チェック =====
+function charHalfUnits(code){
+  if (code === 0xDE || code === 0xDF) return 0;
+  if (code >= 0x20 && code <= 0x7F) return 1;
+  return 2;
+}
+function decodeName(idx = curChar){
+  const b = recBase(idx); let out = "";
   for (let i = 0; i < 16; i++){
     const c = workBlock[b + i];
     if (c === 0) break;
@@ -288,31 +1278,111 @@ function decodeName(recIdx){
   }
   return out;
 }
-const HW = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝｧｨｩｪｫｬｭｮｯ";
-const FW = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワンァィゥェォャュョッ";
-const DAKU = {"ガ":"カ゛","ギ":"キ゛","グ":"ク゛","ゲ":"ケ゛","ゴ":"コ゛","ザ":"サ゛","ジ":"シ゛","ズ":"ス゛","ゼ":"セ゛","ゾ":"ソ゛","ダ":"タ゛","ヂ":"チ゛","ヅ":"ツ゛","デ":"テ゛","ド":"ト゛","バ":"ハ゛","ビ":"ヒ゛","ブ":"フ゛","ベ":"ヘ゛","ボ":"ホ゛","パ":"ハ゜","ピ":"ヒ゜","プ":"フ゜","ペ":"ヘ゜","ポ":"ホ゜","ヴ":"ウ゛","が":"か゛","ぎ":"き゛","ぐ":"く゛","げ":"け゛","ご":"こ゛","ざ":"さ゛","じ":"し゛","ず":"す゛","ぜ":"せ゛","ぞ":"そ゛","だ":"た゛","ぢ":"ち゛","づ":"つ゛","で":"て゛","ど":"と゛","ば":"は゛","び":"ひ゛","ぶ":"ふ゛","べ":"へ゛","ぼ":"ほ゛","ぱ":"は゜","ぴ":"ひ゜","ぷ":"ふ゜","ぺ":"へ゜","ぽ":"ほ゜"};
 function encodeName(str){
-  // 半角カナ→全角、濁点分解をしてから、フォント表で引く
   let norm = "";
   for (const ch of str){
     const hi = HW.indexOf(ch);
     norm += (hi >= 0) ? FW[hi] : ch;
   }
-  let bytes = [];
+  const bytes = [];
+  let halfUnits = 0;
   for (const ch of norm){
     const parts = DAKU[ch] ? DAKU[ch] : ch;
     for (const p of parts){
-      if (p === "\\") { bytes.push(0x5C); continue; }
-      const idx = FONT.indexOf(p);
-      if (idx < 0) return { error: "「" + p + "」はゲーム内フォントに無い文字です" };
-      bytes.push(idx + 0x20);
+      let code;
+      if (p === "\\") code = 0x5C;
+      else {
+        const idx = FONT.indexOf(p);
+        if (idx < 0) return { error: "「" + p + "」はゲーム内フォントに無い文字です", bytes, halfUnits };
+        code = idx + 0x20;
+      }
+      bytes.push(code);
+      halfUnits += charHalfUnits(code);
     }
   }
-  if (bytes.length > 16) return { error: "名前が16バイトを超えています (" + bytes.length + "バイト)" };
-  return { bytes };
+  if (halfUnits > 16) return { error: "表示幅が8.0文字を超えています (" + (halfUnits / 2).toFixed(1) + "/8.0)", bytes, halfUnits };
+  if (bytes.length > 16) return { error: "名前が16バイトを超えています (" + bytes.length + "/16B)", bytes, halfUnits };
+  return { bytes, halfUnits };
+}
+function updateNameMeter(){
+  const inp = $("f_name"), meter = $("nameMeter");
+  const r = encodeName(inp.value);
+  meter.textContent = (r.halfUnits / 2).toFixed(1) + "/8.0 (" + r.bytes.length + "/16B)";
+  const hasErr = !!r.error;
+  meter.classList.toggle("err", hasErr);
+  inp.classList.toggle("err", hasErr);
+  return r;
 }
 
-// ===== 装備と所持品の連動 =====
+// ===== 実機計算式による再計算 =====
+function recalcWeights(){
+  const strCur = getVal(0x1C, 1);
+  const wHave = Math.min(65535, strCur * 140);
+  const wMaster = Math.min(65535, strCur * 42 + 500);
+  let wAll = (getVal(0x83, 1) + getVal(0x84, 1) + getVal(0x85, 1)) * 10;
+  for (let i = 0; i < 20; i++){
+    const id = getVal(0x47 + i * 3, 1), cnt = getVal(0x48 + i * 3, 1);
+    if (id < ITEM_WEIGHT.length) wAll += ITEM_WEIGHT[id] * cnt;
+  }
+  wAll = Math.min(65535, wAll);
+  let stage = 0;
+  if (wAll >= wHave){
+    const over = wAll - wHave;
+    if (over < 500) stage = 1;
+    else if (over < 1500) stage = 3;
+    else stage = 0xFF;
+  }
+  setVal(0x3E, 2, wHave);
+  setVal(0x40, 2, wMaster);
+  setVal(0x42, 2, wAll);
+  setVal(0x46, 1, stage);
+}
+
+function recalcCombat(){
+  recalcWeights();
+  const wMaster = getVal(0x40, 2);
+  const wpn = getVal(0x93, 1), arm = getVal(0x94, 1), shd = getVal(0x95, 1), hlm = getVal(0x96, 1);
+  const spec = WEAPON_SPEC[wpn] || WEAPON_SPEC[0];
+
+  let hasCross = false;
+  for (let i = 0; i < 20; i++){
+    if (getVal(0x47 + i * 3, 1) === 38 && getVal(0x49 + i * 3, 1) !== 0) hasCross = true;
+  }
+  const fighterStone = getVal(0x8E, 1) !== 0;
+
+  let atk = spec[0] + (fighterStone ? 15 : 0) + (spec[1] ? 0 : getVal(0x26, 1));
+  atk = Math.min(255, atk);
+  let wpnWeight = 0;
+  if (wpn >= 1 && wpn <= 14){
+    wpnWeight = ITEM_WEIGHT[wpn - 1];
+    if (wpnWeight >= wMaster){
+      const times = Math.floor((wpnWeight - wMaster) / 500) + 1;
+      for (let t = 0; t < times; t++) atk = atk >> 1;
+    }
+  }
+  setVal(0x25, 1, atk);
+
+  let def = getVal(0x28, 1) + (hasCross ? 15 : 0);
+  if (arm === 0xFF) def += 40;
+  else def += (ARMOR_DEF[arm] || 0) + (SHIELD_DEF[shd] || 0) + (HELMET_DEF[hlm] || 0);
+  setVal(0x27, 1, Math.min(255, def));
+
+  let eqW = wpnWeight;
+  if (arm === 0xFF) eqW += 5000;
+  else if (arm >= 1 && arm <= 6) eqW += ITEM_WEIGHT[arm + 13];
+  if (arm !== 0xFF){
+    if (shd >= 1 && shd <= 5) eqW += ITEM_WEIGHT[shd + 19];
+    if (hlm >= 1 && hlm <= 4) eqW += ITEM_WEIGHT[hlm + 24];
+  }
+  const agiDiff = getVal(0x2A, 1) - Math.floor(eqW / 1000);
+  setVal(0x29, 1, agiDiff < 0 ? 1 : agiDiff);
+
+  setVal(0x97, 1, spec[2]);
+  setVal(0x98, 1, spec[3]);
+  setVal(0x99, 1, spec[4]);
+}
+
+// ===== 所持品・装備連動 =====
 function findItemSlot(itemId){
   for (let i = 0; i < 20; i++) if (getVal(0x47 + i * 3, 1) === itemId) return i;
   return -1;
@@ -321,21 +1391,56 @@ function findEmptySlot(){
   for (let i = 0; i < 20; i++) if (getVal(0x47 + i * 3, 1) === 0xFF) return i;
   return -1;
 }
-// 装備の変更をデータへ反映する。成功したら null、できなければエラーメッセージを返す。
-// 変更の場合: 前の装備品と新しい装備品で所持品を置き換える。
-//   両方とも所持品にあれば位置を入れ替え、新しい装備品が所持品に無ければ
-//   前の装備品の枠へ新しい装備品を入れる (前の装備品は所持品から無くなる)。
-// 未装備から装備する場合: 所持品へ追加する (空きが無ければエラー)。
-// 装備を外した場合: アイテムは所持品に残し、使用中だけ外す。
+function storedToItemId(off, stored, K){
+  if (stored === 0) return -1;
+  if (off === 0x94 && stored === 0xFF) return 66;
+  return stored + K;
+}
+function syncSpecialFlags(touchedIds){
+  if (!$("chkSyncSpecial").checked) return;
+  const scan = (targetId) => {
+    let has = false, inUse = false;
+    for (let i = 0; i < 20; i++){
+      if (getVal(0x47 + i * 3, 1) === targetId){ has = true; if (getVal(0x49 + i * 3, 1) !== 0) inUse = true; }
+    }
+    return { has, inUse };
+  };
+  if (touchedIds.has(39)){
+    const st = scan(39);
+    setVal(0x8E, 1, st.inUse ? 1 : 0);
+    if (st.inUse) setVal(0xB8, 1, 0);
+    else if (!st.has) setVal(0xB8, 1, 10);
+  }
+  if (touchedIds.has(61)) setVal(0x8A, 1, scan(61).inUse ? 1 : 0);
+  if (touchedIds.has(63)) setVal(0x8B, 1, scan(63).has ? 0x3F : 0);
+  if (touchedIds.has(67)) setVal(0x8D, 1, scan(67).inUse ? 1 : 0);
+}
+
 function applyEquip(off, K, newStored){
   const oldStored = getVal(off, 1);
   if (newStored === oldStored) return null;
-  const oldItem = oldStored === 0 ? -1 : oldStored + K;
-  const newItem = newStored === 0 ? -1 : newStored + K;
+  const oldItem = storedToItemId(off, oldStored, K);
+  const newItem = storedToItemId(off, newStored, K);
+
+  // 宇宙服(鎧=FFH)と盾・兜の排他処理
+  if (off === 0x94 && newStored === 0xFF){
+    for (const [eOff, eK] of [[0x95, 19], [0x96, 24]]){
+      const st = getVal(eOff, 1);
+      if (st){
+        const s = findItemSlot(st + eK);
+        if (s >= 0) setVal(0x49 + s * 3, 1, 0);
+        setVal(eOff, 1, 0);
+      }
+    }
+  } else if ((off === 0x95 || off === 0x96) && newStored !== 0 && getVal(0x94, 1) === 0xFF){
+    const s = findItemSlot(66);
+    if (s >= 0) setVal(0x49 + s * 3, 1, 0);
+    setVal(0x94, 1, 0);
+  }
+
   if (newItem >= 0){
     const slotB = findItemSlot(newItem);
     if (oldItem >= 0 && oldItem !== newItem){
-      // 変更: 置き換え
       const slotA = findItemSlot(oldItem);
       if (slotA >= 0 && slotB >= 0){
         for (let j = 0; j < 3; j++){
@@ -349,322 +1454,755 @@ function applyEquip(off, K, newStored){
         setVal(0x49 + slotA * 3, 1, 1);
       } else if (slotB < 0){
         const slot = findEmptySlot();
-        if (slot < 0) return "所持品に空きがないため、「" + itemLabel(newItem) + "」を装備できません。所持品を空けてから装備してください。";
-        setVal(0x47 + slot * 3, 1, newItem);
-        setVal(0x48 + slot * 3, 1, 1);
+        if (slot < 0) return "所持品に空きがないため「" + itemShortLabel(newItem) + "」を装備できません。";
+        setVal(0x47 + slot * 3, 1, newItem); setVal(0x48 + slot * 3, 1, 1);
       }
     } else if (slotB < 0){
-      // 未装備からの装備: 追加
       const slot = findEmptySlot();
-      if (slot < 0) return "所持品に空きがないため、「" + itemLabel(newItem) + "」を装備できません。所持品を空けてから装備してください。";
-      setVal(0x47 + slot * 3, 1, newItem);
-      setVal(0x48 + slot * 3, 1, 1);
+      if (slot < 0) return "所持品に空きがないため「" + itemShortLabel(newItem) + "」を装備できません。";
+      setVal(0x47 + slot * 3, 1, newItem); setVal(0x48 + slot * 3, 1, 1);
     }
-    const s = findItemSlot(newItem);
-    if (s >= 0){
-      if (getVal(0x48 + s * 3, 1) === 0) setVal(0x48 + s * 3, 1, 1);
-      setVal(0x49 + s * 3, 1, 1);
+    const sNew = findItemSlot(newItem);
+    if (sNew >= 0){
+      if (getVal(0x48 + sNew * 3, 1) === 0) setVal(0x48 + sNew * 3, 1, 1);
+      setVal(0x49 + sNew * 3, 1, 1);
     }
   }
   if (oldItem >= 0 && oldItem !== newItem){
-    const os = findItemSlot(oldItem);
-    if (os >= 0) setVal(0x49 + os * 3, 1, 0);
+    const sOld = findItemSlot(oldItem);
+    if (sOld >= 0) setVal(0x49 + sOld * 3, 1, 0);
   }
   setVal(off, 1, newStored);
+  if ($("chkAutoRecalc").checked) recalcCombat();
   return null;
 }
 
-// ===== 画面の組み立て =====
-function buildStaticParts(){
-  // 職業コンボ
-  const cs = $("f_class");
+function writeSelectedSlot(newId, newCnt, newUse){
+  const base = 0x47 + selectedSlot * 3;
+  const oldId = getVal(base, 1);
+  if (newId === 0xFF){
+    setVal(base, 1, 0xFF); setVal(base + 1, 1, 0); setVal(base + 2, 1, 0);
+  } else {
+    setVal(base, 1, newId); setVal(base + 1, 1, newCnt); setVal(base + 2, 1, newUse ? 1 : 0);
+  }
+  if (oldId !== 0xFF && oldId !== newId && findItemSlot(oldId) < 0){
+    for (const [, eOff, first, last, K] of EQUIPS){
+      if (oldId >= first && oldId <= last && getVal(eOff, 1) === (oldId - K)) setVal(eOff, 1, 0);
+    }
+    if (oldId === 66 && getVal(0x94, 1) === 0xFF) setVal(0x94, 1, 0);
+  }
+  syncSpecialFlags(new Set([oldId, newId]));
+  if ($("chkAutoRecalc").checked) recalcCombat();
+  renderAll();
+  loadSelectedSlotToEditor();
+  setStatus(newId === 0xFF ? ("枠 #" + (selectedSlot + 1) + " を空欄にしました。") : ("枠 #" + (selectedSlot + 1) + " を「" + itemShortLabel(newId) + " ×" + newCnt + "」へ変更しました。"), "ok");
+}
+
+function swapItemSlots(a, b){
+  if (a < 0 || a > 19 || b < 0 || b > 19 || a === b) return;
+  const ba = 0x47 + a * 3, bb = 0x47 + b * 3;
+  for (let j = 0; j < 3; j++){
+    const t = getVal(ba + j, 1);
+    setVal(ba + j, 1, getVal(bb + j, 1));
+    setVal(bb + j, 1, t);
+  }
+  selectedSlot = b;
+  renderAll();
+  loadSelectedSlotToEditor();
+}
+
+// ===== 静的UI構築 =====
+function fillMapSelect(sel){
+  sel.innerHTML = "";
+  MAP_NAMES.forEach((nm, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = hex2(i) + ": " + nm;
+    sel.appendChild(o);
+  });
+}
+
+function rebuildEditItemSelect(ensureId){
+  const cat = $("editCat").value;
+  const kw = $("editFilter").value.trim().toLowerCase();
+  const sel = $("editItemSel");
+  const prev = (ensureId !== undefined) ? String(ensureId) : sel.value;
+
+  sel.innerHTML = "";
+  const emptyOpt = document.createElement("option");
+  emptyOpt.value = 255; emptyOpt.textContent = "（空欄）";
+  sel.appendChild(emptyOpt);
+
+  for (let id = 0; id < ITEMS_JP.length; id++){
+    if (cat !== "all" && itemCategory(id) !== cat) continue;
+    const target = (id + " " + ITEMS_JP[id] + " " + ITEMS_EN[id]).toLowerCase();
+    if (kw && !target.includes(kw)) continue;
+    const o = document.createElement("option");
+    o.value = id; o.textContent = id + ": " + itemLabel(id) + " [" + ITEM_WEIGHT[id] + "g]";
+    sel.appendChild(o);
+  }
+  if (prev !== ""){
+    sel.value = prev;
+    if (sel.value !== prev && ensureId !== undefined && ensureId !== 255){
+      const o = document.createElement("option");
+      o.value = ensureId; o.textContent = ensureId + ": " + itemLabel(ensureId);
+      sel.appendChild(o);
+      sel.value = prev;
+    }
+  }
+}
+
+function buildStaticUI(){
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("sel"));
+      document.querySelectorAll(".pane").forEach(p => p.classList.remove("sel"));
+      btn.classList.add("sel");
+      $("pane_" + btn.dataset.tab).classList.add("sel");
+    });
+  });
+
+  const cs = $("f_class"), ics = $("f_initClass");
   CLASSES.forEach((c, i) => {
     const o = document.createElement("option");
     o.value = i; o.textContent = i + ": " + c[0] + " (" + c[1] + ")";
     cs.appendChild(o);
-  });
-  // 能力値グリッド
-  const grid = $("statGrid");
-  for (const [label, oc, ob] of STATS){
-    for (const [suffix, off] of [[" (現在)", oc], [" (基本)", ob]]){
-      const d = document.createElement("div"); d.className = "fld";
-      d.innerHTML = "<label>" + label + suffix + "</label>";
-      const inp = document.createElement("input");
-      inp.type = "number"; inp.min = 0; inp.max = 255;
-      inp.dataset.off = off; inp.dataset.size = 1;
-      inp.className = "numin";
-      d.appendChild(inp); grid.appendChild(d);
+    if (i < 4){
+      const o2 = document.createElement("option");
+      o2.value = i; o2.textContent = i + ": " + c[0] + (i >= 2 ? " (魔法半額)" : "");
+      ics.appendChild(o2);
     }
-  }
-  // 装備コンボ (option の value は格納値そのもの)
-  for (const [id, off, first, last, K] of EQUIPS){
+  });
+
+  const sbL = $("statBodyL"), sbR = $("statBodyR");
+  STATS_PAIR.forEach(([name, oc, ob], idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="nm">${name} <span class="rng">+${hex2(oc)}/${hex2(ob)}</span></td>` +
+      `<td class="val"><input type="number" min="0" max="255" class="stat-in w3" data-off="${oc}"></td>` +
+      `<td class="val"><input type="number" min="0" max="255" class="stat-in w3" data-off="${ob}"></td>`;
+    (idx < 4 ? sbL : sbR).appendChild(tr);
+  });
+
+  for (const [id, , first, last, K] of EQUIPS){
     const sel = $(id);
     const none = document.createElement("option");
-    none.value = 0; none.textContent = "（なし）"; sel.appendChild(none);
+    none.value = 0; none.textContent = "（なし）";
+    sel.appendChild(none);
     for (let it = first; it <= last; it++){
       const o = document.createElement("option");
-      o.value = it - K; o.textContent = itemLabel(it);
+      o.value = it - K; o.textContent = itemShortLabel(it);
       sel.appendChild(o);
     }
-    sel.dataset.off = off;
+    if (id === "f_armor"){
+      const sp = document.createElement("option");
+      sp.value = 255; sp.textContent = "宇宙服 [FFH]";
+      sel.appendChild(sp);
+    }
   }
-  // 所持品テーブル
-  const tb1 = $("itemBody1"), tb2 = $("itemBody2");
+
+  fillMapSelect($("f_mapSel"));
+  fillMapSelect($("f_savMapSel"));
+
+  const list = $("itemList");
   for (let i = 0; i < 20; i++){
-    const tr = document.createElement("tr");
-    const tdNo = document.createElement("td"); tdNo.className = "no"; tdNo.textContent = i + 1;
-    const tdSel = document.createElement("td");
-    const sel = document.createElement("select"); sel.className = "itemSel"; sel.dataset.idx = i;
-    const empty = document.createElement("option");
-    empty.value = 255; empty.textContent = "（空欄）"; sel.appendChild(empty);
-    ITEMS_JP.forEach((_, id) => {
-      const o = document.createElement("option");
-      o.value = id; o.textContent = id + ": " + itemLabel(id);
-      sel.appendChild(o);
+    const row = document.createElement("div");
+    row.className = "item-row";
+    row.innerHTML = `<span class="item-cur"></span><span class="item-slot">${i + 1}</span>` +
+      `<span class="item-nm empty">（空欄）</span><span class="item-cnt"></span><span class="item-use"></span>`;
+    row.addEventListener("click", () => {
+      selectedSlot = i;
+      renderItemList();
+      loadSelectedSlotToEditor();
     });
-    tdSel.appendChild(sel);
-    const tdCnt = document.createElement("td"); tdCnt.className = "cnt";
-    const cnt = document.createElement("input");
-    cnt.type = "number"; cnt.min = 0; cnt.max = 255; cnt.className = "itemCnt"; cnt.dataset.idx = i;
-    tdCnt.appendChild(cnt);
-    const tdUse = document.createElement("td"); tdUse.className = "use";
-    const use = document.createElement("input");
-    use.type = "checkbox"; use.className = "itemUse"; use.dataset.idx = i;
-    tdUse.appendChild(use);
-    tr.append(tdNo, tdSel, tdCnt, tdUse);
-    (i < 10 ? tb1 : tb2).appendChild(tr);
+    list.appendChild(row);
   }
+  rebuildEditItemSelect();
+
+  const buildFlagBtns = (container, defs) => {
+    defs.forEach(([label, off, onVal]) => {
+      const b = document.createElement("button");
+      b.className = "flag-btn";
+      b.dataset.off = off;
+      b.innerHTML = `<span class="flag-lbl">${label} <span class="rng">+${hex2(off)}</span></span><span class="st">OFF</span>`;
+      b.addEventListener("click", () => {
+        if (!workBlock) return;
+        const next = getVal(off, 1) ? 0 : onVal;
+        setVal(off, 1, next);
+        if (off === 0x8E && $("chkSyncSpecial").checked) setVal(0xB8, 1, next ? 0 : 10);
+        renderAll();
+      });
+      container.appendChild(b);
+    });
+  };
+  buildFlagBtns($("storyFlagGrid"), STORY_FLAGS);
+  buildFlagBtns($("itemSyncFlagGrid"), ITEM_SYNC_FLAGS);
+
+  const lg = $("lightGrid");
+  for (let i = 0; i < 10; i++){
+    const b = document.createElement("button");
+    b.className = "light-btn";
+    b.textContent = (i < 5 ? "上" : "下") + "#" + (i + 1);
+    b.title = "聖なる光 #" + (i + 1) + " (+" + hex2(0xF0 + i) + "H)";
+    b.addEventListener("click", () => {
+      if (!workBlock) return;
+      setVal(0xF0 + i, 1, getVal(0xF0 + i, 1) ? 0 : 1);
+      let cnt = 0;
+      for (let k = 0; k < 10; k++) if (getVal(0xF0 + k, 1)) cnt++;
+      setVal(0xFA, 1, cnt);
+      renderAll();
+    });
+    lg.appendChild(b);
+  }
+
+  const areas = ["すべて", ...Array.from(new Set(CHESTS.map(c => c[1])))];
+  const caf = $("chestAreaFilter");
+  areas.forEach(a => {
+    const o = document.createElement("option");
+    o.value = a; o.textContent = "エリア: " + a;
+    caf.appendChild(o);
+  });
+  caf.addEventListener("change", renderChestList);
 }
 
-// 戦士の石 (アイテムID 39) と連射攻撃ウェイト (+B8) の連動。
-// ゲームでは、戦士の石を装備 (使用中) するとウェイトは 0 になり、
-// 戦士の石をすべて捨てる (所持品から無くなる) と 10 に戻る。
-// 石が所持品にあるが使用中でない場合のゲームの動きは分からないので、その場合は値を変えない。
-function syncRapidWait(){
-  let has = false, inUse = false;
-  for (let i = 0; i < 20; i++){
-    if (getVal(0x47 + i * 3, 1) === 39){
-      has = true;
-      if (getVal(0x49 + i * 3, 1) !== 0) inUse = true;
-    }
-  }
-  if (inUse) setVal(0xB8, 1, 0);
-  else if (!has) setVal(0xB8, 1, 10);
-  $("f_rapidWait").value = getVal(0xB8, 1);
-}
-
-// ===== 表示の更新 =====
-function refreshCharList(){
-  const list = $("charList"); list.innerHTML = "";
-  for (let i = 0; i < 4; i++){
-    const b = i * 256;
-    const empty = workBlock.slice(b, b + 256).every(v => v === 0xFF);
-    const btn = document.createElement("button");
-    btn.className = "char" + (i === curChar ? " sel" : "");
-    const nm = empty ? "（データなし）" : (decodeName(i) || "（名前なし）");
-    const lv = workBlock[b + 0x12], cl = workBlock[b + 0x13];
-    const life = workBlock[b + 0x16] + workBlock[b + 0x17] * 256;
-    const lifeMax = workBlock[b + 0x14] + workBlock[b + 0x15] * 256;
-    let badge;
-    if (empty) badge = "";
-    else if (checksumOk(i)) badge = "<span class=\"badge ok\">チェックサム OK</span>";
-    else badge = "<span class=\"badge dirty\">保存時に再計算</span>";
-    btn.innerHTML = "<div class=\"nm\">" + (i + 1) + ". " + nm + badge + "</div>" +
-      "<div class=\"sub\">Lv " + lv + " / " + (CLASSES[cl] ? CLASSES[cl][0] : "職業" + cl) +
-      " / 体力 " + life + "/" + lifeMax + "</div>";
-    btn.addEventListener("click", () => { curChar = i; refreshCharList(); fillForm(); });
-    list.appendChild(btn);
-  }
-}
-function fillForm(){
-  $("f_name").value = decodeName(curChar);
-  $("f_name").classList.remove("err");
-  for (const [id, off, size] of NUMFIELDS) $(id).value = getVal(off, size);
-  document.querySelectorAll(".numin").forEach(inp => {
-    inp.value = getVal(Number(inp.dataset.off), 1);
-    inp.classList.remove("err");
-  });
-  setSelect($("f_class"), getVal(0x13, 1));
-  for (const [id, off] of FLAGS) $(id).value = getVal(off, 1) ? 1 : 0;
-  for (const [id, off] of EQUIPS) setSelect($(id), getVal(off, 1));
-  $("equipMsg").textContent = "";
-  refreshItemForm();
-  updateGold();
-  validateAll();
-}
-function refreshItemForm(){
-  document.querySelectorAll(".itemSel").forEach(sel => {
-    const i = Number(sel.dataset.idx);
-    sel.value = getVal(0x47 + i * 3, 1);
-  });
-  document.querySelectorAll(".itemCnt").forEach(inp => {
-    const i = Number(inp.dataset.idx);
-    inp.value = getVal(0x48 + i * 3, 1);
-    inp.classList.remove("err");
-  });
-  document.querySelectorAll(".itemUse").forEach(chk => {
-    const i = Number(chk.dataset.idx);
-    chk.checked = getVal(0x49 + i * 3, 1) !== 0;
-  });
-}
-function setSelect(sel, v){
-  // 選択肢に無い値のときは一時的な選択肢を足して、その値を保持する
+// ===== 描画 =====
+function setSelectWithFallback(sel, v){
   sel.value = v;
   if (sel.value !== String(v)){
     const o = document.createElement("option");
-    o.value = v; o.textContent = "（不明な値: " + v + "）";
+    o.value = v; o.textContent = hex2(v) + ": （不明: " + v + "）";
     sel.appendChild(o);
     sel.value = v;
   }
 }
-function updateGold(){
-  $("f_gold").value = "$" + (getVal(0x83,1) * 10 + getVal(0x84,1) * 100 + getVal(0x85,1) * 1000).toLocaleString();
-}
-function validateAll(){
-  errorCount = document.querySelectorAll("input.err, select.err").length;
-  $("downloadBtn").disabled = errorCount > 0;
-  $("errMsg").textContent = errorCount > 0 ? ("入力エラーが " + errorCount + " 件あります。範囲内の値に直してください。") : "";
+function setToggleBtn(el, on, onTxt, offTxt, warnOn){
+  el.textContent = on ? (onTxt || "ON") : (offTxt || "OFF");
+  el.classList.toggle("active", on && !warnOn);
+  el.classList.toggle("warn", on && !!warnOn);
 }
 
-// ===== 入力イベント =====
+function renderCharList(){
+  const list = $("charList");
+  list.innerHTML = "";
+  let okCount = 0;
+  for (let i = 0; i < 4; i++){
+    const empty = isEmptyRec(i);
+    const ok = !empty && checksumOk(i);
+    if (ok) okCount++;
+    const dirty = isRecDirty(i);
+    const btn = document.createElement("button");
+    btn.className = "char" + (i === curChar ? " sel" : "");
+    const nm = empty ? "（空き枠）" : (decodeName(i) || "（名前なし）");
+    const lv = getVal(0x12, 1, i), cl = getVal(0x13, 1, i);
+    const life = getVal(0x16, 2, i), lifeMax = getVal(0x14, 2, i);
+    const isMon = getVal(0x3C, 1, i) !== 0;
+    let bdg = "";
+    if (!empty){
+      if (dirty) bdg = `<span class="bdg warn">編集済</span>`;
+      else if (ok) bdg = `<span class="bdg good">OK</span>`;
+      else bdg = `<span class="bdg bad">SUM不一致</span>`;
+    }
+    const clsTxt = isMon ? "怪物" : (CLASSES[cl] ? CLASSES[cl][0] : ("職業" + cl));
+    btn.innerHTML = `<div class="nm"><span class="nm-txt">${i + 1}. ${nm}</span>${bdg}</div>` +
+      `<div class="sub">${empty ? "データなし" : ("Lv" + lv + " " + clsTxt + " / HP " + life + "/" + lifeMax)}</div>`;
+    btn.addEventListener("click", () => {
+      curChar = i;
+      selectedSlot = 0;
+      renderAll();
+      loadSelectedSlotToEditor();
+    });
+    list.appendChild(btn);
+  }
+  $("blockInfo").textContent = (fileMode === "pac" ? "ブロック1: " : "") + "SUM一致 " + okCount + "/4";
+  $("btnSwapUp").disabled = (curChar === 0);
+  $("btnSwapDown").disabled = (curChar === 3);
+}
+
+function renderItemList(){
+  const rows = $("itemList").children;
+  let used = 0;
+  for (let i = 0; i < 20; i++){
+    const base = 0x47 + i * 3;
+    const id = getVal(base, 1), cnt = getVal(base + 1, 1), use = getVal(base + 2, 1) !== 0;
+    const isEmpty = (id === 0xFF);
+    if (!isEmpty) used++;
+    const row = rows[i];
+    const isSel = (i === selectedSlot);
+    row.classList.toggle("sel", isSel);
+    row.children[0].textContent = isSel ? "▶" : "";
+    const nmEl = row.children[2];
+    nmEl.textContent = itemShortLabel(id);
+    nmEl.className = "item-nm" + (isEmpty ? " empty" : "");
+    nmEl.title = isEmpty ? ("+" + hex2(base) + "H 空欄") : ("+" + hex2(base) + "H #" + id + ": " + itemLabel(id) + " (" + (ITEM_WEIGHT[id] || 0) + "g)");
+    row.children[3].textContent = isEmpty ? "" : ("×" + cnt);
+    row.children[4].textContent = (!isEmpty && use) ? "E" : "";
+  }
+  $("itemCountTxt").textContent = used + " / 20";
+}
+
+function loadSelectedSlotToEditor(){
+  if (!workBlock) return;
+  const base = 0x47 + selectedSlot * 3;
+  const id = getVal(base, 1), cnt = getVal(base + 1, 1), use = getVal(base + 2, 1) !== 0;
+  $("slotEditTitle").textContent = "選択中: 枠 #" + (selectedSlot + 1) + " (+" + hex2(base) + "H–" + hex2(base + 2) + "H)";
+  $("editCat").value = "all";
+  $("editFilter").value = "";
+  rebuildEditItemSelect(id);
+  $("editItemCnt").value = (id === 0xFF) ? 1 : cnt;
+  $("editItemUse").checked = (id === 0xFF) ? false : use;
+  $("btnSlotUp").disabled = (selectedSlot === 0);
+  $("btnSlotDown").disabled = (selectedSlot === 19);
+}
+
+function renderChestList(){
+  if (!workBlock) return;
+  const area = $("chestAreaFilter").value || "すべて";
+  const box = $("chestList");
+  box.innerHTML = "";
+  let totalOn = 0;
+  CHESTS.forEach(([off, ar, item, note]) => {
+    const on = getVal(off, 1) !== 0;
+    if (on) totalOn++;
+    if (area !== "すべて" && ar !== area) return;
+    const row = document.createElement("div");
+    row.className = "chest-row" + (on ? " on" : "");
+    row.title = "+" + hex2(off) + "H " + ar + ": " + item + " [" + note + "]";
+    row.innerHTML = `<span class="chest-chk">${on ? "✓" : ""}</span>` +
+      `<span class="chest-txt"><span class="chest-area">[${ar}]</span> ${item}</span>`;
+    row.addEventListener("click", () => {
+      setVal(off, 1, on ? 0 : 1);
+      renderAll();
+    });
+    box.appendChild(row);
+  });
+  $("chestCountTxt").textContent = totalOn + " / 40";
+}
+
+function renderHex(){
+  const b = recBase();
+  const lines = [];
+  for (let row = 0; row < 256; row += 16){
+    const adr = hex2(row);
+    let cols = "";
+    for (let c = 0; c < 16; c++){
+      const i = row + c;
+      const v = workBlock[b + i];
+      const changed = origBlock && origBlock[b + i] !== v;
+      const tip = "+" + hex2(i) + "H (" + (0xD004 + i).toString(16).toUpperCase() + "H): " + OFFSET_DESC[i];
+      cols += (c === 8 ? "  " : " ") + `<span class="b${changed ? " chg" : ""}" title="${tip}">${hex2(v)}</span>`;
+    }
+    lines.push(`<span class="adr">+${adr}:</span>${cols}`);
+  }
+  $("hexDump").innerHTML = lines.join("\n");
+}
+
+function validateAll(){
+  errorCount = document.querySelectorAll("#editor input.err, #editor select.err").length;
+  $("downloadBtn").disabled = !workBlock || errorCount > 0;
+  if (errorCount > 0){
+    setStatus("入力エラーが " + errorCount + " 件あります。赤枠の項目を範囲内に直してください。", "err");
+  }
+}
+
+function renderAll(){
+  if (!workBlock) return;
+  renderCharList();
+
+  const empty = isEmptyRec(curChar);
+  const nm = empty ? "（空き枠）" : (decodeName() || "（名前なし）");
+  const cl = getVal(0x13, 1), initCl = getVal(0x3D, 1), lv = getVal(0x12, 1);
+  const mind = getVal(0x34, 1);
+  const lifeCur = getVal(0x16, 2), lifeMax = getVal(0x14, 2);
+  const mpCur = getVal(0x20, 2), mpMax = getVal(0x1E, 2);
+  const atkCur = getVal(0x25, 1), defCur = getVal(0x27, 1);
+  const gold = getVal(0x83, 1) * 10 + getVal(0x84, 1) * 100 + getVal(0x85, 1) * 1000;
+  const wAll = getVal(0x42, 2), wMaster = getVal(0x40, 2), wHave = getVal(0x3E, 2);
+  const hh = getVal(0xB2, 1), mm = String(getVal(0xB3, 1)).padStart(2, "0");
+  const days = getVal(0xB5, 2);
+  const isMon = getVal(0x3C, 1) !== 0;
+  const isPoison = getVal(0xA7, 1) !== 0;
+
+  $("s_name").textContent = (curChar + 1) + ". " + nm;
+  const sb = $("s_sumBadge");
+  if (empty){ sb.textContent = "空き枠"; sb.className = "bdg"; }
+  else if (isRecDirty(curChar)){ sb.textContent = "保存時にSUM再計算"; sb.className = "bdg warn"; }
+  else if (checksumOk(curChar)){ sb.textContent = "チェックサム OK"; sb.className = "bdg good"; }
+  else { sb.textContent = "SUM不一致(保存時修正)"; sb.className = "bdg bad"; }
+
+  const clsLabel = CLASSES[cl] ? CLASSES[cl][0] : ("職業" + cl);
+  $("s_class").textContent = isMon ? ("怪物 (" + clsLabel + ")") : clsLabel;
+  const alignTxt = mind >= 66 ? "善" : (mind <= 32 ? "悪" : "中庸");
+  $("s_lvMind").textContent = "Lv" + lv + " / " + mind + "(" + alignTxt + ")";
+  $("s_gold").textContent = "$" + gold.toLocaleString();
+  $("goldTotalTxt").textContent = "$" + gold.toLocaleString();
+  $("s_time").textContent = "Day" + days + " " + hh + ":" + mm;
+  $("s_pos").textContent = mapNameShort(getVal(0x9B, 1)) + " (" + getVal(0xA2, 1) + "," + getVal(0xA1, 1) + ")";
+  $("s_weight").textContent = wAll + " / " + wHave + "g";
+
+  const bdgs = [];
+  if (isPoison) bdgs.push(["毒", "bad"]);
+  if (getVal(0xAE, 1)) bdgs.push(["空腹", "bad"]);
+  if (getVal(0xB1, 1) >= 16) bdgs.push([getVal(0xB1, 1) >= 48 ? "極眠(腕1)" : "眠い", "warn"]);
+  if (getVal(0xA8, 1)) bdgs.push(["拘束:" + getVal(0xA9, 1), "bad"]);
+  if (getVal(0xAB, 1)) bdgs.push(["封印:" + getVal(0xAB, 1), "bad"]);
+  if (getVal(0x3B, 1)) bdgs.push(["妖精同行", "good"]);
+  if (getVal(0xFC, 1)) bdgs.push(["クリア済", "good"]);
+  if (getVal(0x94, 1) === 0xFF) bdgs.push(["宇宙服", ""]);
+  $("s_badges").innerHTML = bdgs.length
+    ? bdgs.map(([t, c]) => `<span class="bdg ${c}">${t}</span>`).join("")
+    : `<span class="bdg good">正常</span>`;
+
+  $("g_lifeTxt").textContent = (isPoison ? "[毒] " : "") + lifeCur + "/" + lifeMax;
+  $("g_life").classList.toggle("poison", isPoison);
+  $("g_life").style.width = (lifeMax > 0 ? Math.min(100, Math.round(lifeCur * 100 / lifeMax)) : 0) + "%";
+  $("g_atkTxt").textContent = atkCur;
+  $("g_atk").style.width = Math.min(100, Math.round(atkCur * 100 / 255)) + "%";
+  $("g_mpTxt").textContent = mpCur + "/" + mpMax;
+  $("g_mp").style.width = (mpMax > 0 ? Math.min(100, Math.round(mpCur * 100 / mpMax)) : 0) + "%";
+  $("g_armTxt").textContent = defCur;
+  $("g_arm").style.width = Math.min(100, Math.round(defCur * 100 / 255)) + "%";
+
+  if (document.activeElement !== $("f_name")){
+    $("f_name").value = empty ? "" : decodeName();
+    updateNameMeter();
+  }
+  setSelectWithFallback($("f_class"), cl);
+  setSelectWithFallback($("f_initClass"), initCl);
+  $("initClassHint").textContent = initCl >= 2 ? "魔法EXP半額" : "";
+
+  const ma = $("mindAlign");
+  ma.textContent = alignTxt;
+  ma.className = "bdg " + (mind >= 66 ? "good" : (mind <= 32 ? "bad" : ""));
+
+  setToggleBtn($("btnFairy"), getVal(0x3B, 1) !== 0);
+  setToggleBtn($("btnMonster"), isMon, "怪物", "通常", true);
+  setToggleBtn($("btnClear"), getVal(0xFC, 1) !== 0, "済", "未");
+  setToggleBtn($("btnPoison"), isPoison, "毒", "正常", true);
+  setToggleBtn($("btnHunger"), getVal(0xAE, 1) !== 0, "空腹", "正常", true);
+  setToggleBtn($("btnBind"), getVal(0xA8, 1) !== 0, "拘束", "正常", true);
+  setToggleBtn($("btnSuperOil"), getVal(0x87, 1) !== 0, "スーパー", "通常");
+
+  for (const [id, off, size] of NUMFIELDS){
+    const el = $(id);
+    if (document.activeElement !== el){ el.value = getVal(off, size); el.classList.remove("err"); }
+  }
+  document.querySelectorAll(".stat-in").forEach(inp => {
+    if (document.activeElement !== inp){ inp.value = getVal(Number(inp.dataset.off), 1); inp.classList.remove("err"); }
+  });
+  for (const [id, off] of EQUIPS) setSelectWithFallback($(id), getVal(off, 1));
+  setSelectWithFallback($("f_mapSel"), getVal(0x9B, 1));
+  setSelectWithFallback($("f_savMapSel"), getVal(0xBF, 1));
+  setSelectWithFallback($("f_dir"), getVal(0xA4, 1));
+  setSelectWithFallback($("f_savDir"), getVal(0xBD, 1));
+  setSelectWithFallback($("f_sight"), getVal(0x9F, 1));
+  setSelectWithFallback($("f_dragon"), getVal(0x88, 1));
+
+  const wPctRaw = wHave > 0 ? Math.round(wAll * 100 / wHave) : 0;
+  $("wbarPct").textContent = "重量 " + wPctRaw + "% (" + wAll + " / " + wHave + "g)";
+  $("wbarFill").style.width = Math.min(100, wPctRaw) + "%";
+  $("wbarFill").classList.toggle("over", wAll > wHave);
+  $("wbarMark").style.left = (wHave > 0 ? Math.min(100, Math.round(wMaster * 100 / wHave)) : 0) + "%";
+
+  document.querySelectorAll(".flag-btn").forEach(btn => {
+    const off = Number(btn.dataset.off);
+    const on = getVal(off, 1) !== 0;
+    btn.classList.toggle("on", on);
+    btn.querySelector(".st").textContent = on ? "ON" : "OFF";
+  });
+
+  const lBtns = $("lightGrid").children;
+  for (let i = 0; i < 10; i++) lBtns[i].classList.toggle("on", getVal(0xF0 + i, 1) !== 0);
+  $("lightCountTxt").textContent = "達成: " + getVal(0xFA, 1) + " / 10";
+
+  const storedSum = getVal(0xFF, 1), expectedSum = calcChecksum(curChar);
+  $("sumDetailTxt").textContent =
+    "チェックサム (+FFH): 格納 " + hex2(storedSum) + "H / 計算値 " + hex2(expectedSum) + "H" +
+    (empty ? "（空き枠のため保存時は維持）" : "（保存時に自動更新）");
+
+  renderItemList();
+  renderChestList();
+  renderHex();
+  validateAll();
+}
+
+// ===== キャラクター枠操作 =====
+function copyCharToSlot(){
+  if (!workBlock) return;
+  let dst = -1;
+  for (let i = 0; i < 4; i++) if (i !== curChar && isEmptyRec(i)){ dst = i; break; }
+  const defNum = dst >= 0 ? (dst + 1) : (((curChar + 1) % 4) + 1);
+  const ans = prompt("枠 #" + (curChar + 1) + " のデータをどの枠へ複製しますか？ (1〜4)", String(defNum));
+  if (ans === null) return;
+  const n = Number(ans.trim()) - 1;
+  if (!Number.isInteger(n) || n < 0 || n > 3 || n === curChar){
+    setStatus("複製先には現在と異なる 1〜4 の番号を指定してください。", "err");
+    return;
+  }
+  const srcB = recBase(curChar), dstB = recBase(n);
+  workBlock.copyWithin(dstB, srcB, srcB + 256);
+  workBlock[dstB + 0xA0] = n;
+  curChar = n;
+  selectedSlot = 0;
+  renderAll();
+  loadSelectedSlotToEditor();
+  setStatus("枠 #" + (n + 1) + " へキャラクターデータを複製しました。", "ok");
+}
+
+function swapCharSlots(a, b){
+  if (!workBlock || a < 0 || a > 3 || b < 0 || b > 3 || a === b) return;
+  const ba = recBase(a), bb = recBase(b);
+  const tmp = workBlock.slice(ba, ba + 256);
+  workBlock.copyWithin(ba, bb, bb + 256);
+  workBlock.set(tmp, bb);
+  if (!isAllFF(a)) workBlock[ba + 0xA0] = a;
+  if (!isAllFF(b)) workBlock[bb + 0xA0] = b;
+  curChar = b;
+  selectedSlot = 0;
+  renderAll();
+  loadSelectedSlotToEditor();
+  setStatus("枠 #" + (a + 1) + " と #" + (b + 1) + " を入れ替えました。", "ok");
+}
+
+function deleteCharSlot(){
+  if (!workBlock) return;
+  if (!confirm("枠 #" + (curChar + 1) + " のキャラクターデータを削除 (FFH埋め) しますか？")) return;
+  workBlock.fill(0xFF, recBase(curChar), recBase(curChar) + 256);
+  selectedSlot = 0;
+  renderAll();
+  loadSelectedSlotToEditor();
+  setStatus("枠 #" + (curChar + 1) + " を削除しました。", "ok");
+}
+
+// ===== イベント接続 =====
 function bindEvents(){
+  $("btnTheme").addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
+  });
+  $("downloadBtn").addEventListener("click", download);
+
+  $("btnHeal").addEventListener("click", () => {
+    if (!workBlock) return;
+    setVal(0x16, 2, getVal(0x14, 2));
+    setVal(0x20, 2, getVal(0x1E, 2));
+    [0xA7,0xA8,0xA9,0xAB,0xAE,0xAF,0xB0,0xB1].forEach(o => setVal(o, 1, 0));
+    renderAll();
+    setStatus("体力・魔力を全快し、状態異常をすべて解除しました。", "ok");
+  });
+  $("btnCureAll").addEventListener("click", () => {
+    if (!workBlock) return;
+    [0xA7,0xA8,0xA9,0xAB,0xAE,0xAF,0xB0,0xB1].forEach(o => setVal(o, 1, 0));
+    renderAll();
+    setStatus("状態異常・空腹・眠気をすべて解除しました。", "ok");
+  });
+
+  $("btnCopyChar").addEventListener("click", copyCharToSlot);
+  $("btnSwapUp").addEventListener("click", () => swapCharSlots(curChar, curChar - 1));
+  $("btnSwapDown").addEventListener("click", () => swapCharSlots(curChar, curChar + 1));
+  $("btnDelChar").addEventListener("click", deleteCharSlot);
+
+  $("f_name").addEventListener("input", () => {
+    const r = updateNameMeter();
+    if (!r.error && workBlock){
+      const b = recBase();
+      for (let i = 0; i < 16; i++) workBlock[b + i] = i < r.bytes.length ? r.bytes[i] : 0;
+      workBlock[b + 0x10] = 0;
+      renderAll();
+    } else {
+      validateAll();
+    }
+  });
+
+  $("f_class").addEventListener("change", e => { setVal(0x13, 1, Number(e.target.value)); renderAll(); });
+  $("f_initClass").addEventListener("change", e => { setVal(0x3D, 1, Number(e.target.value)); renderAll(); });
+  $("btnFairy").addEventListener("click", () => { setVal(0x3B, 1, getVal(0x3B, 1) ? 0 : 1); renderAll(); });
+  $("btnMonster").addEventListener("click", () => { setVal(0x3C, 1, getVal(0x3C, 1) ? 0 : 15); renderAll(); });
+  $("btnClear").addEventListener("click", () => {
+    const next = getVal(0xFC, 1) ? 0 : 1;
+    setVal(0xFB, 1, next); setVal(0xFC, 1, next);
+    renderAll();
+  });
+  $("btnCalcExp").addEventListener("click", () => {
+    const lv = getVal(0x12, 1);
+    const req = Math.min(65535, lv * lv * 100);
+    setVal(0x38, 2, req);
+    renderAll();
+    setStatus("次Lv必要経験値を " + req.toLocaleString() + " に設定しました。", "ok");
+  });
+  $("btnRecalcStat").addEventListener("click", () => {
+    recalcCombat();
+    renderAll();
+    setStatus("装備・腕力・基礎値から攻撃/防御/機敏・リーチ・重量を再計算しました。", "ok");
+  });
+  $("btnRecalcWeight").addEventListener("click", () => {
+    recalcWeights();
+    renderAll();
+    setStatus("腕力・所持品・金貨から重量と重量段階を再計算しました。", "ok");
+  });
+
+  $("btnPoison").addEventListener("click", () => { setVal(0xA7, 1, getVal(0xA7, 1) ? 0 : 1); renderAll(); });
+  $("btnHunger").addEventListener("click", () => { setVal(0xAE, 1, getVal(0xAE, 1) ? 0 : 1); renderAll(); });
+  $("btnBind").addEventListener("click", () => {
+    const next = getVal(0xA8, 1) ? 0 : 1;
+    setVal(0xA8, 1, next); setVal(0xA9, 1, next ? 20 : 0);
+    renderAll();
+  });
+  $("btnSuperOil").addEventListener("click", () => { setVal(0x87, 1, getVal(0x87, 1) ? 0 : 1); renderAll(); });
+
+  $("f_mapSel").addEventListener("change", e => { setVal(0x9B, 1, Number(e.target.value)); renderAll(); });
+  $("f_savMapSel").addEventListener("change", e => { setVal(0xBF, 1, Number(e.target.value)); renderAll(); });
+  $("f_dir").addEventListener("change", e => {
+    const d = Number(e.target.value);
+    setVal(0xA3, 1, d); setVal(0xA4, 1, d);
+    renderAll();
+  });
+  $("f_savDir").addEventListener("change", e => { setVal(0xBD, 1, Number(e.target.value)); renderAll(); });
+  $("f_sight").addEventListener("change", e => { setVal(0x9F, 1, Number(e.target.value)); renderAll(); });
+  $("f_dragon").addEventListener("change", e => { setVal(0x88, 1, Number(e.target.value)); renderAll(); });
+
   for (const [id, off, size, min, max] of NUMFIELDS){
     $(id).addEventListener("input", e => {
       const v = Number(e.target.value);
       const bad = e.target.value === "" || !Number.isInteger(v) || v < min || v > max;
       e.target.classList.toggle("err", bad);
-      if (!bad){ setVal(off, size, v); if (id === "f_c10" || id === "f_c100" || id === "f_c1000") updateGold(); refreshBadgeOnly(); }
-      validateAll();
+      if (!bad){
+        setVal(off, size, v);
+        if ($("chkAutoRecalc").checked && (off === 0x83 || off === 0x84 || off === 0x85)) recalcWeights();
+        renderAll();
+      } else {
+        validateAll();
+      }
     });
   }
-  document.querySelectorAll(".numin").forEach(inp => {
+
+  document.querySelectorAll(".stat-in").forEach(inp => {
+    const off = Number(inp.dataset.off);
     inp.addEventListener("input", e => {
       const v = Number(e.target.value);
       const bad = e.target.value === "" || !Number.isInteger(v) || v < 0 || v > 255;
       e.target.classList.toggle("err", bad);
-      if (!bad) setVal(Number(e.target.dataset.off), 1, v);
-      validateAll();
+      if (!bad){ setVal(off, 1, v); renderAll(); }
+      else validateAll();
     });
   });
-  $("f_name").addEventListener("input", e => {
-    const r = encodeName(e.target.value);
-    if (r.error){ e.target.classList.add("err"); }
-    else {
-      e.target.classList.remove("err");
-      const b = recBase();
-      for (let i = 0; i < 16; i++) workBlock[b + i] = i < r.bytes.length ? r.bytes[i] : 0;
-      refreshCharList();
-    }
-    validateAll();
-  });
-  $("f_class").addEventListener("change", e => { setVal(0x13, 1, Number(e.target.value)); refreshCharList(); });
-  for (const [id, off] of FLAGS){
-    $(id).addEventListener("change", e => { setVal(off, 1, Number(e.target.value)); refreshCharList(); });
-  }
+
   for (const [id, off, , , K] of EQUIPS){
     $(id).addEventListener("change", e => {
       const err = applyEquip(off, K, Number(e.target.value));
       if (err){
-        $("equipMsg").textContent = err;
-        setSelect(e.target, getVal(off, 1)); // 装備は変わっていないので表示を戻す
+        setStatus(err, "err");
+        setSelectWithFallback(e.target, getVal(off, 1));
       } else {
-        $("equipMsg").textContent = "";
-        refreshItemForm();
-        refreshCharList();
+        renderAll();
+        loadSelectedSlotToEditor();
       }
     });
   }
-  document.querySelectorAll(".itemSel").forEach(sel => {
-    sel.addEventListener("change", e => {
-      const i = Number(e.target.dataset.idx);
-      setVal(0x47 + i * 3, 1, Number(e.target.value));
-      syncRapidWait();
-    });
-  });
-  document.querySelectorAll(".itemCnt").forEach(inp => {
-    inp.addEventListener("input", e => {
-      const i = Number(e.target.dataset.idx);
-      const v = Number(e.target.value);
-      const bad = e.target.value === "" || !Number.isInteger(v) || v < 0 || v > 255;
-      e.target.classList.toggle("err", bad);
-      if (!bad) setVal(0x48 + i * 3, 1, v);
-      validateAll();
-    });
-  });
-  document.querySelectorAll(".itemUse").forEach(chk => {
-    chk.addEventListener("change", e => {
-      const i = Number(e.target.dataset.idx);
-      setVal(0x49 + i * 3, 1, e.target.checked ? 1 : 0);
-      syncRapidWait();
-    });
-  });
-  $("downloadBtn").addEventListener("click", download);
-}
-function refreshBadgeOnly(){ refreshCharList(); }
 
-// ===== ファイル読み込み =====
-function blockScore(bytes, blk){
-  // そのブロックがハイドライド3のデータらしいか: チェックサム一致数と使用済み判定
-  const base = 16 + blk * 1024;
-  let ok = 0, used = 0;
-  for (let i = 0; i < 4; i++){
-    const b = base + i * 256;
-    let s = 0, allFF = true;
-    for (let j = 0; j < 255; j++){ s += bytes[b + j]; if (bytes[b + j] !== 0xFF) allFF = false; }
-    if (!allFF) used++;
-    if (((s + 0x4A) & 0xFF) === bytes[b + 255]) ok++;
-  }
-  return { ok, used };
+  $("editCat").addEventListener("change", () => rebuildEditItemSelect());
+  $("editFilter").addEventListener("input", () => rebuildEditItemSelect());
+  $("editItemSel").addEventListener("change", () => {
+    const id = Number($("editItemSel").value);
+    if (id !== 255 && Number($("editItemCnt").value) === 0) $("editItemCnt").value = 1;
+  });
+  $("btnSlotApply").addEventListener("click", () => {
+    if (!workBlock) return;
+    const id = Number($("editItemSel").value);
+    if (id === 255){ writeSelectedSlot(0xFF, 0, false); return; }
+    const v = Number($("editItemCnt").value);
+    const cnt = (Number.isInteger(v) && v >= 0 && v <= 255) ? v : 1;
+    $("editItemCnt").value = cnt;
+    writeSelectedSlot(id, cnt, $("editItemUse").checked);
+  });
+  $("btnSlotClear").addEventListener("click", () => { if (workBlock) writeSelectedSlot(0xFF, 0, false); });
+  $("btnSlotUp").addEventListener("click", () => swapItemSlots(selectedSlot, selectedSlot - 1));
+  $("btnSlotDown").addEventListener("click", () => swapItemSlots(selectedSlot, selectedSlot + 1));
+
+  $("btnLightsAll").addEventListener("click", () => {
+    for (let i = 0; i < 10; i++) setVal(0xF0 + i, 1, 1);
+    setVal(0xFA, 1, 10);
+    renderAll();
+  });
+  $("btnLightsNone").addEventListener("click", () => {
+    for (let i = 0; i < 10; i++) setVal(0xF0 + i, 1, 0);
+    setVal(0xFA, 1, 0);
+    renderAll();
+  });
+
+  const bulkChests = (val) => {
+    const area = $("chestAreaFilter").value || "すべて";
+    CHESTS.forEach(([off, ar]) => { if (area === "すべて" || ar === area) setVal(off, 1, val); });
+    renderAll();
+  };
+  $("btnChestAllOn").addEventListener("click", () => bulkChests(1));
+  $("btnChestAllOff").addEventListener("click", () => bulkChests(0));
 }
-function loadBlock(blk){
-  curBlock = blk; curChar = 0;
-  workBlock = origBytes.slice(16 + blk * 1024, 16 + blk * 1024 + 1024);
-  const sc = blockScore(origBytes, blk);
-  $("blockInfo").textContent = "ブロック1 (固定): チェックサム一致 " + sc.ok + "/4";
-  refreshCharList();
-  fillForm();
-}
+
+// ===== ファイル読み込み・保存 =====
 function openFile(file){
   const reader = new FileReader();
   reader.onload = () => {
     const bytes = new Uint8Array(reader.result);
     const head = String.fromCharCode(...bytes.slice(0, 16));
-    const msg = $("loadMsg");
-    if (bytes.length !== 8206 || head !== "PAC2 BACKUP DATA"){
-      msg.className = "msg err";
-      msg.textContent = "対応形式ではありません (サイズ " + bytes.length + " バイト)。先頭が「PAC2 BACKUP DATA」の 8206 バイトのファイルを選んでください。";
+    if (bytes.length === 8206 && head === "PAC2 BACKUP DATA"){
+      fileMode = "pac";
+      origBytes = bytes;
+      workBlock = bytes.slice(16, 16 + 1024);
+    } else if (bytes.length === 1024){
+      // 1,024バイトの4キャラ生データ (.HD3等) への隠し対応
+      fileMode = "hd3";
+      origBytes = bytes;
+      workBlock = bytes.slice(0, 1024);
+    } else {
+      setStatus("対応形式ではありません (サイズ " + bytes.length + " バイト)。先頭が「PAC2 BACKUP DATA」の 8,206 バイトのファイルを選んでください。", "err");
       return;
     }
-    origBytes = bytes; fileName = file.name;
-    msg.className = "msg ok";
-    msg.textContent = "読み込みました: " + file.name;
-    $("fileInfo").textContent = file.name + " (" + bytes.length + " バイト)";
+
+    origBlock = workBlock.slice();
+    fileName = file.name;
+    curChar = 0;
+    for (let i = 0; i < 4; i++) if (!isEmptyRec(i)){ curChar = i; break; }
+    selectedSlot = 0;
+
+    $("drop").classList.add("compact");
+    $("fileMeta").textContent = "ファイル: " + file.name + " (" + bytes.length.toLocaleString() + " バイト)";
+    $("btnHeal").disabled = false;
     $("editor").classList.remove("hidden");
-    loadBlock(0); // ハイドライド3のデータはブロック1固定
+    renderAll();
+    loadSelectedSlotToEditor();
+    setStatus("読み込みました: " + file.name, "ok");
   };
   reader.readAsArrayBuffer(file);
 }
+
 function download(){
-  if (errorCount > 0) return;
-  // 4人分のチェックサムを再計算
-  for (let i = 0; i < 4; i++) workBlock[i * 256 + 255] = checksum(i);
-  const out = origBytes.slice();
-  out.set(workBlock, 16 + curBlock * 1024);
+  if (!workBlock || errorCount > 0) return;
+  for (let i = 0; i < 4; i++){
+    if (!isAllFF(i)) workBlock[i * 256 + 255] = calcChecksum(i);
+  }
+  let out;
+  if (fileMode === "pac"){
+    out = origBytes.slice();
+    out.set(workBlock, 16);
+  } else {
+    out = workBlock.slice();
+  }
+  origBlock = workBlock.slice();
   const blob = new Blob([out], { type: "application/octet-stream" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = fileName || "fmpac.pac";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  refreshCharList();
+  renderAll();
+  setStatus("チェックサムを再計算して書き出しました: " + (fileName || "fmpac.pac"), "ok");
 }
 
 // ===== 起動 =====
-buildStaticParts();
+initTheme();
+buildStaticUI();
 bindEvents();
+
 const drop = $("drop"), fi = $("fileInput");
 drop.addEventListener("click", () => fi.click());
-fi.addEventListener("change", () => { if (fi.files[0]) openFile(fi.files[0]); });
+fi.addEventListener("change", () => { if (fi.files[0]) openFile(fi.files[0]); fi.value = ""; });
 ["dragover", "dragenter"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); }));
 ["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); }));
 document.addEventListener("drop", e => {
