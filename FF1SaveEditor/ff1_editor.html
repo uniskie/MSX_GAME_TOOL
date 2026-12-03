@@ -1025,7 +1025,7 @@ const ARMOR_TYPE_NAMES = {
 // 基礎データ（名称・基本パラメータ・装備可能ジョブ）
 const BASE_WEAPONS_DATA = [
   { name: "ヌンチャク", atk: 12, hit: 0, jobs: [2, 7, 8] },
-  { name: "ナイフ", atk: 5, hit: 10, jobs: [0, 1, 2, 3, 5, 6, 7, 8, 9, 11] },
+  { name: "ナイフ", atk: 5, hit: 10, jobs: [0, 1, 3, 5, 6, 7, 9, 11] },
   { name: "つえ", atk: 6, hit: 0, jobs: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
   { name: "レイピア", atk: 9, hit: 5, jobs: [0, 1, 3, 6, 7, 9] },
   { name: "ハンマー", atk: 9, hit: 0, jobs: [0, 4, 6, 7, 10] },
@@ -1033,13 +1033,13 @@ const BASE_WEAPONS_DATA = [
   { name: "バトルアクス", atk: 16, hit: 5, jobs: [0, 6, 7] },
   { name: "シミター", atk: 10, hit: 10, jobs: [0, 1, 3, 6, 7, 9] },
   { name: "テツヌンチャク", atk: 16, hit: 0, jobs: [2, 7, 8] },
-  { name: "ダガー", atk: 7, hit: 10, jobs: [0, 1, 2, 3, 5, 6, 7, 8, 9, 11] },
+  { name: "ダガー", atk: 7, hit: 10, jobs: [0, 1, 3, 5, 6, 7, 9, 11] },
   { name: "しゃくじょう", atk: 14, hit: 0, jobs: [0, 2, 6, 7, 8] },
   { name: "サーベル", atk: 13, hit: 5, jobs: [0, 1, 3, 6, 7, 9] },
   { name: "ロングソード", atk: 20, hit: 10, jobs: [0, 3, 6, 7, 9] },
   { name: "グレートアクス", atk: 22, hit: 5, jobs: [0, 6, 7] },
   { name: "フォールチョン", atk: 15, hit: 10, jobs: [0, 1, 3, 6, 7, 9] },
-  { name: "ミスリルナイフ", atk: 10, hit: 15, jobs: [0, 1, 2, 3, 5, 6, 7, 8, 9, 11] },
+  { name: "ミスリルナイフ", atk: 10, hit: 15, jobs: [0, 1, 3, 5, 6, 7, 9, 11] },
   { name: "ミスリルソード", atk: 23, hit: 15, jobs: [0, 3, 6, 7, 9] },
   { name: "ミスリルハンマ", atk: 12, hit: 5, jobs: [0, 4, 6, 7, 10] },
   { name: "ミスリルアクス", atk: 25, hit: 10, jobs: [0, 6, 7] },
@@ -1102,9 +1102,9 @@ const BASE_ARMORS_DATA = [
   { name: "かわてぶくろ", def: 1, wt: 1, type: "arm", jobs: [0,1,2,3,4,5,6,7,8,9,10,11] },
   { name: "せいどうのこて", def: 2, wt: 3, type: "arm", jobs: [0, 6, 7] },
   { name: "はがねのこて", def: 4, wt: 5, type: "arm", jobs: [0, 6, 7] },
-  { name: "ミスリルのこて", def: 6, wt: 3, type: "arm", jobs: [0, 6, 7] },
-  { name: "ガントレット", def: 6, wt: 3, type: "arm", jobs: [6, 7] },
-  { name: "きょじんのこて", def: 6, wt: 3, type: "arm", jobs: [6, 7, 8] },
+  { name: "ミスリルのこて", def: 6, wt: 3, type: "arm", jobs: [0, 6, 7, 9] },
+  { name: "ガントレット", def: 6, wt: 3, type: "arm", jobs: [6, 7, 9] },
+  { name: "きょじんのこて", def: 6, wt: 3, type: "arm", jobs: [0, 6, 7, 9] },
   { name: "ダイヤのこて", def: 8, wt: 3, type: "arm", jobs: [6] },
   { name: "まもりのゆびわ", def: 8, wt: 1, type: "arm", jobs: [0,1,2,3,4,5,6,7,8,9,10,11] }
 ];
@@ -1358,7 +1358,7 @@ const SPELLS_BY_LV = [
     { val: 0x05, name: "ファイガ" }, { val: 0x06, name: "クラウダ" }, { val: 0x07, name: "テレポ" }, { val: 0x08, name: "スロウラ" } ],
   [ { val: 0x01, name: "ストナ" }, { val: 0x02, name: "ダテレポ" }, { val: 0x03, name: "プロテラ" }, { val: 0x04, name: "インビア" },
     { val: 0x05, name: "サンガー" }, { val: 0x06, name: "デス" }, { val: 0x07, name: "クエイク" }, { val: 0x08, name: "スタン" } ],
-  [ { val: 0x01, name: "ケアルガ" }, { val: 0x02, name: "ガディア" }, { val: 0x03, name: "バマジク" }, { val: 0x04, name: "ヒールラ" },
+  [ { val: 0x01, name: "ケアルガ" }, { val: 0x02, name: "ガディア" }, { val: 0x03, name: "バマジク" }, { val: 0x04, name: "ラヒーラ" },
     { val: 0x05, name: "ブリザガ" }, { val: 0x06, name: "ブレイク" }, { val: 0x07, name: "セーバー" }, { val: 0x08, name: "ブライン" } ],
   [ { val: 0x01, name: "アレイズ" }, { val: 0x02, name: "ホーリー" }, { val: 0x03, name: "バオル" }, { val: 0x04, name: "ディスペル" },
     { val: 0x05, name: "フレア" }, { val: 0x06, name: "ストップ" }, { val: 0x07, name: "デジョン" }, { val: 0x08, name: "キル" } ]
@@ -1968,8 +1968,8 @@ const SAVE_LAYOUTS = {
     // 魔法データ
     magicBase: SAV_ADDR_FC + 0x0300,
     magicStride: 0x40,
-    curMpOffset: 0x28,
-    maxMpOffset: 0x20,
+    curMpOffset: 0x20,
+    maxMpOffset: 0x28,
  },
   msx: {
     // --------------------------------
@@ -2028,8 +2028,8 @@ const SAVE_LAYOUTS = {
     // 魔法データ
     magicBase: SAV_ADDR_MSX + 0x0100,
     magicStride: 0x40,
-    curMpOffset: 0x28,
-    maxMpOffset: 0x20,
+    curMpOffset: 0x20,
+    maxMpOffset: 0x28,
   }
 };
 
@@ -3964,7 +3964,7 @@ function loadSavToUI() {
   if (activePlatform === 'fc') {
     // ファミコンの場合はカヌーフラグを参照して、カヌーを所持しているかどうかを判定する
     savData[layout.keyItemAddr + KEY_ITEMS.findIndex(k => k.name === 'カヌー').id ] = 
-      (savData[layout.canoeAddr] & layout.canoeBitMask) === layout.canoeBitMask ? layout.keyItemValue : 0x00;
+      (savData[layout.canoeAddr] & layout.canoeBitMask) === layout.canoeBitMask ? layout.keyItemVal : 0x00;
   }
   KEY_ITEMS.forEach((k, idx) => {
     document.getElementById(`key_${k.id}`).checked = (savData[layout.keyItemAddr + idx] !== 0x00);

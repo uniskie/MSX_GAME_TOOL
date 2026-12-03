@@ -539,7 +539,7 @@ SECTION_REPLACEMENTS = {
         '"DisplayName": "item_crystal"': '"DisplayName": "すいしょうのめ"',
         '"DisplayName": "Herb"': '"DisplayName": "めざめのくすり"',
         '"DisplayName": "item_mystickey"': '"DisplayName": "しんぴのかぎ"',
-        '"DisplayName": "item_tnt"': '"DisplayName": "ニトロのかみなり"',
+        '"DisplayName": "item_tnt"': '"DisplayName": "ニトロのかやく"',
         '"DisplayName": "item_adamant"': '"DisplayName": "アダマンタイト"',
         '"DisplayName": "item_slab"': '"DisplayName": "ロゼッタいし"',
         '"DisplayName": "item_ruby"': '"DisplayName": "スタールビー"',

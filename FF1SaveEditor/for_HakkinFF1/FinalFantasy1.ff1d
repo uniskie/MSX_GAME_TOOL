@@ -5962,7 +5962,7 @@
     },
     {
       "Name": "item_tnt",
-      "DisplayName": "ニトロのかみなり",
+      "DisplayName": "ニトロのかやく",
       "Description": "TNT",
       "Reserved": false,
       "Hidden": false,

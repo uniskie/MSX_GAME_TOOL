@@ -26,11 +26,11 @@ FF2やDQなど他のゲームのパッチも。
 
 EASY版、海と川のアニメ、コテージ修正、Bダッシュ、自動再ターゲット、メッセージ速度変更
 
-| 内容                          | パッチファイル                       |
-| :---------------------------- | :----------------------------------- |
-| 総合版 [DOWNLOAD(ver20240914) | `FINAL_FANTASY1_KAI_ver20240914.zip` |
+| 内容                 | パッチファイル                       |
+| :------------------- | :----------------------------------- |
+| 総合版 (ver20240914) | `FINAL_FANTASY1_KAI_ver20240914.zip` |
 
-| 統合版憎まれる各機能のパッチ             | パッチファイル                                  | 補足                                         |
+| 統合版に含まれる各機能のパッチ           | パッチファイル                                  | 補足                                         |
 | :--------------------------------------- | :---------------------------------------------- | :------------------------------------------- |
 | お店会話とデフォメッセージ速度修正       | `FINAL_FANTASY1_OMISE.zip`                      |                                              |
 | 会話ウインド簡略化                       | `FINAL_FANTASY1_KAIWA.zip`                      |                                              |
@@ -68,7 +68,7 @@ FF1J_BugFixesに含まれていないパッチが盛りだくさんですが、
 
 FF1J_BugFixesとアキラナオル氏のパッチのうち、競合するパッチを除外した組み合わせをご紹介します。
 
-ipsファイルははROMファイルに当てて使用しても良いですが、NestopiaやRetroFreakなど、実行時にipsファイルを指定して使用することもできます。
+ipsファイルはROMファイルに当てて使用しても良いですが、NestopiaやRetroFreakなど、実行時にipsファイルを指定して使用することもできます。
 
 ### [ips_manager.py](../ips_manager.py)
 
@@ -105,11 +105,11 @@ options:
                         重複時の動作: overwrite(重複時上書き: 後行優先), keep(重複時無視: 先行優先), abort(エラー中断)
   --no-warn             重複時の警告メッセージを表示しない
   --strict-same         同じバイト値の上書きも重複として扱う
-````
+```
 
 ### EASYパッチ について
 
-セーブデータはROMファイル名で区別されれます。
+セーブデータはROMファイル名で区別されます。
 
 通常版とEASY版でセーブデータを共用したくない場合は、  
 EASYパッチだけを当てた
@@ -138,18 +138,18 @@ EASYパッチだけを当てた
 
 #### `FF1J_BugFixes+MinFixPlus.ips` の作成
 
-````text
-python ips_manager.py F1J_BugFixes.ips FINAL_FANTASY1_COTTAGE.ips FINAL_FANTASY1_OMISE.ips FINAL_FANTASY1_KOUGEKI.ips FINAL_FANTASY1_UMI.ips FINAL_FANTASY1_KAIWA.ips FINAL_FANTASY1_STATUS.ips FINAL_FANTASY1_MENU.ips FINAL_FANTASY1_B_DASH.ips FINAL_FANTASY1_SENTOUSPEEDx4.ips -o FF1J_BugFixes+MinFixPlus.ips
-````
+```text
+python ips_manager.py FF1J_BugFixes.ips FINAL_FANTASY1_COTTAGE.ips FINAL_FANTASY1_OMISE.ips FINAL_FANTASY1_KOUGEKI.ips FINAL_FANTASY1_UMI.ips FINAL_FANTASY1_KAIWA.ips FINAL_FANTASY1_STATUS.ips FINAL_FANTASY1_MENU.ips FINAL_FANTASY1_B_DASH.ips FINAL_FANTASY1_SENTOUSPEEDx4.ips -o FF1J_BugFixes+MinFixPlus.ips
+```
 
-#### `FF1J_BugFixes+MinFix.NES` の作成
+#### `FF1J_BugFixes+MinFixPlus.NES` の作成
 
-`FInalFantasy1.NES` に  
+`FinalFantasy1.NES` に  
 `FF1J_BugFixes+MinFixPlus.ips` パッチを当てます。
 
-````text
-python ips_manager.py -t FinalFantasy1.NES FF1J_BugFixes+MinFix.ips -o FF1J_BugFixes+MinFix.NES
-````
+```text
+python ips_manager.py -t FinalFantasy1.NES FF1J_BugFixes+MinFixPlus.ips -o FF1J_BugFixes+MinFixPlus.NES
+```
 
 ### FF1J_BugFixes+MinFix
 
@@ -166,17 +166,17 @@ python ips_manager.py -t FinalFantasy1.NES FF1J_BugFixes+MinFix.ips -o FF1J_BugF
 
 `FF1J_BugFixes+MinFix.ips` の作成：
 
-````text
+```text
 python ips_manager.py FF1J_BugFixes.ips FINAL_FANTASY1_COTTAGE.ips FINAL_FANTASY1_OMISE.ips FINAL_FANTASY1_KOUGEKI.ips -o FF1J_BugFixes+MinFix.ips
-````
+```
 
-`FInalFantasy1.NES` に  
-`FF1J_BugFixes+MinFixPlus.ips` パッチを当てた  
+`FinalFantasy1.NES` に  
+`FF1J_BugFixes+MinFix.ips` パッチを当てた  
 `FF1J_BugFixes+MinFix.NES` の作成：
 
-````text
-python ips_manager.py -t FinalFantasy1.NES FF1J_BugFixes+MinFixPlus.ips -o FF1J_BugFixes+MinFixPlus.NES
-````
+```text
+python ips_manager.py -t FinalFantasy1.NES FF1J_BugFixes+MinFix.ips -o FF1J_BugFixes+MinFix.NES
+```
 
 ## アキラナオル氏のパッチ FF1オリジナル重視版
 
@@ -190,7 +190,7 @@ python ips_manager.py -t FinalFantasy1.NES FF1J_BugFixes+MinFixPlus.ips -o FF1J_
 - FINAL_FANTASY1_MAHO
 - FINAL_FANTASY1_OMISE
 
-### FINAL_FANTASY1_MinfixPlus
+### FINAL_FANTASY1_MinFixPlus
 
 - FINAL_FANTASY1_MinFix
   - FINAL_FANTASY1_Cornelia_Castle_Ghost_View

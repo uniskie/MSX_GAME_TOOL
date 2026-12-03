@@ -2,8 +2,8 @@
 
 openMSX 上で動作している MSX2版『ファイナルファンタジー』（FF1）の戦闘画面に、味方 4 人・敵最大 9 体のリアルタイム戦闘ステータスを OSD（On-Screen Display）で重ねて表示する Tcl スクリプトです。
 
+- **動作環境**：openMSX（最新版を推奨。執筆時点の最新版：21.0）
 - **スクリプト置き場**：[`for_openMSX/scripts/`](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/FF1SaveEditor/for_openMSX/scripts/)
-
 - **関連ツール（GitHub Pages）**：[MSX2版 FF1 セーブデータエディタ（FF1SaveEditor）](https://uniskie.github.io/MSX_GAME_TOOL/FF1SaveEditor/)
 - **関連ツールリポジトリ**：[`FF1SaveEditor/`](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/FF1SaveEditor/)
 
@@ -85,8 +85,13 @@ source [file join $::env(OPENMSX_USER_DATA) scripts _ff1_battle_overlay.tcl]
 
 ## openMSX での操作方法
 
+本スクリプトは読み込み時点の初期状態が **ON** になっています。
+
+- **`lazy_ff1_battle_overlay.tcl` による遅延読み込みを使う場合**：openMSX 起動直後は本体がまだ読み込まれていないため、最初にコンソールからコマンド（例：`ff1_overlay on`）を実行したタイミングで本体が読み込まれて動作を開始します。
+- **手動 `source` で直接読み込んだ場合**：読み込んだ時点で即座に ON になっています（一時的に無効化したい場合は `ff1_overlay off` を実行してください）。
+
 1. openMSX で MSX2版『ファイナルファンタジー』を起動します。
-2. **`F10`** キーで openMSX コンソールを開き、コマンドを実行します。
+2. **`F10`** キーで openMSX コンソールを開き、コマンドを実行します（初回起動時または `off` からの再有効化時）。
 
 ```tcl
 ff1_overlay on
@@ -139,5 +144,5 @@ source [file join $::env(OPENMSX_USER_DATA) scripts _ff1_battle_overlay.tcl]
 
 ## トラブルシューティング
 
-- **戦闘に入っても表示されない**：`ff1_overlay status` を実行し、`Overlay : ON` および `Battle : Active` になっているか確認してください。
+- **戦闘に入っても表示されない**：`ff1_overlay status` を実行し、`Overlay : ON` および `Battle  : Active` になっているか確認してください。
 - **日本語が文字化け・空白になる**：`ff1_overlay status` の `Font` 欄を確認し、`MISSING -> default font` と表示されている場合は、`<OPENMSX_USER_DATA>/skins/` に日本語対応 TTF フォントを配置して `font_path` とファイル名が一致しているか確認してください。

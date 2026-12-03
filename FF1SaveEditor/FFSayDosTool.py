@@ -23,8 +23,11 @@ DISK_SIZE_2DD = 0xB4000             # 2DD 720KB 総容量 (1440セクタ × 512B
 
 ROOT_DIR_ENTRY_SIZE = 0x10          # ルートディレクトリエントリ長: 16バイト
 ROOT_DIR_START_SECTOR = 10          # ルートディレクトリ開始セクタ (セクタ 10 = 0x000A)
+STRICT_ROOT_DIR_SECTORS = 8         # 標準ルートディレクトリセクタ数 (8セクタ: 0x000A〜0x0011)
+STRICT_ROOT_DIR_END_SECTOR = ROOT_DIR_START_SECTOR + STRICT_ROOT_DIR_SECTORS  # 終了セクタ (排他: 0x0012)
+STRICT_ROOT_DIR_ENTRIES = 256       # 標準ディレクトリエントリ数 (8セクタ × 32エントリ / 1バイトID上限)
 SECTOR_FILE_START = 0x64            # ファイルデータ配置開始セクタ (セクタ 100 = 0x0064)
-TOTAL_ROOT_DIR_ENTRIES = 2880       # ディレクトリエントリ総数 (90セクタ × 32エントリ)
+EXTENDED_ROOT_DIR_ENTRIES = 2880    # 拡張モード時の走査エントリ総数 (90セクタ × 32エントリ)
 
 # システムブート領域 (固定配置)
 SYSTEM_BOOT_START = 0x0000          # IPL / ブートローダー開始セクタ
@@ -255,6 +258,7 @@ def build_sector_map(
     rd_table: List[SayDosRootDirectory],
     battle_start: int,
     battle_end: int,
+    extended_dir: bool = False,
 ) -> Tuple[List[str], List[dict], List[Tuple[int, int]]]:
     """全セクタの占有状況を解析し、セクタマップおよび未割り当て区間リストを生成"""
     total_sectors = len(sectors)
@@ -264,8 +268,9 @@ def build_sector_map(
     for s in range(min(SYSTEM_BOOT_START, total_sectors), min(SYSTEM_BOOT_END, total_sectors)):
         sector_occupancy[s] = "SYSTEM_BOOT"
 
-    # ディレクトリ領域 (セクタ 0x000A - 0x0063)
-    for s in range(min(ROOT_DIR_START_SECTOR, total_sectors), min(SECTOR_FILE_START, total_sectors)):
+    # ディレクトリ領域 (標準: セクタ 0x000A - 0x0011 / 拡張: 0x000A - 0x0063)
+    dir_end_sector = SECTOR_FILE_START if extended_dir else STRICT_ROOT_DIR_END_SECTOR
+    for s in range(min(ROOT_DIR_START_SECTOR, total_sectors), min(dir_end_sector, total_sectors)):
         sector_occupancy[s] = "ROOT_DIRECTORY"
 
     # ルートディレクトリ登録ファイル
@@ -371,6 +376,7 @@ def cmd_dump(
     battle_start: Optional[int] = None,
     battle_sectors: int = DEFAULT_BATTLE_DATA_SECTORS,
     battle_pointer: int = DEFAULT_BATTLE_POINTER_OFFSET,
+    extended_dir: bool = False,
 ) -> None:
     """仕様書第7章に準拠した一括ダンプ処理"""
     if not os.path.exists(disk_image_path):
@@ -391,9 +397,10 @@ def cmd_dump(
 
     os.makedirs(out_folder, exist_ok=True)
 
-    # ルートディレクトリエントリの解析 (セクタ 10 〜 99、計90セクタ = 2,880エントリ)
+    # ルートディレクトリエントリの解析 (標準: セクタ 0x000A〜0x0011 = 256エントリ / 拡張: 〜0x0063)
     rd_table: List[SayDosRootDirectory] = []
-    max_rd_sector = min(SECTOR_FILE_START, total_sectors)
+    max_dir_end = SECTOR_FILE_START if extended_dir else STRICT_ROOT_DIR_END_SECTOR
+    max_rd_sector = min(max_dir_end, total_sectors)
     current_file_id = 0
     for s in range(ROOT_DIR_START_SECTOR, max_rd_sector):
         sec_data = sectors[s]
@@ -404,10 +411,11 @@ def cmd_dump(
             current_file_id += 1
 
     # ルートディレクトリ情報の保存
+    dir_mode_label = "拡張" if extended_dir else "標準"
     json_path = os.path.join(out_folder, ROOT_DIRECTORY_FILE)
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump([entry.to_dict() for entry in rd_table], f, indent=2)
-    print(f"ディレクトリ情報保存完了: '{ROOT_DIRECTORY_FILE}' (全 {len(rd_table)} エントリ)")
+    print(f"ディレクトリ情報保存完了: '{ROOT_DIRECTORY_FILE}' (全 {len(rd_table)} エントリ / {dir_mode_label}モード)")
 
     # 戦闘データ配置セクタの決定 (指定値 -> BATTLE.COM コード検証による自動検出 -> デフォルト値)
     detected_sec = None
@@ -431,7 +439,11 @@ def cmd_dump(
 
     # セクタ占有状況および未割り当てセクタの解析
     _, ranges, unallocated_ranges = build_sector_map(
-        sectors, rd_table, battle_start=actual_battle_start, battle_end=actual_battle_end
+        sectors,
+        rd_table,
+        battle_start=actual_battle_start,
+        battle_end=actual_battle_end,
+        extended_dir=extended_dir,
     )
 
     # セクタマップ情報の保存
@@ -442,6 +454,8 @@ def cmd_dump(
                 "disk_image": os.path.basename(disk_image_path),
                 "total_sectors": total_sectors,
                 "sector_size": SECTOR_SIZE,
+                "directory_mode": "extended" if extended_dir else "strict",
+                "directory_entries": len(rd_table),
                 "battle_system": {
                     "start_sector": f"0x{actual_battle_start:04X}",
                     "end_sector": f"0x{actual_battle_end - 1:04X}",
@@ -708,6 +722,7 @@ def cmd_write(
     auto_pad: bool = False,
     compact: bool = False,
     battle_pointer: int = DEFAULT_BATTLE_POINTER_OFFSET,
+    extended_dir: bool = False,
 ) -> None:
     """編集後のファイル群およびメタデータからDSKイメージを再構築"""
     json_path = os.path.join(in_folder, ROOT_DIRECTORY_FILE)
@@ -727,15 +742,17 @@ def cmd_write(
         raw_rd_data = json.load(f)
     rd_table = [SayDosRootDirectory.from_dict(d, default_id=idx) for idx, d in enumerate(raw_rd_data)]
 
-    # ルートディレクトリ領域 (セクタ 10 〜 99、計90セクタ = 2,880エントリ = 46,080バイト) のサイズ保証
-    if len(rd_table) > TOTAL_ROOT_DIR_ENTRIES:
+    # ルートディレクトリ領域のサイズ保証 (標準: 8セクタ = 256エントリ / 拡張: 90セクタ = 2,880エントリ)
+    max_entries = EXTENDED_ROOT_DIR_ENTRIES if extended_dir else STRICT_ROOT_DIR_ENTRIES
+    if len(rd_table) > max_entries:
+        hint = "" if extended_dir else " (拡張領域を含める場合は --extended-dir を指定してください)"
         raise ValueError(
             f"ルートディレクトリエントリ数 ({len(rd_table)}) が最大許容数 "
-            f"({TOTAL_ROOT_DIR_ENTRIES}) を超過しています。"
+            f"({max_entries}) を超過しています。{hint}"
         )
 
-    # 2,880エントリに満たない場合は末尾を空エントリで補完
-    while len(rd_table) < TOTAL_ROOT_DIR_ENTRIES:
+    # 規定エントリ数に満たない場合は末尾を空エントリで補完
+    while len(rd_table) < max_entries:
         rd_table.append(SayDosRootDirectory(file_id=len(rd_table), is_empty=True, byte_fill=0x00))
 
     # システムブート領域 (セクタ 0x0000 - 0x0009: 5,120バイト) の読み込み
@@ -877,14 +894,20 @@ def cmd_write(
 
         max_used_file_sector = file_sector - 1
 
-        # システムセクタ + ルートディレクトリ + ファイルデータ を配置
-        merged_data = bytearray()
-        merged_data.extend(system_boot_bytes)
-        for entry_raw in rd_entry_bytes_list:
-            merged_data.extend(entry_raw)
-        for sec in file_sectors_list:
-            merged_data.extend(sec)
-        final_disk_image[0 : len(merged_data)] = merged_data
+        # システムセクタ、ルートディレクトリ、ファイルデータを各開始セクタ位置へ正確に配置
+        final_disk_image[0 : SYSTEM_BOOT_END * SECTOR_SIZE] = system_boot_bytes
+        rd_bytes = b"".join(rd_entry_bytes_list)
+        rd_dest_pos = ROOT_DIR_START_SECTOR * SECTOR_SIZE
+        final_disk_image[rd_dest_pos : rd_dest_pos + len(rd_bytes)] = rd_bytes
+
+        file_data_bytes = b"".join(file_sectors_list)
+        file_dest_pos = SECTOR_FILE_START * SECTOR_SIZE
+        if file_dest_pos + len(file_data_bytes) > DISK_SIZE_2DD:
+            raise ValueError(
+                f"通常ファイル配置位置 (0x{file_dest_pos + len(file_data_bytes):X} バイト) が "
+                f"ディスク総容量 (0x{DISK_SIZE_2DD:X} バイト) を超過しました。"
+            )
+        final_disk_image[file_dest_pos : file_dest_pos + len(file_data_bytes)] = file_data_bytes
 
     # 戦闘データバイナリおよび新テーブルの構築
     battle_data_bytes = bytearray()
@@ -999,6 +1022,7 @@ def cmd_list(
     disk_image_path: str,
     battle_pointer: int = DEFAULT_BATTLE_POINTER_OFFSET,
     battle_sectors: int = DEFAULT_BATTLE_DATA_SECTORS,
+    extended_dir: bool = False,
 ) -> None:
     """DSKイメージ内のファイル一覧とセクタ配置情報を表示"""
     if not os.path.exists(disk_image_path):
@@ -1043,7 +1067,8 @@ def cmd_list(
     count = 0
     current_file_id = 0
     rd_table: List[SayDosRootDirectory] = []
-    max_rd_sector = min(SECTOR_FILE_START, total_sectors)
+    max_dir_end = SECTOR_FILE_START if extended_dir else STRICT_ROOT_DIR_END_SECTOR
+    max_rd_sector = min(max_dir_end, total_sectors)
     sectors = [source[i : i + SECTOR_SIZE] for i in range(0, len(source), SECTOR_SIZE)]
 
     for s in range(ROOT_DIR_START_SECTOR, max_rd_sector):
@@ -1088,7 +1113,8 @@ def cmd_list(
         print(f"{col_id} {col_name} {col_start} {col_end} {col_sec} {col_size}")
 
     print(sep_line)
-    print(f"登録ファイル数: {count} 個 (システム領域・戦闘領域を除く)")
+    dir_mode_desc = f"拡張: {EXTENDED_ROOT_DIR_ENTRIES}エントリ" if extended_dir else f"標準: {STRICT_ROOT_DIR_ENTRIES}エントリ"
+    print(f"登録ファイル数: {count} 個 (システム領域・戦闘領域を除く / {dir_mode_desc})")
 
 
 def main() -> None:
@@ -1131,13 +1157,19 @@ def main() -> None:
         "--dump-unallocated",
         action="store_true",
         default=False,
-        help="ファイル非占有セクタを検出し unallocated/ 配下に出力 (既定値: False)",
+        help="未割り当てセクタを検出し unallocated/ 配下に出力 (既定値: False)",
     )
     parser_dump.add_argument(
         "--skip-blank-unallocated",
         action="store_true",
         default=False,
         help="未割り当てセクタのうち全バイトが 0xFF または 0x00 の空ブロック出力をスキップする",
+    )
+    parser_dump.add_argument(
+        "--extended-dir",
+        action="store_true",
+        default=False,
+        help="【拡張モード】ファイル開始前領域 (セクタ 0x000A〜0x0063 / 2,880エントリ) をディレクトリとして扱う (既定値: False / 標準256エントリ)",
     )
     parser_dump.add_argument(
         "--battle-start",
@@ -1175,6 +1207,12 @@ def main() -> None:
         help="【最適化モード】ギャップを排除してファイルを間詰め配置し、直後の空きセクタへ戦闘データを配置する (既定値: 偽 / 再現モード: オリジナル配置・ギャップ維持)",
     )
     parser_write.add_argument(
+        "--extended-dir",
+        action="store_true",
+        default=False,
+        help="【拡張モード】2,880エントリ (セクタ 0x000A〜0x0063) のディレクトリ領域として構築する (既定値: False / 標準256エントリ)",
+    )
+    parser_write.add_argument(
         "--battle-pointer",
         type=lambda x: parse_hex_or_int(x),
         default=DEFAULT_BATTLE_POINTER_OFFSET,
@@ -1189,6 +1227,12 @@ def main() -> None:
         type=lambda x: parse_hex_or_int(x),
         default=DEFAULT_BATTLE_POINTER_OFFSET,
         help=f"BATTLE.COM 内の戦闘セクタ番号オフセット (既定値: 0x{DEFAULT_BATTLE_POINTER_OFFSET:04X})",
+    )
+    parser_list.add_argument(
+        "--extended-dir",
+        action="store_true",
+        default=False,
+        help="【拡張モード】セクタ 0x000A〜0x0063 (2,880エントリ) 全体を走査する (既定値: False / 標準256エントリ)",
     )
     parser_list.add_argument(
         "--battle-sectors",
@@ -1216,6 +1260,7 @@ def main() -> None:
                 battle_start=args.battle_start,
                 battle_sectors=args.battle_sectors,
                 battle_pointer=args.battle_pointer,
+                extended_dir=args.extended_dir,
             )
         elif cmd == "write":
             cmd_write(
@@ -1224,12 +1269,14 @@ def main() -> None:
                 auto_pad=args.auto_pad,
                 compact=args.compact,
                 battle_pointer=args.battle_pointer,
+                extended_dir=args.extended_dir,
             )
         elif cmd == "list":
             cmd_list(
                 disk_image_path=args.disk_image,
                 battle_pointer=args.battle_pointer,
                 battle_sectors=args.battle_sectors,
+                extended_dir=args.extended_dir,
             )
         else:
             parser.print_help()
