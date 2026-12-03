@@ -36,6 +36,8 @@
     --flag-on-bg:#002878;
     --hex-bg:#000000;
     --badge-bg:#000a3c;
+    --chest-chk-bg:#1ee058;
+    --chest-chk-fg:#000000;
   }
   [data-theme="light"]{
     --page-bg:#edf1f8;
@@ -68,6 +70,8 @@
     --flag-on-bg:#e4f3e8;
     --hex-bg:#f7f9fd;
     --badge-bg:#eef2fb;
+    --chest-chk-bg:#2ec858;
+    --chest-chk-fg:#000000;
   }
 
   *{box-sizing:border-box}
@@ -478,10 +482,16 @@
     display:inline-flex;
     align-items:center;
     justify-content:center;
-    font-size:10px;
+    font-size:11px;
+    line-height:1;
     font-weight:700;
     color:var(--val);
     flex-shrink:0;
+  }
+  .chest-row.on .chest-chk{
+    background:var(--chest-chk-bg);
+    border-color:var(--val);
+    color:var(--chest-chk-fg);
   }
   .chest-txt{min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px}
   .chest-area{color:var(--muted); font-size:10px}
@@ -517,9 +527,49 @@
     color:var(--text);
   }
   .hex .adr{color:var(--accent)}
-  .hex .b{cursor:help}
+  .hex .b{cursor:help; touch-action:manipulation}
   .hex .b:hover{background:var(--win-sel)}
+  .hex .b.sel{background:var(--win-sel); outline:1px solid var(--accent); outline-offset:-1px}
   .hex .chg{color:var(--danger); font-weight:700}
+  .fld:has([title]) > label,tr:has([title]) > td.nm{cursor:help}
+
+  /* 共通2行ヘルプバー (固定高でガタつき防止) */
+  .help-bar{
+    position:sticky;
+    bottom:0;
+    z-index:20;
+    margin-top:7px;
+    padding:4px 7px;
+    background:var(--badge-bg);
+    border:2px solid var(--border);
+    box-shadow:0 4px 0 2px var(--page-bg);
+    display:flex;
+    align-items:flex-start;
+    gap:6px;
+    font-size:11px;
+    line-height:16px;
+    color:var(--accent);
+  }
+  .help-bar.empty{color:var(--muted)}
+  .help-bar .help-tag{
+    flex-shrink:0;
+    font-size:10px;
+    font-weight:700;
+    padding:0 4px;
+    border:1px solid var(--border-soft);
+    background:var(--win-dark);
+    color:var(--val);
+    line-height:14px;
+  }
+  .help-bar.empty .help-tag{color:var(--muted)}
+  .help-bar .help-txt{
+    flex:1;
+    min-width:0;
+    height:32px;
+    overflow-y:auto;
+    white-space:normal;
+    word-break:break-word;
+  }
 
   .statusline{
     padding:5px 2px 2px;
@@ -1024,10 +1074,15 @@
       </div>
 
       <div class="win">
-        <div class="win-title">RAM ライブダンプ <span class="sub">D004H–D103H (ホバーで項目名表示)</span></div>
+        <div class="win-title">RAM ライブダンプ <span class="sub">D004H–D103H (ホバー・タップで項目名表示)</span></div>
         <div class="hex" id="hexDump"></div>
       </div>
     </div>
+  </div>
+
+  <div class="help-bar empty" id="helpBar">
+    <span class="help-tag">HELP</span>
+    <span class="help-txt" id="helpTxt">項目にカーソルを合わせるかラベルをタップすると説明を表示します</span>
   </div>
 
   <div class="statusline">
@@ -1352,6 +1407,12 @@ let selectedSlot = 0;
 let slotEditorInitialized = false;
 let autoRecalcStat = true;
 let autoRecalcWeight = true;
+let hexByteEls = null;
+let selectedHexOff = null;
+let hoverHexOff = null;
+let helpMode = "none";
+let helpTargetEl = null;
+let lastHelpText = "";
 
 const $ = id => document.getElementById(id);
 const hex2 = n => n.toString(16).toUpperCase().padStart(2, "0");
@@ -2051,21 +2112,169 @@ function renderAll(){
   renderHex();
 }
 
-function renderHex(){
+function formatHexTip(i){
+  const v = ram[i];
+  return "+" + hex2(i) + "H (" + (0xD004 + i).toString(16).toUpperCase() + "H): " + getOffsetDesc(i) + " [値: " + hex2(v) + "H / " + v + "]";
+}
+
+function setHelpBarText(txt, isEmpty){
+  const bar = $("helpBar"), box = $("helpTxt");
+  if (!bar || !box) return;
+  if (isEmpty){
+    const def = "項目にカーソルを合わせるかラベルをタップすると説明を表示します";
+    if (box.textContent !== def) box.textContent = def;
+    bar.classList.add("empty");
+    lastHelpText = "";
+  } else {
+    if (box.textContent !== txt) box.textContent = txt;
+    bar.classList.remove("empty");
+    lastHelpText = txt;
+  }
+}
+
+function renderHelpBar(){
+  if (helpMode === "hex"){
+    const off = (hoverHexOff !== null) ? hoverHexOff : selectedHexOff;
+    if (off === null){
+      helpMode = "none";
+      setHelpBarText("", true);
+    } else {
+      setHelpBarText(formatHexTip(off), false);
+    }
+  } else if (helpMode === "el"){
+    if (helpTargetEl && helpTargetEl.isConnected){
+      const t = helpTargetEl.getAttribute("title");
+      if (t) setHelpBarText(t, false);
+    } else if (lastHelpText){
+      setHelpBarText(lastHelpText, false);
+    } else {
+      setHelpBarText("", true);
+    }
+  } else {
+    setHelpBarText("", true);
+  }
+}
+
+function resolveHelpElement(target){
+  if (!target || !target.closest) return null;
+  if (target.closest("#hexDump") || target.closest("#helpBar")) return null;
+
+  const direct = target.closest("[title]");
+  if (direct && direct.id !== "helpBar" && direct.id !== "helpTxt") return direct;
+
+  const lbl = target.closest("label");
+  if (lbl){
+    const fld = lbl.closest(".fld");
+    if (fld){
+      const child = fld.querySelector("[title]");
+      if (child) return child;
+    }
+  }
+
+  const nmCell = target.closest("td.nm");
+  if (nmCell){
+    const tr = nmCell.closest("tr");
+    if (tr){
+      const child = tr.querySelector("[title]");
+      if (child) return child;
+    }
+  }
+
+  const itemRow = target.closest(".item-row");
+  if (itemRow){
+    const nm = itemRow.querySelector(".item-nm[title]");
+    if (nm) return nm;
+  }
+
+  return null;
+}
+
+function showHelpForElement(el){
+  if (!el) return;
+  const t = el.getAttribute("title");
+  if (!t) return;
+  hoverHexOff = null;
+  helpMode = "el";
+  helpTargetEl = el;
+  setHelpBarText(t, false);
+}
+
+function initGlobalHelp(){
+  document.addEventListener("mouseover", e => {
+    const el = resolveHelpElement(e.target);
+    if (el) showHelpForElement(el);
+  });
+  document.addEventListener("focusin", e => {
+    const el = resolveHelpElement(e.target);
+    if (el) showHelpForElement(el);
+  });
+  document.addEventListener("click", e => {
+    const el = resolveHelpElement(e.target);
+    if (el) showHelpForElement(el);
+  }, true);
+}
+
+function initHexDump(){
+  const box = $("hexDump");
   const lines = [];
   for (let row = 0; row < 256; row += 16){
     const adr = (0xD004 + row).toString(16).toUpperCase().padStart(4, "0");
     let cols = "";
     for (let c = 0; c < 16; c++){
       const i = row + c;
-      const h = hex2(ram[i]);
-      const changed = prevRam && prevRam[i] !== ram[i];
-      const tip = "+" + hex2(i) + "H (" + (0xD004 + i).toString(16).toUpperCase() + "H): " + getOffsetDesc(i);
-      cols += (c === 8 ? "  " : " ") + `<span class="b${changed ? " chg" : ""}" title="${tip}">${h}</span>`;
+      cols += (c === 8 ? "  " : " ") + `<span class="b" data-off="${i}">00</span>`;
     }
     lines.push(`<span class="adr">${adr}:</span>${cols}`);
   }
-  $("hexDump").innerHTML = lines.join("\n");
+  box.innerHTML = lines.join("\n");
+  hexByteEls = Array.from(box.querySelectorAll(".b"));
+
+  box.addEventListener("mouseover", e => {
+    const sp = e.target.closest(".b");
+    if (!sp) return;
+    const off = Number(sp.dataset.off);
+    hoverHexOff = off;
+    helpMode = "hex";
+    helpTargetEl = null;
+    renderHelpBar();
+  });
+  box.addEventListener("mouseleave", () => {
+    if (hoverHexOff !== null){
+      hoverHexOff = null;
+      if (helpMode === "hex") renderHelpBar();
+    }
+  });
+  box.addEventListener("click", e => {
+    const sp = e.target.closest(".b");
+    if (!sp) return;
+    const off = Number(sp.dataset.off);
+    if (selectedHexOff === off){
+      selectedHexOff = null;
+      hoverHexOff = null;
+      helpMode = "none";
+    } else {
+      selectedHexOff = off;
+      helpMode = "hex";
+      helpTargetEl = null;
+    }
+    renderHex();
+  });
+}
+
+function renderHex(){
+  if (!hexByteEls) initHexDump();
+  for (let i = 0; i < 256; i++){
+    const el = hexByteEls[i];
+    const h = hex2(ram[i]);
+    const changed = prevRam && prevRam[i] !== ram[i];
+    const isSel = (selectedHexOff === i);
+    const cls = "b" + (changed ? " chg" : "") + (isSel ? " sel" : "");
+    const tip = formatHexTip(i);
+    if (el.textContent !== h) el.textContent = h;
+    if (el.className !== cls) el.className = cls;
+    if (el.title !== tip) el.title = tip;
+  }
+  renderHelpBar();
 }
 
 // ===== 所持品・装備連動 =====
@@ -2439,6 +2648,7 @@ function bindEvents(){
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && autoSync) fetchState(false);
   });
+  initGlobalHelp();
 }
 
 // ===== 起動 =====
