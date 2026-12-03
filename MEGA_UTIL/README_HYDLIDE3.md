@@ -1,34 +1,58 @@
-﻿# ハイドライド3 MSX1版/MSX2版 用ツール
+﻿# MSX1/2版 ハイドライド3 用 中断・再開＆セーブロード支援ユーティリティー（＋セーブデータエディター）
+
+実機ディスク環境向けツールです。
 
 - ディスクイメージ：[MEGA-UTL.dsk](MEGA-UTL.dsk)
 - [Files](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/FILES/)
 - [SourceFiles](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/SRC/)
 
-## ブラウザ・openMSX 用ツール
+`HYDLIDE3.BAS` は セーブデータを**ディスクからロード**してゲームを開始したり、ゲームを**中断**してセーブデータを**ディスク**にセーブしたりできます。
+また、`HYD3CHAR.BAS`を呼び出してセーブデータを編集することもできます。
 
-実機向けディスクツール（`HYDLIDE3.BAS` / `HYD3CHAR.BAS`）とは別に、PC のブラウザや openMSX 上で利用できるキャラクターデータ編集ツールを用意しています。
+昔、テープやPACが無くてもディスクにセーブロード出来るようにしたくて作成した物が元になっています。
 
-- **PACセーブデータエディタ（ブラウザ単体で動作）**
-  - [MSX1/2版 ハイドライド3 PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_pac_editor.html)（[source code](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/html/hydlide3_pac_editor.html) / [説明書](ReadMe_hydlide3_pac_editor.md)）
-  - FMPAC / PAC バックアップファイル（8,206バイト）に加えて、`HYDLIDE3.BAS` で保存したキャラクターセーブデータ `.HD3`（1,024バイト）もブラウザ上で読み込み、4人分のステータス・装備・所持品・進行フラグ・配置アイテム等を編集し、チェックサムを自動再計算して保存できます。
-- **ライブエディタ（リアルタイム編集モニタ）（openMSX + ブラウザで動作）**
-  - [MSX1/2版 ハイドライド3 ライブエディタ（for_openMSX/scripts）](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/for_openMSX/scripts/)（[説明書](ReadMe_hydlide3_live_editor.md)）
-  - openMSX の Tcl スクリプトでローカル HTTP サーバを起動し、動作中のハイドライド3（MSX1/MSX2版）の RAM（プレイ中キャラクタ領域・基本設定・共通一時ワーク）をブラウザからリアルタイムに閲覧・編集できます。
+ハイドライド3が好きすぎて何度も遊んでいたのですが、ディスクに途中の進行状態や別のキャラクタを残しておく目的もあって作成していたものです。
 
-## HYDLIDE3.BAS : 中断・再開＆セーブ支援ユーティリティ
+その流れでセーブデータエディタ `HYD3CHAR.BAS` も連携動作します。
 
-処理乗っ取り系のツールなので、  
-ROMカートリッジを挿さずに電源にBASICを起動し、  
-BASICプログラムを実行後、  
-該当ROMカートリッジを《後挿し》して使用します。  
+作成当時からかなり時間がたったのでメンテナンス（追加調査の反映、MSX1風パレットの追加、バグフィックスなど）を行っています。
 
-（スロットは1か2で、拡張スロットも対応しています。）  
+---
+
+**おまけ：ブラウザ＆openMSX 用ツール:**
+
+最近、実機向け以外にも、WEBブラウザや openMSX で利用できるキャラクターデータ編集ツールも作成しました。
+
+- WEBブラウザ単体で動作：  
+  [MSX1/2版 ハイドライド3 PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_pac_editor.html)  
+  [[source code](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/html/hydlide3_pac_editor.html)] / [[説明書](ReadMe_hydlide3_pac_editor.md)]
+- openMSX と WEBブラウザで連携動作：  
+[MSX1/2版 ハイドライド3 ライブエディタ](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/for_openMSX/scripts/)  
+  [[説明書](ReadMe_hydlide3_live_editor.md)]
+
+---
+
+## `HYDLIDE3.BAS` : 中断・再開＆セーブ支援ユーティリティ
+
+![HYDLIDE3.BAS screenshot](img/hydlide3_utility.png)
 
 ``` basic
 RUN "HYDLIDE3.BAS"⏎
 ```
 
 で実行。
+
+処理乗っ取り系のツールです。
+
+1. ROMカートリッジを挿さずに電源にBASICを起動
+2. BASICプログラムを実行  
+   → カートリッジ挿入待機状態へ
+3. 該当ROMカートリッジを**後挿し**
+
+という手順で実行します。  
+（ROMカートリッジを挿すスロットは1か2。拡張スロット可）  
+
+ROMは自動認識で、ROMを認識すると各種メニューが選択可能になります。
 
 ### ファイル構成
 
@@ -60,6 +84,9 @@ RUN "HYDLIDE3.BAS"⏎
 
   新規ゲームを実行する。  
   セーブデータの領域を使う。
+
+  ![Go Game](img/hydlide3_utility_go.png)
+
 
   > **HYD3CHAR.BAS** でデータを編集した後は CONTINUE を避け、  
   > **[G]** で**新規ゲーム開始**を。
@@ -119,7 +146,6 @@ RUN "HYDLIDE3.BAS"⏎
 
   キャラクターデータ改造ツール（`HYD3CHAR.BAS`）を起動する。
 
-
 ### [STOP]キーで拡張ポーズ（ゲーム中）
 
 エミュレータの[STOP]キー割り当て
@@ -137,6 +163,8 @@ RUN "HYDLIDE3.BAS"⏎
   （※ サウンドテストにエンディングが含まれない為、追加）
 
 ### CTRL+@でBASICに戻った後
+
+![Return to BASIC](img/hydlide3_utility_ret.png)
 
 - BASICに戻った後 **[C] CONTINUE** で中断した状態から再開できる。
 - BASICに戻って **[M]** を押して強制セーブした場合は、  
@@ -168,22 +196,32 @@ RUN "HYDLIDE3.BAS"⏎
 
 MSX2版のパレット仕様や中断・再開の制約など技術的な詳細は [README_HYDLIDE3_Details.md](README_HYDLIDE3_Details.md) を参照してください。
 
-----
+---
 
-## HYD3CHAR.BAS : キャラクターデータ改造ツール
+## `HYD3CHAR.BAS` : キャラクターデータ改造ツール
 
-`HYD3CHAR.BAS`はゲーム中のRAMのワークエリアを書き換えるものなので、
-一度ゲームを実行してからRAMの状態を維持してBASICに戻る必要があります。
-
-そのため、`HYDLIDE3.BAS`と連携して使用する形になっています。
+![HYD3CHAR.BAS screenshot](img/hydlide3_chara_edit.png)
 
 ※ 重いのでターボR推奨
+
+`HYD3CHAR.BAS`はゲーム中のRAM上にあるセーブデータエリア（`$d003`～`$D102`）を読み書きします。
+
+ですから、一度**ゲームを実行**し、**RAMの状態を維持したままBASICに戻る**必要があります。
+
+ゲームの実行～中断は`HYDLIDE3.BAS`が行い、
+`HYDLIDE3.BAS`のメニューから`HYD3CHAR.BAS`を実行。
+
+`HYD3CHAR.BAS`を終了して、`HYDLIDE3.BAS`を実行。
+
+というように連携して使用する形になっています。
+
+> 世の中にはリセットしてもメモリが残ることを利用していた猛者もいたそうです。
 
 ### 手順
 
 1. （あれば）PAC/FMPACを挿し、**ハイドライド3のカートリッジは挿さず**にMSX本体の電源投入
 2. `RUN"HYDLIDE3.BAS"` でハイドライド3起動ツールを実行。
-3. ツールが起動したらカートリッジを後挿しする。
+3. ツールが起動したらカートリッジを**後挿し**する。
 4. **[L] LOAD CHARACTERS** または **[G] PLAY GAME**  
    ゲーム開始後、**[STOP]**→**[CTRL+@]**  
    （ゲームを中断してツールに復帰）
