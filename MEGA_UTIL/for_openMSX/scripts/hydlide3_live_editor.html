@@ -700,11 +700,11 @@
           </div>
           <div class="fld">
             <label>職業 <span class="rng">+13</span></label>
-            <select id="f_class" style="width:11.2em"></select>
+            <select id="f_class" style="width:11.5em"></select>
           </div>
           <div class="fld">
             <label>初期職業 <span class="rng">+3D</span> <span id="initClassHint" class="rng"></span></label>
-            <select id="f_initClass" style="width:12.2em" title="キャラ作成時の職業（昇格後も不変）。僧侶・修道士は魔道師の館の習得EXPが半額"></select>
+            <select id="f_initClass" style="width:13.2em" title="キャラ作成時の職業（昇格後も不変）。僧侶・修道士は魔道師の館の習得EXPが半額"></select>
           </div>
         </div>
         <div class="rows">
@@ -919,7 +919,7 @@
           <div class="fld"><label>経過日数 <span class="rng">+B5 (2B)</span></label><input type="number" id="f_days" min="0" max="65535" class="w5"></div>
           <div class="fld">
             <label>昼夜区分 <span class="rng">DACD</span></label>
-            <select id="w_dayNight" style="width:9.5em" title="0:夜（20:00〜4:59・防御力と機敏さが半減） / 1:朝夕・起床 / 2:昼（7:00〜17:59）">
+            <select id="w_dayNight" style="width:13.5em" title="0:夜（20:00〜4:59・防御力と機敏さが半減） / 1:朝夕・起床 / 2:昼（7:00〜17:59）">
               <option value="0">0: 夜 (防御/機敏半減)</option>
               <option value="1">1: 朝夕・起床</option>
               <option value="2">2: 昼</option>
@@ -932,7 +932,7 @@
           <div class="fld"><label>点灯中 <span class="rng">DAD0</span></label><button id="btnLampOn" class="mini" title="ランプ点灯状態（点灯中のみ4分ごとにオイル残量を消費）">OFF</button></div>
           <div class="fld">
             <label>可視範囲 <span class="rng">+9F</span></label>
-            <select id="f_sight" style="width:10.5em" title="暗い洞窟（慰霊・禁断の洞窟）での可視範囲テーブル切替">
+            <select id="f_sight" style="width:11.5em" title="暗い洞窟（慰霊・禁断の洞窟）での可視範囲テーブル切替">
               <option value="0">0: 全体</option>
               <option value="1">1: スーパーオイル</option>
               <option value="2">2: オイル</option>
@@ -958,14 +958,14 @@
         <div class="rows">
           <div class="fld">
             <label>マップ <span class="rng">+9B</span></label>
-            <select id="f_mapSel" style="width:14em"></select>
+            <select id="f_mapSel" style="width:15.8em"></select>
           </div>
           <div class="fld"><label>キー <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3" title="マップ内の現在画面番号（イベント照合キー）。画面端移動で±1または±横画面数だけ変化"></div>
           <div class="fld"><label>座標Y <span class="rng">+A1</span></label><input type="number" id="f_posY" min="0" max="255" class="w2"></div>
           <div class="fld"><label>座標X <span class="rng">+A2</span></label><input type="number" id="f_posX" min="0" max="255" class="w2"></div>
           <div class="fld">
             <label>向き <span class="rng">+A4</span></label>
-            <select id="f_dir" style="width:5.2em">
+            <select id="f_dir" style="width:4.8em">
               <option value="1">1:上</option>
               <option value="2">2:下</option>
               <option value="4">4:左</option>
@@ -992,13 +992,13 @@
         </div>
         <div class="subhead"><span>退避位置 (魔法「移動」・脱出時の帰還先)</span></div>
         <div class="rows">
-          <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:13em"></select></div>
+          <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:15.8em"></select></div>
           <div class="fld"><label>キー <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3"></div>
           <div class="fld"><label>Y <span class="rng">+BB</span></label><input type="number" id="f_savY" min="0" max="255" class="w2"></div>
           <div class="fld"><label>X <span class="rng">+BC</span></label><input type="number" id="f_savX" min="0" max="255" class="w2"></div>
           <div class="fld">
             <label>向き <span class="rng">+BD</span></label>
-            <select id="f_savDir" style="width:5em">
+            <select id="f_savDir" style="width:4.8em">
               <option value="1">1:上</option>
               <option value="2">2:下</option>
               <option value="4">4:左</option>
