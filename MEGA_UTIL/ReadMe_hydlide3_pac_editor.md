@@ -3,8 +3,8 @@
 MSX1版 / MSX2版『ハイドライド3』の FMPAC / PAC バックアップファイル（`.pac`）および、中断・再開＆セーブ支援ユーティリティ `HYDLIDE3.BAS` で扱うキャラクターセーブデータ（`.HD3`）を、Webブラウザ上で編集できるセーブデータエディタです。
 
 - **ブラウザで開く（GitHub Pages）**：[MSX1/2版 ハイドライド3 PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_pac_editor.html)
-- **ソースコード**：[`html/hydlide3_pac_editor.html`](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/html/hydlide3_pac_editor.html)
-- **関連ドキュメント**：[ハイドライド3 MSX1版/MSX2版 用ツール説明書](README_HYDLIDE3.md) / [ライブエディタ説明書](ReadMe_hydlide3_live_editor.md)
+- **ソースコード**：[hydlide3_pac_editor.html](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/html/hydlide3_pac_editor.html)
+- **関連ドキュメント**：[ハイドライド3 MSX1版/MSX2版 セーブロード補助ツール説明書](README_HYDLIDE3.md) / [ライブエディタ説明書](ReadMe_hydlide3_live_editor.md)
 
 ## 特徴
 
