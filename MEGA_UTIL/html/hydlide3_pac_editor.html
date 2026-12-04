@@ -218,6 +218,23 @@
   button.active{color:var(--val); border-color:var(--val)}
   button.warn{color:var(--danger); border-color:var(--danger)}
   button.mini{font-size:11px; padding:1px 6px; font-weight:700}
+  .gh-link{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    font:inherit;
+    font-size:11.5px;
+    font-weight:700;
+    color:var(--text);
+    background:var(--btn-bg);
+    border:1px solid var(--border);
+    padding:3px 7px;
+    text-decoration:none;
+    line-height:1.4;
+    white-space:nowrap;
+  }
+  .gh-link:hover{background:var(--win-hover); color:var(--accent); border-color:var(--accent)}
+  .gh-link svg{fill:currentColor; width:13px; height:13px; flex-shrink:0}
 
   /* 4キャラクター横並びバー */
   .char-bar{padding:6px 8px; margin-bottom:7px}
@@ -254,23 +271,7 @@
   }
   .char .nm-txt{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .char.empty .nm-txt{color:var(--muted); font-weight:400}
-  .char .sub{
-    font-size:10.5px;
-    color:var(--muted);
-    margin-top:1px;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-  }
-  .st-dot{
-    width:7px; height:7px;
-    flex-shrink:0;
-    border:1px solid var(--border-soft);
-    display:inline-block;
-  }
-  .st-dot.ok{background:var(--val); border-color:var(--val)}
-  .st-dot.dirty{background:var(--amber); border-color:var(--amber)}
-  .st-dot.bad{background:var(--danger); border-color:var(--danger)}
+  .char.invalid .nm-txt{color:var(--danger); font-weight:700}
 
   /* サマリー */
   .summary{
@@ -305,6 +306,7 @@
     white-space:nowrap;
     min-width:0;
   }
+  .sum-name.invalid{color:var(--danger)}
   .sum-row{
     display:flex;
     justify-content:space-between;
@@ -441,6 +443,7 @@
   .fld label{font-size:11px; color:var(--text); white-space:nowrap; display:flex; gap:4px; align-items:center}
   .fld label .meter{color:var(--accent); font-size:10.5px}
   .fld label .meter.err{color:var(--danger); font-weight:700}
+  .fld label .meter.warn{color:var(--amber); font-weight:700}
   .grid4 .fld select{width:100%}
   .inline-row{display:flex; gap:4px; align-items:center; flex-wrap:wrap}
 
@@ -524,29 +527,30 @@
   .edit-row input[type=text]{width:120px}
 
   /* フラグトグル */
-  .flag-grid{display:grid; grid-template-columns:1fr 1fr; gap:4px}
+  .flag-grid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px}
   .flag-btn{
     display:flex;
     justify-content:space-between;
     align-items:center;
-    gap:4px;
-    padding:3.5px 6px;
+    gap:3px;
+    padding:3.5px 4px;
     text-align:left;
     font-weight:400;
     background:var(--win-dark);
     border:1px solid var(--border-soft);
   }
-  .flag-btn .flag-lbl{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px}
-  .flag-btn .st{font-weight:700; font-size:10.5px; color:var(--muted); flex-shrink:0}
+  .flag-btn .flag-lbl{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px}
+  .flag-btn .st{font-weight:700; font-size:10px; color:var(--muted); flex-shrink:0}
   .flag-btn.on{border-color:var(--val); background:var(--flag-on-bg)}
   .flag-btn.on .st{color:var(--val)}
 
-  /* 聖なる光 5x2 */
-  .light-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:4px}
+  /* 聖なる光 10x1 */
+  .light-grid{display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:3px}
   .light-btn{
-    padding:3px 2px;
+    padding:3px 1px;
     text-align:center;
     font-size:11px;
+    white-space:nowrap;
     background:var(--win-dark);
     border:1px solid var(--border-soft);
     color:var(--muted);
@@ -639,36 +643,35 @@
   /* 共通2行ヘルプバー (固定高でガタつき防止) */
   .help-bar{
     position:sticky;
-    bottom:0;
+    top:0;
     z-index:20;
-    margin-top:7px;
-    padding:4px 7px;
+    margin:-3px 0 4px;
+    padding:2px 6px;
     background:var(--badge-bg);
-    border:2px solid var(--border);
-    box-shadow:0 4px 0 2px var(--page-bg);
+    box-shadow:0 2px 0 var(--page-bg);
     display:flex;
     align-items:flex-start;
     gap:6px;
-    font-size:11px;
-    line-height:16px;
+    font-size:10.5px;
+    line-height:14px;
     color:var(--accent);
   }
   .help-bar.empty{color:var(--muted)}
   .help-bar .help-tag{
     flex-shrink:0;
-    font-size:10px;
+    font-size:9.5px;
     font-weight:700;
     padding:0 4px;
     border:1px solid var(--border-soft);
     background:var(--win-dark);
     color:var(--val);
-    line-height:14px;
+    line-height:12px;
   }
   .help-bar.empty .help-tag{color:var(--muted)}
   .help-bar .help-txt{
     flex:1;
     min-width:0;
-    height:32px;
+    height:28px;
     overflow-y:auto;
     white-space:normal;
     word-break:break-word;
@@ -703,6 +706,7 @@
       <button id="btnHeal" disabled title="選択中キャラのHP/MPを全快し、毒・空腹・眠気・移動不能・魔法封印を解除">完全回復</button>
       <button id="downloadBtn" class="primary" disabled title="チェックサムを自動再計算して .pac / .HD3 を書き出し">.pac / .HD3 を保存</button>
       <button id="btnTheme" title="画面の配色を切り替え">色:実機</button>
+      <a href="https://github.com/uniskie/MSX_GAME_TOOL/blob/main/MEGA_UTIL/ReadMe_hydlide3_pac_editor.md" target="_blank" rel="noopener noreferrer" class="gh-link" title="GitHub で説明書・リポジトリを開く"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg><span>GitHub</span></a>
     </div>
   </div>
 
@@ -723,7 +727,7 @@
           <button id="btnCopyChar" class="mini" title="選択中キャラを別スロットへ複製">複製</button>
           <button id="btnSwapPrev" class="mini" title="1つ左の枠と入れ替え">←入替</button>
           <button id="btnSwapNext" class="mini" title="1つ右の枠と入れ替え">→入替</button>
-          <button id="btnDelChar" class="mini warn" title="選択中キャラを削除 (FFH埋め)">削除</button>
+          <button id="btnDelChar" class="mini warn" title="選択中キャラを削除（先頭バイトへ 00H を書き込み）">削除</button>
         </div>
       </div>
       <div class="charlist" id="charList"></div>
@@ -773,6 +777,12 @@
       </div>
     </div>
 
+    <!-- 共通ヘルプバー -->
+    <div class="help-bar empty" id="helpBar">
+      <span class="help-tag">HELP</span>
+      <span class="help-txt" id="helpTxt">項目にカーソルを合わせるかラベルをタップすると説明を表示します</span>
+    </div>
+
     <!-- 5タブ -->
     <div class="tabs">
       <button class="tab sel" data-tab="status">ステータス</button>
@@ -796,11 +806,11 @@
           </div>
           <div class="fld">
             <label>職業 <span class="rng">+13</span></label>
-            <select id="f_class" style="width:11.8em"></select>
+            <select id="f_class" style="width:11.2em"></select>
           </div>
           <div class="fld">
             <label>初期職業 <span class="rng">+3D</span> <span id="initClassHint" class="rng"></span></label>
-            <select id="f_initClass" style="width:13.2em" title="キャラ作成時の職業（昇格後も不変）。僧侶・修道士は魔道師の館の習得EXPが半額"></select>
+            <select id="f_initClass" style="width:12.2em" title="キャラ作成時の職業（昇格後も不変）。僧侶・修道士は魔道師の館の習得EXPが半額"></select>
           </div>
         </div>
         <div class="rows">
@@ -819,7 +829,7 @@
           </div>
           <div class="fld">
             <label>クリア済 <span class="rng">+FC/FB</span></label>
-            <button id="btnClear" class="mini">OFF</button>
+            <button id="btnClear" class="mini">未クリア</button>
           </div>
         </div>
       </div>
@@ -909,10 +919,10 @@
           </div>
         </div>
         <div class="grid4">
-          <div class="fld" style="align-items:stretch"><label>武器 <span class="rng">+93</span></label><select id="f_weapon"></select></div>
+          <div class="fld" style="align-items:stretch"><label>武器 <span class="rng">+93</span></label><select id="f_weapon" title="装備中の武器を変更します"></select></div>
           <div class="fld" style="align-items:stretch"><label>鎧 <span class="rng">+94 (FF=宇宙服)</span></label><select id="f_armor" title="1〜6:通常鎧 / 255(FFH):宇宙服（防御+40固定・盾兜と排他・機敏計算は5kg換算）"></select></div>
-          <div class="fld" style="align-items:stretch"><label>盾 <span class="rng">+95</span></label><select id="f_shield"></select></div>
-          <div class="fld" style="align-items:stretch"><label>兜 <span class="rng">+96</span></label><select id="f_helmet"></select></div>
+          <div class="fld" style="align-items:stretch"><label>盾 <span class="rng">+95</span></label><select id="f_shield" title="装備中の盾を変更します（宇宙服装備中は装備不可／自動解除）"></select></div>
+          <div class="fld" style="align-items:stretch"><label>兜 <span class="rng">+96</span></label><select id="f_helmet" title="装備中の兜を変更します（宇宙服装備中は装備不可／自動解除）"></select></div>
         </div>
         <div class="rows" style="margin-top:6px">
           <div class="fld"><label>直接攻撃距離 <span class="rng">+97</span></label><input type="number" id="f_dirLen" min="0" max="255" class="w3" title="近接武器のリーチ（半キャラ単位、未装備時1）"></div>
@@ -996,13 +1006,11 @@
           <span>状態異常・生活</span>
           <button id="btnCureAll" class="mini active">状態異常を全解除</button>
         </div>
-        <div class="rows">
+        <div class="rows" style="align-items:flex-start">
           <div class="fld"><label>毒 <span class="rng">+A7</span></label><button id="btnPoison" class="mini">OFF</button></div>
           <div class="fld"><label>空腹 <span class="rng">+AE</span></label><button id="btnHunger" class="mini">OFF</button></div>
-          <div class="fld"><label>食事経過 <span class="rng">+AF (360)</span></label><input type="number" id="f_mealCnt" min="0" max="65535" class="w5" title="1分ごとに+1。360(6時間)で食料を自動消費、食料なしだと空腹になり以後16分ごとにレベル分ダメージ"></div>
-          <div class="fld"><label>活動時間 <span class="rng">+B1 (16h眠い)</span></label><input type="number" id="f_awake" min="0" max="255" class="w3" title="1時間ごとに+1。16時間以上で「眠い」＆実効腕力低下、48時間以上で実効腕力1（宿泊・キャンプで0）"></div>
-        </div>
-        <div class="rows">
+          <div class="fld"><label>食事経過 <span class="rng">+AF</span></label><input type="number" id="f_mealCnt" min="0" max="65535" class="w5" title="1分ごとに+1。360(6時間)で食料を自動消費、食料なしだと空腹になり以後16分ごとにレベル分ダメージ"><span class="rng">(360分で空腹)</span></div>
+          <div class="fld"><label>活動時間 <span class="rng">+B1</span></label><input type="number" id="f_awake" min="0" max="255" class="w3" title="1時間ごとに+1。16時間以上で「眠い」＆実効腕力低下、48時間以上で実効腕力1（宿泊・キャンプで0）"><span class="rng">(16h以上で眠い)</span></div>
           <div class="fld"><label>移動不能 <span class="rng">+A8</span></label><button id="btnBind" class="mini">OFF</button></div>
           <div class="fld"><label>残入力回数 <span class="rng">+A9</span></label><input type="number" id="f_bindCnt" min="0" max="255" class="w3" title="移動不能を解除するまでに必要な残り方向入力回数（発生時20）"></div>
           <div class="fld"><label>魔法封印 <span class="rng">+AB</span></label><input type="number" id="f_silence" min="0" max="255" class="w3" title="0以外の間は魔法使用不可（毎分-1、幻聴の罠で1が設定される）"></div>
@@ -1158,11 +1166,6 @@
     </div>
   </div>
 
-  <div class="help-bar empty" id="helpBar">
-    <span class="help-tag">HELP</span>
-    <span class="help-txt" id="helpTxt">項目にカーソルを合わせるかラベルをタップすると説明を表示します</span>
-  </div>
-
   <!-- 最下部ステータスライン -->
   <div class="statusline">
     <span class="msg" id="statusMsg">ファイルを開いてください。</span>
@@ -1191,6 +1194,7 @@ const FONT = [
 const HW = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝｧｨｩｪｫｬｭｮｯ｡｢｣､･ｰﾞﾟ";
 const FW = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワンァィゥェォャュョッ。「」、・ー゛゜";
 const DAKU = {"ガ":"カ゛","ギ":"キ゛","グ":"ク゛","ゲ":"ケ゛","ゴ":"コ゛","ザ":"サ゛","ジ":"シ゛","ズ":"ス゛","ゼ":"セ゛","ゾ":"ソ゛","ダ":"タ゛","ヂ":"チ゛","ヅ":"ツ゛","デ":"テ゛","ド":"ト゛","バ":"ハ゛","ビ":"ヒ゛","ブ":"フ゛","ベ":"ヘ゛","ボ":"ホ゛","パ":"ハ゜","ピ":"ヒ゜","プ":"フ゜","ペ":"ヘ゜","ポ":"ホ゜","ヴ":"ウ゛","が":"か゛","ぎ":"き゛","ぐ":"く゛","げ":"け゛","ご":"こ゛","ざ":"さ゛","じ":"し゛","ず":"す゛","ぜ":"せ゛","ぞ":"そ゛","だ":"た゛","ぢ":"ち゛","づ":"つ゛","で":"て゛","ど":"と゛","ば":"は゛","び":"ひ゛","ぶ":"ふ゛","べ":"へ゛","ぼ":"ほ゛","ぱ":"は゜","ぴ":"ひ゜","ぷ":"ふ゜","ぺ":"へ゜","ぽ":"ほ゜"};
+const DAKU_REV = Object.fromEntries(Object.entries(DAKU).map(([k, v]) => [v, k]));
 
 const CLASSES = [
   ["戦士","Fighter"],["強盗","Robber"],["僧侶","Priest"],["修道士","Monk"],
@@ -1428,14 +1432,8 @@ function setVal(off, size, v, idx = curChar){
   const b = recBase(idx);
   for (let i = 0; i < size; i++){ workBlock[b + off + i] = v & 0xFF; v = Math.floor(v / 256); }
 }
-function isAllFF(idx){
-  const b = recBase(idx);
-  for (let i = 0; i < 256; i++) if (workBlock[b + i] !== 0xFF) return false;
-  return true;
-}
-function isEmptyRec(idx){
-  if (isAllFF(idx)) return true;
-  return workBlock[recBase(idx)] === 0x00 && workBlock[recBase(idx) + 0x12] === 0x00;
+function isHeadZero(idx){
+  return workBlock[recBase(idx)] === 0x00;
 }
 function calcChecksum(idx){
   const b = recBase(idx); let s = 0;
@@ -1473,14 +1471,23 @@ function charHalfUnits(code){
   if (code >= 0x20 && code <= 0x7F) return 1;
   return 2;
 }
-function decodeName(idx = curChar){
-  const b = recBase(idx); let out = "";
-  for (let i = 0; i < 16; i++){
-    const c = workBlock[b + i];
+function bytesToDisplayName(bytes){
+  let out = "";
+  for (let i = 0; i < bytes.length; i++){
+    const c = bytes[i];
     if (c === 0) break;
-    out += (c >= 0x20 && c <= 0xFD && FONT[c - 0x20]) ? FONT[c - 0x20] : "?";
+    const ch = (c >= 0x20 && c <= 0xFD && FONT[c - 0x20]) ? FONT[c - 0x20] : "?";
+    if ((c === 0xDE || c === 0xDF) && out.length > 0){
+      const merged = DAKU_REV[out.slice(-1) + ch];
+      if (merged){ out = out.slice(0, -1) + merged; continue; }
+    }
+    out += ch;
   }
   return out;
+}
+function decodeName(idx = curChar){
+  const b = recBase(idx);
+  return bytesToDisplayName(workBlock.subarray(b, b + 16));
 }
 function encodeName(str){
   let norm = "";
@@ -1490,6 +1497,7 @@ function encodeName(str){
   }
   const bytes = [];
   let halfUnits = 0;
+  let lastChar = "";
   for (const ch of norm){
     const parts = DAKU[ch] ? DAKU[ch] : ch;
     for (const p of parts){
@@ -1499,6 +1507,14 @@ function encodeName(str){
         const idx = FONT.indexOf(p);
         if (idx < 0) return { error: "「" + p + "」はゲーム内フォントに無い文字です", bytes, halfUnits };
         code = idx + 0x20;
+      }
+      if (code === 0xDE || code === 0xDF){
+        if (!lastChar || !DAKU_REV[lastChar + p]){
+          return { error: "「" + p + "」は単独または直前の文字には付けられません", bytes, halfUnits };
+        }
+        lastChar = "";
+      } else {
+        lastChar = p;
       }
       bytes.push(code);
       halfUnits += charHalfUnits(code);
@@ -1768,22 +1784,27 @@ function rebuildEditItemSelect(ensureId){
   }
   if (prev !== ""){
     sel.value = prev;
-    if (sel.value !== prev && ensureId !== undefined && ensureId !== 255){
-      const o = document.createElement("option");
-      o.value = ensureId; o.textContent = ensureId + ": " + itemLabel(ensureId);
-      sel.appendChild(o);
-      sel.value = prev;
-    }
+    if (sel.value !== prev) sel.selectedIndex = -1;
+  } else {
+    sel.selectedIndex = -1;
   }
 }
 
 function buildStaticUI(){
   document.querySelectorAll(".tab").forEach(btn => {
     btn.addEventListener("click", () => {
+      if (btn.classList.contains("sel")) return;
       document.querySelectorAll(".tab").forEach(b => b.classList.remove("sel"));
       document.querySelectorAll(".pane").forEach(p => p.classList.remove("sel"));
       btn.classList.add("sel");
       $("pane_" + btn.dataset.tab).classList.add("sel");
+      selectedHexOff = null;
+      hoverHexOff = null;
+      helpMode = "none";
+      helpTargetEl = null;
+      lastHelpText = "";
+      if (hexByteEls) renderHex();
+      else renderHelpBar();
     });
   });
 
@@ -1895,12 +1916,7 @@ function buildStaticUI(){
 // ===== 描画 =====
 function setSelectWithFallback(sel, v){
   sel.value = v;
-  if (sel.value !== String(v)){
-    const o = document.createElement("option");
-    o.value = v; o.textContent = hex2(v) + ": （不明: " + v + "）";
-    sel.appendChild(o);
-    sel.value = v;
-  }
+  if (sel.value !== String(v)) sel.selectedIndex = -1;
 }
 function setToggleBtn(el, on, onTxt, offTxt, warnOn){
   el.textContent = on ? (onTxt || "ON") : (offTxt || "OFF");
@@ -1913,29 +1929,30 @@ function renderCharList(){
   list.innerHTML = "";
   let okCount = 0;
   for (let i = 0; i < 4; i++){
-    const empty = isEmptyRec(i);
-    const ok = !empty && checksumOk(i);
+    const headZero = isHeadZero(i);
+    const ok = !headZero && checksumOk(i);
     if (ok) okCount++;
     const dirty = isRecDirty(i);
+    const sumBad = !headZero && !dirty && !ok;
     const btn = document.createElement("button");
-    btn.className = "char" + (i === curChar ? " sel" : "") + (empty ? " empty" : "");
-    const nm = empty ? "（空き）" : (decodeName(i) || "（名前なし）");
+    btn.className = "char" + (i === curChar ? " sel" : "") + (headZero ? " empty" : (sumBad ? " invalid" : ""));
+    const nm = headZero ? "（空き）" : (decodeName(i) || "（無効）");
     const lv = getVal(0x12, 1, i), cl = getVal(0x13, 1, i);
     const life = getVal(0x16, 2, i), lifeMax = getVal(0x14, 2, i);
     const isMon = getVal(0x3C, 1, i) !== 0;
-    let dotHtml = "", stTitle = "空き枠";
-    if (!empty){
-      if (dirty){ dotHtml = `<span class="st-dot dirty"></span>`; stTitle = "編集済 (保存時にSUM再計算)"; }
-      else if (ok){ dotHtml = `<span class="st-dot ok"></span>`; stTitle = "チェックサム OK"; }
-      else { dotHtml = `<span class="st-dot bad"></span>`; stTitle = "チェックサム不一致 (保存時に修正)"; }
+    let stTitle = "無効 (先頭00H / 空き枠)";
+    if (!headZero){
+      if (dirty) stTitle = "編集済 (保存時にSUM再計算)";
+      else if (ok) stTitle = "チェックサム OK";
+      else stTitle = "無効 (チェックサム不一致)";
     }
     const clsTxt = isMon ? "怪物" : (CLASSES[cl] ? CLASSES[cl][0] : ("職業" + cl));
-    btn.title = "枠 #" + (i + 1) + ": " + nm + (empty ? " (空き枠)" : (" / Lv" + lv + " " + clsTxt + " / HP " + life + "/" + lifeMax + " / " + stTitle));
-    btn.innerHTML = `<div class="nm"><span class="nm-txt">${i + 1}. ${nm}</span>${dotHtml}</div>` +
-      `<div class="sub">${empty ? "データなし" : ("Lv" + lv + " " + clsTxt)}</div>`;
+    btn.title = "枠 #" + (i + 1) + ": " + nm + (headZero ? " / " + stTitle : (" / Lv" + lv + " " + clsTxt + " / HP " + life + "/" + lifeMax + " / " + stTitle));
+    btn.innerHTML = `<div class="nm"><span class="nm-txt">${i + 1}. ${nm}</span></div>`;
     btn.addEventListener("click", () => {
       curChar = i;
       selectedSlot = 0;
+      if ($("statusMsg").classList.contains("err")) setStatus("");
       renderAll();
       loadSelectedSlotToEditor();
     });
@@ -2039,6 +2056,11 @@ function renderHelpBar(){
     if (helpTargetEl && helpTargetEl.isConnected){
       const t = helpTargetEl.getAttribute("title");
       if (t) setHelpBarText(t, false);
+      else {
+        helpMode = "none";
+        helpTargetEl = null;
+        setHelpBarText("", true);
+      }
     } else if (lastHelpText){
       setHelpBarText(lastHelpText, false);
     } else {
@@ -2049,9 +2071,13 @@ function renderHelpBar(){
   }
 }
 
+function isHelpSelfOrHex(target){
+  return !!(target && target.closest && (target.closest("#hexDump") || target.closest("#helpBar")));
+}
+
 function resolveHelpElement(target){
   if (!target || !target.closest) return null;
-  if (target.closest("#hexDump") || target.closest("#helpBar")) return null;
+  if (isHelpSelfOrHex(target)) return null;
 
   const direct = target.closest("[title]");
   if (direct && direct.id !== "helpBar" && direct.id !== "helpTxt") return direct;
@@ -2065,6 +2091,11 @@ function resolveHelpElement(target){
     }
   }
 
+  if (target.classList && target.classList.contains("fld")){
+    const titled = target.querySelectorAll("[title]");
+    if (titled.length === 1) return titled[0];
+  }
+
   const nmCell = target.closest("td.nm");
   if (nmCell){
     const tr = nmCell.closest("tr");
@@ -2072,6 +2103,12 @@ function resolveHelpElement(target){
       const child = tr.querySelector("[title]");
       if (child) return child;
     }
+  }
+
+  const valCell = target.closest("td.val");
+  if (valCell){
+    const child = valCell.querySelector("[title]");
+    if (child) return child;
   }
 
   const itemRow = target.closest(".item-row");
@@ -2086,25 +2123,53 @@ function resolveHelpElement(target){
 function showHelpForElement(el){
   if (!el) return;
   const t = el.getAttribute("title");
-  if (!t) return;
+  if (!t){ clearHelp(false); return; }
   hoverHexOff = null;
   helpMode = "el";
   helpTargetEl = el;
   setHelpBarText(t, false);
 }
 
+function clearHelp(clearHexSel){
+  hoverHexOff = null;
+  helpTargetEl = null;
+  if (clearHexSel && selectedHexOff !== null){
+    selectedHexOff = null;
+    helpMode = "none";
+    if (hexByteEls) renderHex();
+    else setHelpBarText("", true);
+    return;
+  }
+  if (selectedHexOff !== null){
+    helpMode = "hex";
+    renderHelpBar();
+  } else {
+    helpMode = "none";
+    setHelpBarText("", true);
+  }
+}
+
 function initGlobalHelp(){
   document.addEventListener("mouseover", e => {
+    if (isHelpSelfOrHex(e.target)) return;
     const el = resolveHelpElement(e.target);
     if (el) showHelpForElement(el);
+    else clearHelp(false);
+  });
+  document.documentElement.addEventListener("mouseleave", () => {
+    clearHelp(false);
   });
   document.addEventListener("focusin", e => {
+    if (isHelpSelfOrHex(e.target)) return;
     const el = resolveHelpElement(e.target);
     if (el) showHelpForElement(el);
+    else clearHelp(false);
   });
   document.addEventListener("click", e => {
+    if (isHelpSelfOrHex(e.target)) return;
     const el = resolveHelpElement(e.target);
     if (el) showHelpForElement(el);
+    else clearHelp(true);
   }, true);
 }
 
@@ -2125,7 +2190,13 @@ function initHexDump(){
 
   box.addEventListener("mouseover", e => {
     const sp = e.target.closest(".b");
-    if (!sp) return;
+    if (!sp){
+      if (e.target.closest(".adr") && hoverHexOff !== null){
+        hoverHexOff = null;
+        if (helpMode === "hex") renderHelpBar();
+      }
+      return;
+    }
     const off = Number(sp.dataset.off);
     hoverHexOff = off;
     helpMode = "hex";
@@ -2185,8 +2256,11 @@ function renderAll(){
   if (!workBlock) return;
   renderCharList();
 
-  const empty = isEmptyRec(curChar);
-  const nm = empty ? "（空き枠）" : (decodeName() || "（名前なし）");
+  const headZero = isHeadZero(curChar);
+  const ok = !headZero && checksumOk(curChar);
+  const dirty = isRecDirty(curChar);
+  const sumBad = !headZero && !dirty && !ok;
+  const nm = headZero ? "（空き）" : (decodeName() || "（無効）");
   const cl = getVal(0x13, 1), initCl = getVal(0x3D, 1), lv = getVal(0x12, 1);
   const mind = getVal(0x34, 1);
   const lifeCur = getVal(0x16, 2), lifeMax = getVal(0x14, 2);
@@ -2200,10 +2274,11 @@ function renderAll(){
   const isPoison = getVal(0xA7, 1) !== 0;
 
   $("s_name").textContent = (curChar + 1) + ". " + nm;
+  $("s_name").classList.toggle("invalid", sumBad);
   const sb = $("s_sumBadge");
-  if (empty){ sb.textContent = "空き"; sb.className = "bdg"; }
-  else if (isRecDirty(curChar)){ sb.textContent = "編集済"; sb.className = "bdg warn"; }
-  else if (checksumOk(curChar)){ sb.textContent = "SUM OK"; sb.className = "bdg good"; }
+  if (headZero){ sb.textContent = "空き (00H)"; sb.className = "bdg"; }
+  else if (dirty){ sb.textContent = "編集済"; sb.className = "bdg warn"; }
+  else if (ok){ sb.textContent = "SUM OK"; sb.className = "bdg good"; }
   else { sb.textContent = "SUM不一致"; sb.className = "bdg bad"; }
 
   const clsLabel = CLASSES[cl] ? CLASSES[cl][0] : ("職業" + cl);
@@ -2217,6 +2292,8 @@ function renderAll(){
   $("s_pos").textContent = mapNameShort(getVal(0x9B, 1)) + " (" + getVal(0xA2, 1) + "," + getVal(0xA1, 1) + ")";
 
   const bdgs = [];
+  if (headZero) bdgs.push(["無効 (先頭00H)", "bad", "先頭バイトが 00H のため、ゲーム側では無効（空き枠）として扱われます（名前を入力すると有効化できます）"]);
+  else if (sumBad) bdgs.push(["無効 (SUM不一致)", "bad", "チェックサムが不整合のため、ゲーム側では無効データとして扱われます"]);
   if (isPoison) bdgs.push(["毒", "bad"]);
   if (getVal(0xAE, 1)) bdgs.push(["空腹", "bad"]);
   if (getVal(0xB1, 1) >= 16) bdgs.push([getVal(0xB1, 1) >= 48 ? "眠気(腕1)" : "眠い", "warn"]);
@@ -2226,7 +2303,7 @@ function renderAll(){
   if (getVal(0xFC, 1)) bdgs.push(["クリア済", "good"]);
   if (getVal(0x94, 1) === 0xFF) bdgs.push(["宇宙服", ""]);
   $("s_badges").innerHTML = bdgs.length
-    ? bdgs.map(([t, c]) => `<span class="bdg ${c}">${t}</span>`).join("")
+    ? bdgs.map(([t, c, tip]) => `<span class="bdg ${c}"${tip ? ` title="${tip}"` : ""}>${t}</span>`).join("")
     : `<span class="bdg good">正常</span>`;
 
   $("g_lifeTxt").textContent = (isPoison ? "[毒] " : "") + lifeCur + "/" + lifeMax;
@@ -2240,7 +2317,7 @@ function renderAll(){
   $("g_arm").style.width = Math.min(100, Math.round(defCur * 100 / 255)) + "%";
 
   if (document.activeElement !== $("f_name")){
-    $("f_name").value = empty ? "" : decodeName();
+    $("f_name").value = headZero ? "" : decodeName();
     updateNameMeter();
   }
   setSelectWithFallback($("f_class"), cl);
@@ -2253,7 +2330,7 @@ function renderAll(){
 
   setToggleBtn($("btnFairy"), getVal(0x3B, 1) !== 0);
   setToggleBtn($("btnMonster"), isMon, "怪物", "通常", true);
-  setToggleBtn($("btnClear"), getVal(0xFC, 1) !== 0, "済", "未");
+  setToggleBtn($("btnClear"), getVal(0xFC, 1) !== 0, "クリア済", "未クリア");
   setToggleBtn($("btnPoison"), isPoison, "毒", "正常", true);
   setToggleBtn($("btnHunger"), getVal(0xAE, 1) !== 0, "空腹", "正常", true);
   setToggleBtn($("btnBind"), getVal(0xA8, 1) !== 0, "移動不能", "正常", true);
@@ -2297,7 +2374,9 @@ function renderAll(){
   const storedSum = getVal(0xFF, 1), expectedSum = calcChecksum(curChar);
   $("sumDetailTxt").textContent =
     "チェックサム (+FFH): 格納 " + hex2(storedSum) + "H / 計算値 " + hex2(expectedSum) + "H" +
-    (empty ? "（空き枠のため保存時は維持）" : "（保存時に自動更新）");
+    (headZero
+      ? "（先頭00Hの無効枠のため保存時は維持）"
+      : (sumBad ? "（チェックサム不整合の無効枠のため未編集時は維持）" : "（保存時に自動更新）"));
 
   renderItemList();
   renderChestList();
@@ -2309,7 +2388,8 @@ function renderAll(){
 function copyCharToSlot(){
   if (!workBlock) return;
   let dst = -1;
-  for (let i = 0; i < 4; i++) if (i !== curChar && isEmptyRec(i)){ dst = i; break; }
+  for (let i = 0; i < 4; i++) if (i !== curChar && isHeadZero(i)){ dst = i; break; }
+  if (dst < 0) for (let i = 0; i < 4; i++) if (i !== curChar && !checksumOk(i)){ dst = i; break; }
   const defNum = dst >= 0 ? (dst + 1) : (((curChar + 1) % 4) + 1);
   const ans = prompt("枠 #" + (curChar + 1) + " のデータをどの枠へ複製しますか？ (1〜4)", String(defNum));
   if (ans === null) return;
@@ -2320,7 +2400,7 @@ function copyCharToSlot(){
   }
   const srcB = recBase(curChar), dstB = recBase(n);
   workBlock.copyWithin(dstB, srcB, srcB + 256);
-  workBlock[dstB + 0xA0] = n;
+  if (!isHeadZero(n) && (isRecDirty(n) || checksumOk(n))) workBlock[dstB + 0xA0] = n;
   curChar = n;
   selectedSlot = 0;
   renderAll();
@@ -2331,11 +2411,13 @@ function copyCharToSlot(){
 function swapCharSlots(a, b){
   if (!workBlock || a < 0 || a > 3 || b < 0 || b > 3 || a === b) return;
   const ba = recBase(a), bb = recBase(b);
+  const validA = !isHeadZero(a) && (isRecDirty(a) || checksumOk(a));
+  const validB = !isHeadZero(b) && (isRecDirty(b) || checksumOk(b));
   const tmp = workBlock.slice(ba, ba + 256);
   workBlock.copyWithin(ba, bb, bb + 256);
   workBlock.set(tmp, bb);
-  if (!isAllFF(a)) workBlock[ba + 0xA0] = a;
-  if (!isAllFF(b)) workBlock[bb + 0xA0] = b;
+  if (validB) workBlock[ba + 0xA0] = a;
+  if (validA) workBlock[bb + 0xA0] = b;
   curChar = b;
   selectedSlot = 0;
   renderAll();
@@ -2345,12 +2427,12 @@ function swapCharSlots(a, b){
 
 function deleteCharSlot(){
   if (!workBlock) return;
-  if (!confirm("枠 #" + (curChar + 1) + " のキャラクターデータを削除 (FFH埋め) しますか？")) return;
-  workBlock.fill(0xFF, recBase(curChar), recBase(curChar) + 256);
+  if (!confirm("枠 #" + (curChar + 1) + " のキャラクターデータを無効化（先頭バイトに 00H を書き込み）しますか？")) return;
+  workBlock[recBase(curChar)] = 0x00;
   selectedSlot = 0;
   renderAll();
   loadSelectedSlotToEditor();
-  setStatus("枠 #" + (curChar + 1) + " を削除しました。", "ok");
+  setStatus("枠 #" + (curChar + 1) + " を削除（先頭バイトに 00H を書き込み）しました。", "ok");
 }
 
 // ===== イベント接続 =====
@@ -2380,15 +2462,26 @@ function bindEvents(){
   $("btnSwapNext").addEventListener("click", () => swapCharSlots(curChar, curChar + 1));
   $("btnDelChar").addEventListener("click", deleteCharSlot);
 
-  $("f_name").addEventListener("input", () => {
+  const onNameInput = () => {
     const r = updateNameMeter();
     if (!r.error && workBlock){
       const b = recBase();
       for (let i = 0; i < 16; i++) workBlock[b + i] = i < r.bytes.length ? r.bytes[i] : 0;
       workBlock[b + 0x10] = 0;
+      setStatus("");
       renderAll();
     } else {
       validateAll();
+    }
+  };
+  $("f_name").addEventListener("input", onNameInput);
+  $("f_name").addEventListener("compositionend", onNameInput);
+  $("f_name").addEventListener("blur", () => {
+    if (!workBlock) return;
+    const r = updateNameMeter();
+    if (!r.error){
+      $("f_name").value = isHeadZero(curChar) ? "" : decodeName();
+      updateNameMeter();
     }
   });
 
@@ -2468,6 +2561,7 @@ function bindEvents(){
           else if (off === 0x3E || off === 0x42) recalcWeightStage();
         }
         if (autoRecalcStat && (off === 0x2A || off === 0x40)) recalcCombat();
+        setStatus("");
         renderAll();
       } else {
         validateAll();
@@ -2489,6 +2583,7 @@ function bindEvents(){
         } else if (autoRecalcStat && (off === 0x26 || off === 0x28)){
           recalcCombat();
         }
+        setStatus("");
         renderAll();
       } else {
         validateAll();
@@ -2517,7 +2612,12 @@ function bindEvents(){
   });
   $("btnSlotApply").addEventListener("click", () => {
     if (!workBlock) return;
-    const id = Number($("editItemSel").value);
+    const sel = $("editItemSel");
+    if (sel.selectedIndex < 0 || sel.value === ""){
+      setStatus("アイテムを選択してください。", "err");
+      return;
+    }
+    const id = Number(sel.value);
     if (id === 255){ writeSelectedSlot(0xFF, 0, false); return; }
     const v = Number($("editItemCnt").value);
     const cnt = (Number.isInteger(v) && v >= 0 && v <= 255) ? v : 1;
@@ -2573,7 +2673,9 @@ function openFile(file){
     origBlock = workBlock.slice();
     fileName = file.name;
     curChar = 0;
-    for (let i = 0; i < 4; i++) if (!isEmptyRec(i)){ curChar = i; break; }
+    let foundValid = false;
+    for (let i = 0; i < 4; i++) if (!isHeadZero(i) && checksumOk(i)){ curChar = i; foundValid = true; break; }
+    if (!foundValid) for (let i = 0; i < 4; i++) if (!isHeadZero(i)){ curChar = i; break; }
     selectedSlot = 0;
     selectedHexOff = null;
     hoverHexOff = null;
@@ -2597,7 +2699,9 @@ function openFile(file){
 function download(){
   if (!workBlock || errorCount > 0) return;
   for (let i = 0; i < 4; i++){
-    if (!isAllFF(i)) workBlock[i * 256 + 255] = calcChecksum(i);
+    if (!isHeadZero(i) && (isRecDirty(i) || checksumOk(i))){
+      workBlock[i * 256 + 255] = calcChecksum(i);
+    }
   }
   let out;
   if (fileMode === "pac"){
