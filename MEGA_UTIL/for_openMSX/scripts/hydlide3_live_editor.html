@@ -995,9 +995,9 @@
         <div class="rows">
           <div class="fld">
             <label>マップ <span class="rng">+9B</span></label>
-            <select id="f_mapSel" style="width:15.8em" title="現在いるマップ。ここだけ変えると壁の中などに出ることがあるため、キーや座標も合わせて調整してください"></select>
+            <select id="f_mapSel" style="width:15.8em" title="現在いるマップ。ここだけ変えると壁の中などに出ることがあるため、エリア番号や座標も合わせて調整してください"></select>
           </div>
-          <div class="fld"><label>キー <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3" title="マップ内のどの画面にいるかを示す番号。画面端を移動すると切り替わります"></div>
+          <div class="fld"><label>エリア <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3" title="マップ内のどの画面（エリア）にいるかを示す番号。画面端を移動すると切り替わります"></div>
           <div class="fld"><label>座標Y <span class="rng">+A1</span></label><input type="number" id="f_posY" min="0" max="255" class="w2" title="現在画面内での縦位置（Y座標）。移動できる範囲はおおむね3〜24です"></div>
           <div class="fld"><label>座標X <span class="rng">+A2</span></label><input type="number" id="f_posX" min="0" max="255" class="w2" title="現在画面内での横位置（X座標）。移動できる範囲はおおむね3〜24です"></div>
           <div class="fld">
@@ -1030,7 +1030,7 @@
         <div class="subhead"><span>退避位置 (魔法「移動」・脱出時の帰還先)</span></div>
         <div class="rows">
           <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:15.8em" title="魔法「移動」やダンジョン脱出で戻る先のマップ"></select></div>
-          <div class="fld"><label>キー <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3" title="魔法「移動」などで戻る先の画面番号（キー）"></div>
+          <div class="fld"><label>エリア <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3" title="魔法「移動」などで戻る先のエリア番号"></div>
           <div class="fld"><label>Y <span class="rng">+BB</span></label><input type="number" id="f_savY" min="0" max="255" class="w2" title="魔法「移動」などで戻る先の縦座標（Y）"></div>
           <div class="fld"><label>X <span class="rng">+BC</span></label><input type="number" id="f_savX" min="0" max="255" class="w2" title="魔法「移動」などで戻る先の横座標（X）"></div>
           <div class="fld">
@@ -1118,8 +1118,8 @@
         <div class="rows">
           <div class="fld"><label>キャラ番号 <span class="rng">+A0</span></label><input type="number" id="f_charIdx" min="0" max="3" class="w2" title="セーブスロット番号（0〜3）。宿泊・キャンプ時の保存先枠を決定"></div>
           <div class="fld"><label>移動周期 <span class="rng">+11</span></label><input type="number" id="f_moveSkip" min="0" max="255" class="w3" title="毎ループ+1され、偶数時は移動スキップ・奇数時は(値>>1)と重さレベル(+46)のANDが0のときだけ移動"></div>
-          <div class="fld"><label>直前キー <span class="rng">+9C</span></label><input type="number" id="f_prevKey" min="0" max="255" class="w3" title="直前にいた画面のイベントキー(+9A)の退避値。画面端で引き返したかの判定に使用"></div>
-          <div class="fld"><label>横画面数 <span class="rng">+9E</span></label><input type="number" id="f_mapCols" min="0" max="255" class="w3" title="現在マップの横方向画面数。画面上下端の移動時にキー(+9A)をこの値だけ増減する"></div>
+          <div class="fld"><label>直前エリア <span class="rng">+9C</span></label><input type="number" id="f_prevKey" min="0" max="255" class="w3" title="直前にいた画面のエリア番号(+9A)の退避値。画面端で引き返したかの判定に使用"></div>
+          <div class="fld"><label>横画面数 <span class="rng">+9E</span></label><input type="number" id="f_mapCols" min="0" max="255" class="w3" title="現在マップの横方向画面数。画面上下端の移動時にエリア番号(+9A)をこの値だけ増減する"></div>
           <div class="fld"><label>仮の向き <span class="rng">+A3</span></label><input type="number" id="f_tmpDir" min="0" max="255" class="w2" title="移動判定・イベント時に先行設定される向き（1:上 / 2:下 / 4:左 / 8:右）。確定後に現在の向き(+A4)へ複写"></div>
           <div class="fld"><label>歩行アニメ <span class="rng">+A5</span></label><input type="number" id="f_walkAnim" min="0" max="255" class="w3" title="移動のたびに+1（宇宙マップ除く）。ビット0の偶奇で足踏みパターンを切り替え"></div>
         </div>
@@ -1274,7 +1274,7 @@ const NUMFIELDS = [
   ["f_min",0xB3,1,0,59,"時刻(分)"],
   ["f_days",0xB5,2,0,65535,"経過日数"],
   ["f_oil",0x86,1,0,255,"オイル残量"],
-  ["f_evKey",0x9A,1,0,255,"イベントキー"],
+  ["f_evKey",0x9A,1,0,255,"エリア番号"],
   ["f_posY",0xA1,1,0,255,"座標Y"],
   ["f_posX",0xA2,1,0,255,"座標X"],
   ["f_floor",0xC0,1,0,255,"階数"],
@@ -1282,12 +1282,12 @@ const NUMFIELDS = [
   ["f_spaceX",0xC2,1,0,31,"宇宙座標X"],
   ["f_destY",0xC3,1,0,255,"目的地Y"],
   ["f_destX",0xC4,1,0,255,"目的地X"],
-  ["f_savKey",0xBE,1,0,255,"退避キー"],
+  ["f_savKey",0xBE,1,0,255,"退避エリア番号"],
   ["f_savY",0xBB,1,0,255,"退避座標Y"],
   ["f_savX",0xBC,1,0,255,"退避座標X"],
   ["f_charIdx",0xA0,1,0,3,"キャラ番号"],
   ["f_moveSkip",0x11,1,0,255,"移動周期"],
-  ["f_prevKey",0x9C,1,0,255,"直前キー"],
+  ["f_prevKey",0x9C,1,0,255,"直前エリア番号"],
   ["f_mapCols",0x9E,1,0,255,"横画面数"],
   ["f_tmpDir",0xA3,1,0,255,"仮の向き"],
   ["f_walkAnim",0xA5,1,0,255,"歩行アニメ"],
@@ -1407,7 +1407,7 @@ const OFFSET_DESC = (() => {
   m[0x90]="エレベーター稼働"; m[0x91]="宝箱下の洞窟発見"; m[0x92]="ジムの巻物使用";
   m[0x93]="武器"; m[0x94]="鎧(FF=宇宙服)"; m[0x95]="盾"; m[0x96]="兜";
   m[0x97]="直接攻撃距離"; m[0x98]="飛び道具距離"; m[0x99]="同時発射上限";
-  m[0x9A]="イベント照合キー"; m[0x9B]="マップ識別番号"; m[0x9C]="直前イベントキー";
+  m[0x9A]="エリア番号"; m[0x9B]="マップ識別番号"; m[0x9C]="直前のエリア番号";
   m[0x9E]="マップ横画面数"; m[0x9F]="可視範囲テーブル"; m[0xA0]="プレイ中キャラ番号";
   m[0xA1]="座標Y"; m[0xA2]="座標X"; m[0xA3]="仮の向き"; m[0xA4]="現在の向き"; m[0xA5]="歩行アニメ";
   m[0xA7]="毒フラグ"; m[0xA8]="移動不能フラグ"; m[0xA9]="移動不能中の残入力回数"; m[0xAA]="移動不能中の前回入力方向";
@@ -1415,7 +1415,7 @@ const OFFSET_DESC = (() => {
   m[0xAE]="空腹フラグ"; m[0xAF]="食事経過(L)"; m[0xB0]="食事経過(H)"; m[0xB1]="連続活動時間(時)";
   m[0xB2]="時刻(時)"; m[0xB3]="時刻(分)"; m[0xB4]="周期サブカウンタ"; m[0xB5]="経過日数(L)"; m[0xB6]="経過日数(H)";
   m[0xB8]="連射ウェイト"; m[0xB9]="乱数状態";
-  m[0xBB]="退避座標Y"; m[0xBC]="退避座標X"; m[0xBD]="退避向き"; m[0xBE]="退避キー"; m[0xBF]="退避マップ";
+  m[0xBB]="退避座標Y"; m[0xBC]="退避座標X"; m[0xBD]="退避向き"; m[0xBE]="退避エリア番号"; m[0xBF]="退避マップ";
   m[0xC0]="現在の階数"; m[0xC1]="宇宙座標Y"; m[0xC2]="宇宙座標X"; m[0xC3]="目的地Y"; m[0xC4]="目的地X";
   m[0xED]="転送ポッド扉開放"; m[0xEE]="レーザーバリア解除"; m[0xEF]="宮殿コンピュータ起動";
   for (let i = 0; i < 10; i++) m[0xF0 + i] = "聖なる光 #" + (i + 1);

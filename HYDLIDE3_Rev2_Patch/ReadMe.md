@@ -4,6 +4,13 @@
   - ゲームテキスト取り出しスクリプト `extract_hydlide3_strings.py` を 追加
   - `make_msx?_late.py` から `make_msx?_rev2.py` に ファイル名を変更
 
+## 関連ドキュメント
+
+- [ハイドライド3 中断・再開＆セーブロード支援ユーティリティー説明書](../MEGA_UTIL/README_HYDLIDE3.md)
+- [ハイドライド3 ツール技術詳細・解析メモ](../MEGA_UTIL/README_HYDLIDE3_Details.md)
+- [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](../MEGA_UTIL/ReadMe_hydlide3_pac_editor.md)
+- [ライブエディタ説明書（for openMSX）](../MEGA_UTIL/ReadMe_hydlide3_live_editor.md)
+
 ## ROM
 
 | MSX2版 ロット | ファイル名   | サイズ | SHA-1                                    |

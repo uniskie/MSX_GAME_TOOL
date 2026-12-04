@@ -3,7 +3,11 @@
 openMSX 上で動作している MSX1版 / MSX2版『ハイドライド3』の RAM を、ローカル HTTP サーバとブラウザ UI 経由でリアルタイムに閲覧・編集できるライブエディタです。
 
 - **ソースコード**：[for_openMSX/scripts/](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/for_openMSX/scripts/)
-- **関連ドキュメント**：[ハイドライド3 MSX1版/MSX2版 用ツール説明書](README_HYDLIDE3.md) / [PACセーブデータエディタ説明書](ReadMe_hydlide3_pac_editor.md)
+- **関連ドキュメント**
+  - [ハイドライド3 中断・再開＆セーブロード支援ユーティリティー説明書](README_HYDLIDE3.md)
+  - [ハイドライド3 ツール技術詳細・解析メモ](README_HYDLIDE3_Details.md)
+  - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
+  - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ## ファイル構成
 
