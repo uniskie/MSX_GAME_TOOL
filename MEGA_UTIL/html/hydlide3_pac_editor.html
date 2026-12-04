@@ -561,6 +561,35 @@
     color:var(--val);
   }
 
+  /* 習得魔法 12x1 */
+  .magic-grid{display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:3px}
+  .magic-ind{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    padding:2px 1px;
+    text-align:center;
+    line-height:1.15;
+    font-weight:400;
+    white-space:nowrap;
+    background:var(--win-dark);
+    border:1px solid var(--border-soft);
+    color:var(--muted);
+    cursor:pointer;
+    user-select:none;
+  }
+  .magic-ind .m-num{font-size:9px; opacity:.85}
+  .magic-ind .m-nm{font-size:11px; font-weight:700}
+  .magic-ind.on{
+    border-color:var(--val);
+    background:var(--flag-on-bg);
+    color:var(--val);
+  }
+  .magic-grid .magic-ind:hover{background:var(--win-hover)}
+  .magic-grid .magic-ind.on:hover{background:var(--flag-on-bg); filter:brightness(1.12)}
+  .magic-ind:focus{outline:1px solid var(--accent); outline-offset:-1px}
+
   /* 宝箱40箇所 */
   .chest-list{
     max-height:230px;
@@ -711,7 +740,7 @@
   </div>
 
   <!-- ドロップゾーン（読込後は1行表示に縮小） -->
-  <div id="drop">
+  <div id="drop" title="クリックまたはドラッグ＆ドロップで .pac (8,206B) / .HD3 (1,024B) ファイルを開きます">
     <div class="big" id="dropBig">.pac / .HD3 ファイルをここにドロップ、またはクリックして選択</div>
     <div class="sub" id="dropSub">FMPAC/PAC (8,206B) または HYDLIDE3.BAS 用 .HD3 (1,024B)・ローカル処理のみ</div>
     <input type="file" id="fileInput" accept=".pac,.hd3,.HD3" class="hidden">
@@ -754,22 +783,22 @@
         </div>
       </div>
       <div class="black-win">
-        <div class="gauge-item">
+        <div class="gauge-item" title="現在の体力（Life）と最大値の割合。毒状態のときはゲージの色が変わります">
           <div class="gauge-head"><span>Life</span><span class="sum-val" id="g_lifeTxt">0/0</span></div>
           <div class="gauge-track"><div class="gauge-fill life" id="g_life"></div></div>
           <div class="gauge-scale"></div>
         </div>
-        <div class="gauge-item">
+        <div class="gauge-item" title="現在の攻撃力（最大255）。装備や戦士の石、武器の重さ制限が反映されます">
           <div class="gauge-head"><span>Attack point</span><span class="sum-cyan" id="g_atkTxt">0</span></div>
           <div class="gauge-track"><div class="gauge-fill atk" id="g_atk"></div></div>
           <div class="gauge-scale"></div>
         </div>
-        <div class="gauge-item">
+        <div class="gauge-item" title="現在の魔力（MP）と最大値の割合">
           <div class="gauge-head"><span>Magic point</span><span class="sum-val" id="g_mpTxt">0/0</span></div>
           <div class="gauge-track"><div class="gauge-fill mp" id="g_mp"></div></div>
           <div class="gauge-scale"></div>
         </div>
-        <div class="gauge-item">
+        <div class="gauge-item" title="現在の防御力（最大255）。装備や神の十字架の効果が反映されます">
           <div class="gauge-head"><span>Armor class</span><span class="sum-val" id="g_armTxt">0</span></div>
           <div class="gauge-track"><div class="gauge-fill arm" id="g_arm"></div></div>
           <div class="gauge-scale"></div>
@@ -785,11 +814,11 @@
 
     <!-- 5タブ -->
     <div class="tabs">
-      <button class="tab sel" data-tab="status">ステータス</button>
-      <button class="tab" data-tab="equip">装備・所持</button>
-      <button class="tab" data-tab="world">探索・状態</button>
-      <button class="tab" data-tab="progress">進行・入手</button>
-      <button class="tab" data-tab="detail">詳細・Hex</button>
+      <button class="tab sel" data-tab="status" title="名前・職業・レベル・体力・魔力・経験値・能力値・重量上限を編集します">ステータス</button>
+      <button class="tab" data-tab="equip" title="装備品・攻撃範囲・所持品20枠・重量・金貨を編集します">装備・所持</button>
+      <button class="tab" data-tab="world" title="状態異常・時刻・ランプ・現在位置・帰還先を編集します">探索・状態</button>
+      <button class="tab" data-tab="progress" title="イベント進行フラグ・聖なる光・宝箱などの入手状況を編集します">進行・入手</button>
+      <button class="tab" data-tab="detail" title="内部ワークの確認・変更や、256バイトのHexダンプを表示します">詳細・Hex</button>
     </div>
 
     <!-- タブ1: ステータス -->
@@ -802,11 +831,11 @@
               <span>名前 <span class="rng">+00</span></span>
               <span class="meter" id="nameMeter">0.0/8.0 (0/16B)</span>
             </label>
-            <input type="text" id="f_name" class="wname">
+            <input type="text" id="f_name" class="wname" title="キャラクター名。半角0.5・全角1文字で8文字幅まで（最大16バイト）。濁点・半濁点は直前文字と結合し1文字扱い">
           </div>
           <div class="fld">
             <label>職業 <span class="rng">+13</span></label>
-            <select id="f_class" style="width:11.5em"></select>
+            <select id="f_class" style="width:11.5em" title="現在の職業。通常はLv5とLv15で自動クラスチェンジします（職業による装備制限はありません）"></select>
           </div>
           <div class="fld">
             <label>初期職業 <span class="rng">+3D</span> <span id="initClassHint" class="rng"></span></label>
@@ -814,22 +843,22 @@
           </div>
         </div>
         <div class="rows">
-          <div class="fld"><label>レベル <span class="rng">+12</span></label><input type="number" id="f_level" min="0" max="255" class="w3"></div>
+          <div class="fld"><label>レベル <span class="rng">+12</span></label><input type="number" id="f_level" min="0" max="255" class="w3" title="現在のレベル（0〜255）。魔法「治癒」の回復量・空腹ダメージ・ソーマの杯の復活量に影響（Lv21以降は成長幅低下）"></div>
           <div class="fld"><label>魔法Lv <span class="rng">+24</span></label><input type="number" id="f_magicLv" min="0" max="12" class="w2" title="習得済み魔法の数（0〜12）。5以上で宝箱の魔法解除（調査）が使用可能"></div>
           <div class="fld">
             <label>妖精 <span class="rng">+3B</span></label>
-            <button id="btnFairy" class="mini">OFF</button>
+            <button id="btnFairy" class="mini" title="妖精同行フラグ。ONにすると妖精が同行している状態になり、終盤のガイザック戦へ進めるようになります">OFF</button>
           </div>
           <div class="fld">
             <label>怪物 <span class="rng">+3C (5–24)</span></label>
             <div class="inline-row">
-              <button id="btnMonster" class="mini">OFF</button>
-              <input type="number" id="f_monsterVal" min="0" max="255" class="w2" title="作成時は5〜24が格納(0以外で怪物扱い)">
+              <button id="btnMonster" class="mini" title="隠し職業「怪物」フラグ。ON時は職業が「怪物」表示になりLv5・Lv15でクラスチェンジしません（作成時に確率でなると体力が増えますが、途中からONにしても増えません）">OFF</button>
+              <input type="number" id="f_monsterVal" min="0" max="255" class="w2" title="怪物の内部値（0で通常、1以上で怪物扱い）。作成時は5〜24が入ります">
             </div>
           </div>
           <div class="fld">
             <label>クリア済 <span class="rng">+FC/FB</span></label>
-            <button id="btnClear" class="mini">未クリア</button>
+            <button id="btnClear" class="mini" title="ゲームクリア済みフラグ。ONにすると森の街の銀行でサウンドテストが遊べるようになります">未クリア</button>
           </div>
         </div>
       </div>
@@ -837,11 +866,11 @@
       <div class="win">
         <div class="win-title">体力・魔力・精神力・経験値</div>
         <div class="rows">
-          <div class="fld"><label>体力(現在) <span class="rng">+16</span></label><input type="number" id="f_lifeCur" min="0" max="65535" class="w5"></div>
-          <div class="fld"><label>体力(最大) <span class="rng">+14</span></label><input type="number" id="f_lifeMax" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>体力(現在) <span class="rng">+16</span></label><input type="number" id="f_lifeCur" min="0" max="65535" class="w5" title="現在の体力（Life）。0でゲームオーバー。通常戦では256以上あると敵から受けるダメージが2倍になります"></div>
+          <div class="fld"><label>体力(最大) <span class="rng">+14</span></label><input type="number" id="f_lifeMax" min="0" max="65535" class="w5" title="体力の最大値。回復時の上限値になり、クリア時の認定コードにも記録されます"></div>
           <div class="fld"><label>危険体力 <span class="rng">+18</span></label><input type="number" id="f_lifeDng" min="0" max="65535" class="w5" title="Lv20以下の体力成長基準値。現在体力が「危険体力÷2+1」未満で危険表示、光線銃(×10)/振動波(×2)の基準"></div>
-          <div class="fld"><label>魔力(現在) <span class="rng">+20</span></label><input type="number" id="f_mpCur" min="0" max="65535" class="w5"></div>
-          <div class="fld"><label>魔力(最大) <span class="rng">+1E</span></label><input type="number" id="f_mpMax" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>魔力(現在) <span class="rng">+20</span></label><input type="number" id="f_mpCur" min="0" max="65535" class="w5" title="現在の魔力（MP）。魔法を使うと消費します。最大MPが0のときは薬草を使っても回復しません"></div>
+          <div class="fld"><label>魔力(最大) <span class="rng">+1E</span></label><input type="number" id="f_mpMax" min="0" max="65535" class="w5" title="魔力の最大値。強盗は初期値が0のため、魔法を使うにはここを増やす必要があります"></div>
           <div class="fld"><label>MP増加基準 <span class="rng">+22 (2B)</span></label><input type="number" id="f_mpGrow" min="0" max="65535" class="w5" title="Lv20以下のレベルアップ時に最大MPを増やす基準値（幸運基礎値で揺らぐ）"></div>
         </div>
         <div class="rows">
@@ -851,12 +880,12 @@
           </div>
           <div class="fld">
             <label>経験値 <span class="rng">+35 (999999超は表示崩れ)</span></label>
-            <input type="number" id="f_exp" min="0" max="16777215" class="w8">
+            <input type="number" id="f_exp" min="0" max="16777215" class="w8" title="所持している経験値。寺院でのレベルアップや魔道師の館での魔法習得に使います（999,999を超えると表示が崩れます）">
           </div>
           <div class="fld">
             <label>次Lv必要EXP <span class="rng">+38</span></label>
             <div class="inline-row">
-              <input type="number" id="f_nextExp" min="0" max="65535" class="w5">
+              <input type="number" id="f_nextExp" min="0" max="65535" class="w5" title="次のレベルアップに必要な経験値。寺院でレベルアップすると「現在Lv²×100」（上限65,535）に更新されます">
               <button id="btnCalcExp" class="mini" title="現在レベルから Lv²×100 (上限65535) を計算">計算</button>
             </div>
           </div>
@@ -897,9 +926,17 @@
           <span style="font-weight:700;padding-bottom:3px">重量 <span class="rng">(g)</span></span>
           <div class="fld"><label>持てる重量 <span class="rng">+3E</span></label><input type="number" id="f_wHaveStat" min="0" max="65535" class="w5" title="腕力(現在)×140g。総重量がこれ以上になると超過分に応じて重さレベルが上昇"></div>
           <div class="fld"><label>使いこなす重量 <span class="rng">+40</span></label><input type="number" id="f_wMasterStat" min="0" max="65535" class="w5" title="腕力(現在)×42+500g。装備武器の重さがこれ以上だと超過500gごとに現在攻撃値が半減"></div>
-          <div class="fld"><label>重さレベル <span class="rng">+46</span></label><div class="inline-row"><input type="number" id="f_wStageStat" min="0" max="255" class="w3" title="0:通常(1/2) / 1:軽超過(1/4) / 3:中超過(1/8) / 255:重超過(1/256)"><button id="btnWeightLv0Stat" class="mini" title="重さレベルを0（移動速度ペナルティなし）にする">→0</button></div></div>
-          <span id="statWeightRef" style="color:var(--accent);font-size:11px;padding-bottom:3px">総重量: 0g (0%)</span>
+          <div class="fld"><label>重さレベル <span class="rng">+46</span></label><div class="inline-row"><input type="number" id="f_wStageStat" min="0" max="255" class="w3" title="荷物の重さによる移動速度の低下段階（0:通常 / 1:やや遅い / 3:かなり遅い / 255:ほぼ動けない）"><button id="btnWeightLv0Stat" class="mini" title="重さレベルを0（移動速度ペナルティなし）にする">→0</button></div></div>
+          <span id="statWeightRef" style="color:var(--accent);font-size:11px;padding-bottom:3px" title="所持品と金貨の現在の総重量と、持てる重量に対する割合（100%以上で移動が遅くなります）">総重量: 0g (0%)</span>
         </div>
+      </div>
+
+      <div class="win">
+        <div class="win-title">
+          <span>習得した魔法 <span class="rng">+24</span></span>
+          <span class="sub" id="magicCountTxt" title="魔法Lv（+24H）に連動。魔法をクリックするとそのレベルまで習得します">習得: 0 / 12</span>
+        </div>
+        <div class="magic-grid" id="magicGrid"></div>
       </div>
     </div>
 
@@ -920,7 +957,7 @@
         </div>
         <div class="grid4">
           <div class="fld" style="align-items:stretch"><label>武器 <span class="rng">+93</span></label><select id="f_weapon" title="装備中の武器を変更します"></select></div>
-          <div class="fld" style="align-items:stretch"><label>鎧 <span class="rng">+94 (FF=宇宙服)</span></label><select id="f_armor" title="1〜6:通常鎧 / 255(FFH):宇宙服（防御+40固定・盾兜と排他・機敏計算は5kg換算）"></select></div>
+          <div class="fld" style="align-items:stretch"><label>鎧 <span class="rng">+94 (FF=宇宙服)</span></label><select id="f_armor" title="通常の鎧、または宇宙服を装備します。宇宙服は防御+40で盾・兜と同時装備不可（機敏さの計算では5kg扱い）"></select></div>
           <div class="fld" style="align-items:stretch"><label>盾 <span class="rng">+95</span></label><select id="f_shield" title="装備中の盾を変更します（宇宙服装備中は装備不可／自動解除）"></select></div>
           <div class="fld" style="align-items:stretch"><label>兜 <span class="rng">+96</span></label><select id="f_helmet" title="装備中の兜を変更します（宇宙服装備中は装備不可／自動解除）"></select></div>
         </div>
@@ -928,7 +965,7 @@
           <div class="fld"><label>直接攻撃距離 <span class="rng">+97</span></label><input type="number" id="f_dirLen" min="0" max="255" class="w3" title="近接武器のリーチ（半キャラ単位、未装備時1）"></div>
           <div class="fld"><label>飛び道具距離 <span class="rng">+98</span></label><input type="number" id="f_flyLen" min="0" max="255" class="w3" title="飛び道具の射程（半キャラ単位、未装備・近接専用は0、偉大な弓は99）"></div>
           <div class="fld"><label>同時発射上限 <span class="rng">+99</span></label><input type="number" id="f_maxBullets" min="0" max="255" class="w3" title="画面上に同時存在できるプレイヤー飛び道具の最大数（最大3）"></div>
-          <div class="fld"><label>連射ウェイト <span class="rng">+B8</span></label><input type="number" id="f_rapidWait" min="0" max="255" class="w3" title="連続攻撃の待機ループ数（通常10、戦士の石使用中で0＝連射可）"></div>
+          <div class="fld"><label>連射ウェイト <span class="rng">+B8</span></label><input type="number" id="f_rapidWait" min="0" max="255" class="w3" title="次の攻撃を出せるまでの待ち時間（通常10、戦士の石の使用中は0になり連射可能）"></div>
         </div>
       </div>
 
@@ -943,27 +980,27 @@
             </label>
           </div>
           <div class="edit-row">
-            <select id="editCat" style="flex:0 0 102px">
+            <select id="editCat" style="flex:0 0 102px" title="書き換え候補のアイテムを種類（武器・防具・回復/道具・貴重品）で絞り込みます">
               <option value="all">すべて</option>
               <option value="weapon">武器</option>
               <option value="armor">防具</option>
               <option value="consumable">回復・道具</option>
               <option value="key">貴重品</option>
             </select>
-            <input type="text" id="editFilter" placeholder="絞り込み...">
+            <input type="text" id="editFilter" placeholder="絞り込み..." title="アイテム番号・日本語名・英語名の一部で書き換え候補を絞り込みます">
             <button id="btnSlotUp" title="1つ上と入替">↑</button>
             <button id="btnSlotDown" title="1つ下と入替">↓</button>
           </div>
           <div class="edit-row">
-            <select id="editItemSel"></select>
+            <select id="editItemSel" title="選択中の枠に設定するアイテムを選びます（「空欄」で枠を空にできます）"></select>
           </div>
           <div class="edit-row">
-            <span style="font-size:11.5px">個数</span>
-            <input type="number" id="editItemCnt" value="1" min="0" max="255" class="w3">
-            <label class="chk-inline"><input type="checkbox" id="editItemUse">使用中</label>
+            <span style="font-size:11.5px" title="選択中の枠の所持数（0〜255）。総重量の計算にも反映されます">個数</span>
+            <input type="number" id="editItemCnt" value="1" min="0" max="255" class="w3" title="選択中の枠の所持数（0〜255）。総重量の計算にも反映されます">
+            <label class="chk-inline" title="装備中・使用中フラグ。ソーマの杯・神の十字架・戦士の石・雲の石などはONにして効果を発揮します"><input type="checkbox" id="editItemUse">使用中</label>
             <span style="flex:1"></span>
-            <button id="btnSlotApply" class="active">書き換え</button>
-            <button id="btnSlotClear" class="warn">空欄</button>
+            <button id="btnSlotApply" class="active" title="上の内容で選択中の所持品枠を書き換えます（装備中アイテムを上書きすると装備欄も連動解除）">書き換え</button>
+            <button id="btnSlotClear" class="warn" title="選択中の所持品枠を空欄にします（装備中アイテムを消した場合は装備欄も自動解除）">空欄</button>
           </div>
         </div>
       </div>
@@ -977,11 +1014,11 @@
           <div class="fld"><label>持てる重量 <span class="rng">+3E</span></label><input type="number" id="f_wHave" min="0" max="65535" class="w5" title="腕力(現在)×140g。総重量がこれ以上になると超過分に応じて重さレベルが上昇"></div>
           <div class="fld"><label>使いこなす重量 <span class="rng">+40</span></label><input type="number" id="f_wMaster" min="0" max="65535" class="w5" title="腕力(現在)×42+500g。装備武器の重さがこれ以上だと超過500gごとに現在攻撃値が半減"></div>
           <div class="fld"><label>総重量 <span class="rng">+42</span></label><input type="number" id="f_wAll" min="0" max="65535" class="w5" title="所持品20枠と金貨(1枚10g)の合計重量。持てる重量以上になると移動が遅くなる"></div>
-          <div class="fld"><label>重さレベル <span class="rng">+46</span></label><div class="inline-row"><input type="number" id="f_wStage" min="0" max="255" class="w3" title="0:通常(1/2) / 1:軽超過(1/4) / 3:中超過(1/8) / 255:重超過(1/256)"><button id="btnWeightLv0" class="mini" title="重さレベルを0（移動速度ペナルティなし）にする">→0</button></div></div>
+          <div class="fld"><label>重さレベル <span class="rng">+46</span></label><div class="inline-row"><input type="number" id="f_wStage" min="0" max="255" class="w3" title="荷物の重さによる移動速度の低下段階（0:通常 / 1:やや遅い / 3:かなり遅い / 255:ほぼ動けない）"><button id="btnWeightLv0" class="mini" title="重さレベルを0（移動速度ペナルティなし）にする">→0</button></div></div>
         </div>
         <div class="rows">
           <div class="fld" style="flex:1;min-width:140px;align-items:stretch">
-            <div class="wbar-wrap">
+            <div class="wbar-wrap" title="持てる重量に対する総重量の割合（赤で超過・黄色の縦線が使いこなす重量の目安）">
               <div class="wbar-txt" id="wbarPct">重量 0%</div>
               <div class="wbar-track">
                 <div class="wbar-fill" id="wbarFill"></div>
@@ -994,7 +1031,7 @@
           <div class="fld"><label>$10金貨 <span class="rng">+83</span></label><input type="number" id="f_c10" min="0" max="255" class="w3" title="1枚10gとして総重量に加算（最大255枚）"></div>
           <div class="fld"><label>$100金貨 <span class="rng">+84</span></label><input type="number" id="f_c100" min="0" max="255" class="w3" title="1枚10gとして総重量に加算（最大255枚）"></div>
           <div class="fld"><label>$1000金貨 <span class="rng">+85</span></label><input type="number" id="f_c1000" min="0" max="255" class="w3" title="1枚10gとして総重量に加算（最大255枚）"></div>
-          <div class="fld" style="flex:1;align-items:flex-end"><label>合計金額</label><div class="gold-box" id="goldTotalTxt">$0</div></div>
+          <div class="fld" style="flex:1;align-items:flex-end"><label>合計金額</label><div class="gold-box" id="goldTotalTxt" title="所持している$10・$100・$1000金貨の合計金額（最大$283,050）">$0</div></div>
         </div>
       </div>
     </div>
@@ -1004,32 +1041,32 @@
       <div class="win">
         <div class="win-title">
           <span>状態異常・生活</span>
-          <button id="btnCureAll" class="mini active">状態異常を全解除</button>
+          <button id="btnCureAll" class="mini active" title="毒・空腹・食事経過・活動時間（眠気）・移動不能・魔法封印をすべて解除します">状態異常を全解除</button>
         </div>
         <div class="rows" style="align-items:flex-start">
-          <div class="fld"><label>毒 <span class="rng">+A7</span></label><button id="btnPoison" class="mini">OFF</button></div>
-          <div class="fld"><label>空腹 <span class="rng">+AE</span></label><button id="btnHunger" class="mini">OFF</button></div>
+          <div class="fld"><label>毒 <span class="rng">+A7</span></label><button id="btnPoison" class="mini" title="毒状態フラグ。一定時間ごとに体力が1ずつ減りLifeゲージの色が変わります（解毒剤・魔法「解毒」で解除）">OFF</button></div>
+          <div class="fld"><label>空腹 <span class="rng">+AE</span></label><button id="btnHunger" class="mini" title="空腹状態フラグ。ONの間はゲーム内16分ごとにレベル分の体力ダメージを受けます（食料使用・宿泊で解除）">OFF</button></div>
           <div class="fld"><label>食事経過 <span class="rng">+AF</span></label><input type="number" id="f_mealCnt" min="0" max="65535" class="w5" title="1分ごとに+1。360(6時間)で食料を自動消費、食料なしだと空腹になり以後16分ごとにレベル分ダメージ"><span class="rng">(360分で空腹)</span></div>
           <div class="fld"><label>活動時間 <span class="rng">+B1</span></label><input type="number" id="f_awake" min="0" max="255" class="w3" title="1時間ごとに+1。16時間以上で「眠い」＆実効腕力低下、48時間以上で実効腕力1（宿泊・キャンプで0）"><span class="rng">(16h以上で眠い)</span></div>
-          <div class="fld"><label>移動不能 <span class="rng">+A8</span></label><button id="btnBind" class="mini">OFF</button></div>
+          <div class="fld"><label>移動不能 <span class="rng">+A8</span></label><button id="btnBind" class="mini" title="トリモチ罠による移動不能フラグ。ON時は残入力回数20を設定（方向入力20回または魔法「移動」で解除）">OFF</button></div>
           <div class="fld"><label>残入力回数 <span class="rng">+A9</span></label><input type="number" id="f_bindCnt" min="0" max="255" class="w3" title="移動不能を解除するまでに必要な残り方向入力回数（発生時20）"></div>
-          <div class="fld"><label>魔法封印 <span class="rng">+AB</span></label><input type="number" id="f_silence" min="0" max="255" class="w3" title="0以外の間は魔法使用不可（毎分-1、幻聴の罠で1が設定される）"></div>
+          <div class="fld"><label>魔法封印 <span class="rng">+AB</span></label><input type="number" id="f_silence" min="0" max="255" class="w3" title="魔法封印の残り時間（分）。1以上の間は魔法が使えません（毎分1減少、幻聴の罠で1になります）"></div>
         </div>
       </div>
 
       <div class="win">
         <div class="win-title">時刻・経過日数・ランプ</div>
         <div class="rows">
-          <div class="fld"><label>時 <span class="rng">+B2</span></label><input type="number" id="f_hour" min="0" max="23" class="w2"></div>
-          <div class="fld"><label>分 <span class="rng">+B3</span></label><input type="number" id="f_min" min="0" max="59" class="w2"></div>
-          <div class="fld"><label>経過日数 <span class="rng">+B5 (2B)</span></label><input type="number" id="f_days" min="0" max="65535" class="w5"></div>
+          <div class="fld"><label>時 <span class="rng">+B2</span></label><input type="number" id="f_hour" min="0" max="23" class="w2" title="ゲーム内の時刻（0〜23時）。20時〜翌4時台は夜になり、店が閉まるほか防御力と機敏さが半分になります"></div>
+          <div class="fld"><label>分 <span class="rng">+B3</span></label><input type="number" id="f_min" min="0" max="59" class="w2" title="ゲーム内の時刻（0〜59分）。ウィンドウを閉じて行動している間だけ進みます"></div>
+          <div class="fld"><label>経過日数 <span class="rng">+B5 (2B)</span></label><input type="number" id="f_days" min="0" max="65535" class="w5" title="冒険開始からの経過日数。宿屋・キャンプ・魔法「移動」や0時またぎで増え、クリア時の認定コードにも記録されます"></div>
         </div>
         <div class="rows">
           <div class="fld"><label>オイル残量 <span class="rng">+86</span></label><input type="number" id="f_oil" min="0" max="255" class="w3" title="ランプ点灯中は4分ごとに-1（通常・スーパーとも消費速度は同じ）。20未満で警告、0で消灯"></div>
           <div class="fld"><label>スーパーオイル <span class="rng">+87</span></label><button id="btnSuperOil" class="mini" title="ランプ点灯時の可視範囲を切り替え（通常:1キャラ分 / スーパー:2キャラ分）">OFF</button></div>
           <div class="fld">
             <label>可視範囲 <span class="rng">+9F</span></label>
-            <select id="f_sight" style="width:11.5em" title="暗い洞窟（慰霊・禁断の洞窟）での可視範囲テーブル切替">
+            <select id="f_sight" style="width:11.5em" title="慰霊・禁断の洞窟など暗い場所での視界の広さを切り替えます">
               <option value="0">0: 全体</option>
               <option value="1">1: スーパーオイル</option>
               <option value="2">2: オイル</option>
@@ -1042,13 +1079,13 @@
       <div class="win">
         <div class="win-title">現在位置・宇宙・退避位置</div>
         <div class="rows">
-          <div class="fld"><label>マップ <span class="rng">+9B</span></label><select id="f_mapSel" style="width:15.8em"></select></div>
-          <div class="fld"><label>キー <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3" title="マップ内の現在画面番号（イベント照合キー）。画面端移動で±1または±横画面数だけ変化"></div>
-          <div class="fld"><label>座標Y <span class="rng">+A1</span></label><input type="number" id="f_posY" min="0" max="255" class="w2"></div>
-          <div class="fld"><label>座標X <span class="rng">+A2</span></label><input type="number" id="f_posX" min="0" max="255" class="w2"></div>
+          <div class="fld"><label>マップ <span class="rng">+9B</span></label><select id="f_mapSel" style="width:15.8em" title="現在いるマップ。ここだけ変えると壁の中などに出ることがあるため、キーや座標も合わせて調整してください"></select></div>
+          <div class="fld"><label>キー <span class="rng">+9A</span></label><input type="number" id="f_evKey" min="0" max="255" class="w3" title="マップ内のどの画面にいるかを示す番号。画面端を移動すると切り替わります"></div>
+          <div class="fld"><label>座標Y <span class="rng">+A1</span></label><input type="number" id="f_posY" min="0" max="255" class="w2" title="現在画面内での縦位置（Y座標）。移動できる範囲はおおむね3〜24です"></div>
+          <div class="fld"><label>座標X <span class="rng">+A2</span></label><input type="number" id="f_posX" min="0" max="255" class="w2" title="現在画面内での横位置（X座標）。移動できる範囲はおおむね3〜24です"></div>
           <div class="fld">
             <label>向き <span class="rng">+A4</span></label>
-            <select id="f_dir" style="width:4.8em">
+            <select id="f_dir" style="width:4.8em" title="向いている方向。マッドドラゴンやガイザックへの攻撃は「上」向きのときだけ当たります">
               <option value="1">1:上</option>
               <option value="2">2:下</option>
               <option value="4">4:左</option>
@@ -1059,29 +1096,29 @@
         </div>
         <div class="rows">
           <div class="fld">
-            <label>宇宙座標 Y / X <span class="rng">+C1 / +C2</span></label>
+            <label title="宇宙空間マップでの現在座標 Y / X（0〜31）。宇宙コンパスで確認できます">宇宙座標 Y / X <span class="rng">+C1 / +C2</span></label>
             <div class="inline-row">
-              <input type="number" id="f_spaceY" min="0" max="31" class="w2" title="宇宙Y (+C1H)">
-              <input type="number" id="f_spaceX" min="0" max="31" class="w2" title="宇宙X (+C2H)">
+              <input type="number" id="f_spaceY" min="0" max="31" class="w2" title="宇宙空間マップでの現在の縦座標（0〜31）。宇宙コンパスで確認できます">
+              <input type="number" id="f_spaceX" min="0" max="31" class="w2" title="宇宙空間マップでの現在の横座標（0〜31）。宇宙コンパスで確認できます">
             </div>
           </div>
           <div class="fld">
-            <label>目的地 Y / X <span class="rng">+C3 / +C4</span></label>
+            <label title="宇宙空間での目的地の座標 Y / X。現在座標が一致する場所に宇宙船が現れます">目的地 Y / X <span class="rng">+C3 / +C4</span></label>
             <div class="inline-row">
-              <input type="number" id="f_destY" min="0" max="255" class="w3" title="目的地Y (+C3H)">
-              <input type="number" id="f_destX" min="0" max="255" class="w3" title="目的地X (+C4H)">
+              <input type="number" id="f_destY" min="0" max="255" class="w3" title="宇宙空間での目的地の縦座標。宇宙の現在座標が一致すると宇宙船に入れます">
+              <input type="number" id="f_destX" min="0" max="255" class="w3" title="宇宙空間での目的地の横座標。宇宙の現在座標が一致すると宇宙船に入れます">
             </div>
           </div>
         </div>
         <div class="subhead"><span>退避位置 (魔法「移動」・脱出時の帰還先)</span></div>
         <div class="rows">
-          <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:15.8em"></select></div>
-          <div class="fld"><label>キー <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3"></div>
-          <div class="fld"><label>Y <span class="rng">+BB</span></label><input type="number" id="f_savY" min="0" max="255" class="w2"></div>
-          <div class="fld"><label>X <span class="rng">+BC</span></label><input type="number" id="f_savX" min="0" max="255" class="w2"></div>
+          <div class="fld"><label>退避マップ <span class="rng">+BF</span></label><select id="f_savMapSel" style="width:15.8em" title="魔法「移動」やダンジョン脱出で戻る先のマップ"></select></div>
+          <div class="fld"><label>キー <span class="rng">+BE</span></label><input type="number" id="f_savKey" min="0" max="255" class="w3" title="魔法「移動」などで戻る先の画面番号（キー）"></div>
+          <div class="fld"><label>Y <span class="rng">+BB</span></label><input type="number" id="f_savY" min="0" max="255" class="w2" title="魔法「移動」などで戻る先の縦座標（Y）"></div>
+          <div class="fld"><label>X <span class="rng">+BC</span></label><input type="number" id="f_savX" min="0" max="255" class="w2" title="魔法「移動」などで戻る先の横座標（X）"></div>
           <div class="fld">
             <label>向き <span class="rng">+BD</span></label>
-            <select id="f_savDir" style="width:4.8em">
+            <select id="f_savDir" style="width:4.8em" title="マップ移動前に保存された向き。帰還時は反対向きになって復帰します">
               <option value="1">1:上</option>
               <option value="2">2:下</option>
               <option value="4">4:左</option>
@@ -1099,7 +1136,7 @@
         <div class="rows" style="margin-bottom:6px">
           <div class="fld">
             <label>ドラゴンの牙進行 <span class="rng">+88</span></label>
-            <select id="f_dragon" style="width:16em">
+            <select id="f_dragon" style="width:16em" title="ドラゴンの牙イベントの進行度。「完了」にすると水のお城の宝物庫の宝を自由に取れるようになります">
               <option value="0">0: 未発生</option>
               <option value="1">1: マッドドラゴン撃破</option>
               <option value="2">2: 完了 (宝物庫許可)</option>
@@ -1117,8 +1154,8 @@
           <span>聖なる光 (禁断の洞窟 10箇所) <span class="rng">+F0–FA</span></span>
           <div class="inline-row">
             <span class="sub" id="lightCountTxt">達成: 0 / 10</span>
-            <button id="btnLightsAll" class="mini active">全ON</button>
-            <button id="btnLightsNone" class="mini warn">全OFF</button>
+            <button id="btnLightsAll" class="mini active" title="禁断の洞窟の聖なる光（全10箇所）をすべて点灯済みにし、達成数を10にします">全ON</button>
+            <button id="btnLightsNone" class="mini warn" title="禁断の洞窟の聖なる光（全10箇所）をすべて未点灯にし、達成数を0にします">全OFF</button>
           </div>
         </div>
         <div class="light-grid" id="lightGrid"></div>
@@ -1130,7 +1167,7 @@
           <span class="sub" id="chestCountTxt">0 / 40</span>
         </div>
         <div class="edit-row" style="margin-bottom:5px">
-          <select id="chestAreaFilter" style="flex:1"></select>
+          <select id="chestAreaFilter" style="flex:1" title="一覧に表示するエリアを絞り込みます（右の一括ボタンも表示中のエリアにのみ効きます）"></select>
           <button id="btnChestAllOn" class="mini" title="選択中エリアの項目を全て入手済にする">全て入手済</button>
           <button id="btnChestAllOff" class="mini warn" title="選択中エリアの項目を全て未入手にする">全て未入手</button>
         </div>
@@ -1156,7 +1193,7 @@
           <div class="fld"><label>乱数状態 <span class="rng">+B9</span></label><input type="number" id="f_rndState" min="0" max="255" class="w3" title="乱数生成ルーチンが読み書きする状態値（エンディング認定コードの鍵にも使用）"></div>
           <div class="fld"><label>MSX2乱数 <span class="rng">+FD (2B)</span></label><input type="number" id="f_msx2Rnd" min="0" max="65535" class="w5" title="MSX2版の乱数ルーチンが参照する2バイトカウンタ（MSX1版では未使用）"></div>
         </div>
-        <div class="note" id="sumDetailTxt">チェックサム (+FFH): 格納 --H / 計算値 --H（保存時に自動更新）</div>
+        <div class="note" id="sumDetailTxt" title="現在選択中キャラのチェックサム状態。有効な枠は保存時に自動再計算されます">チェックサム (+FFH): 格納 --H / 計算値 --H（保存時に自動更新）</div>
       </div>
 
       <div class="win">
@@ -1199,6 +1236,21 @@ const DAKU_REV = Object.fromEntries(Object.entries(DAKU).map(([k, v]) => [v, k])
 const CLASSES = [
   ["戦士","Fighter"],["強盗","Robber"],["僧侶","Priest"],["修道士","Monk"],
   ["強者","Warrior"],["盗賊","Thief"],["僧正","Bishop"],["僧正","Bishop"],["英雄","Hero"]
+];
+
+const MAGICS = [
+  ["幻覚","Revolve",5,"自分と画面内の敵全員の向きを回転させ、180度反転させます"],
+  ["解毒","Detoxication",5,"毒状態を回復します"],
+  ["治癒","Cure",15,"体力を回復します（回復量は「(レベル-1)×4+10」、最大256）"],
+  ["深度","Depth",5,"現在の地名や、地上・地下の階層を表示します"],
+  ["調査","Inspection",10,"宝箱の罠を魔法で解除するときに自動で発動します（直接唱えても効果なし）"],
+  ["移動","Transfer",30,"移動不能を解除して退避先（ダンジョン入口など）へ戻ります（一部マップでは無効・経過日数+1）"],
+  ["恐怖","Terror",7,"画面内の敵全員の防御力を10下げます（重ねがけ可能）"],
+  ["幻惑","Cloud",7,"画面内の敵全員の攻撃力を10下げます（重ねがけ可能）"],
+  ["睡眠","Sleep",10,"画面内の敵全員の移動を止めます（射程内にいると攻撃は受けます）"],
+  ["防衛","Protect",10,"一定時間、敵から受ける基本ダメージを10軽減します（重ねがけ可能）"],
+  ["攻撃","Enhance",20,"一定時間、攻撃の命中率を上げ通常戦の与ダメージを+12します（重ねがけ可能）"],
+  ["無敵","Max-power",30,"一定時間、敵の攻撃をすべて回避します（罠ダメージは防げません）"]
 ];
 
 const ITEMS_JP = ["ナイフ","短剣","長剣","聖なる剣","銀製の剣","炎の剣","光の剣","スリング","やり","小型の弓","偉大な弓","こん棒","オノ","戦闘用のオノ","革の服","鎖かたびら","鋼製のヨロイ","銀製のヨロイ","魔法のヨロイ","妖精のヨロイ","盾","精神の盾","鋼製の盾","命の盾","妖精の盾","かぶと","和風かぶと","星飾りのかぶと","妖精のかぶと","体力回復剤","解毒剤","薬草","+3体力回復剤","+5体力回復剤","完全体力回復剤","ソーマの杯","まやかしの薬","両替機","神の十字架","戦士の石","キャンプの道具","真夜中の目","魔法のお守り","食料","ランプ","オイル","スーパーオイル","$10金貨","$100金貨","$1000金貨","VIPカード","ニベアんクリーム","熱田神宮のお守り","由美ちゃん人形","T&Eパック","おどレーター","漬物の石","太陽のオイル","ドラゴンの牙","ジムの巻物","暗証カード","雲の石","角笛","バラリスの像","出口のお守り","宇宙コンパス","宇宙服","次元のお守り","聖水"];
@@ -1274,22 +1326,22 @@ const EQUIPS = [
 ];
 
 const STORY_FLAGS = [
-  ["暗証カード入手済",0x89,1],
-  ["T&Eパック使用済",0x8F,1],
-  ["エレベーター稼働",0x90,1],
-  ["宝箱下の洞窟発見",0x91,1],
-  ["ジムの巻物使用済",0x92,1],
-  ["転送ポッド扉開放",0xED,1],
-  ["レーザーバリア解除",0xEE,1],
-  ["宮殿コンピュータ起動",0xEF,1]
+  ["暗証カード入手済",0x89,1,"暗証カード入手済みフラグ。水のお城の出入りに使う暗証カードを取ったかどうかの状態です"],
+  ["T&Eパック使用済",0x8F,1,"「T&Eパック」使用済みフラグ。MSX2後期版では一部イベントの分岐条件にも影響します"],
+  ["エレベーター稼働",0x90,1,"エレベーター稼働フラグ。ONにするとハーベルの塔のエレベーターが使えるようになります"],
+  ["宝箱下の洞窟発見",0x91,1,"宝箱の下にある隠し洞窟を発見したかどうかのフラグ"],
+  ["ジムの巻物使用済",0x92,1,"「ジムの巻物」使用済みフラグ。湖に沈んでいた失われた宮殿を浮上させた状態です"],
+  ["転送ポッド扉開放",0xED,1,"転送ポッドの扉開放フラグ。ONにすると宇宙船と失われた宮殿を転送ポッドで行き来できます"],
+  ["レーザーバリア解除",0xEE,1,"レーザーバリア解除フラグ。OFFのままだと触れるたびに現在体力が1/4になります"],
+  ["宮殿コンピュータ起動",0xEF,1,"失われた宮殿のコンピュータ起動済みフラグ。ONの状態で調べると宇宙の目的地座標を教えてくれます"]
 ];
 
 const ITEM_SYNC_FLAGS = [
-  ["雲の石 使用中",0x8A,1],
-  ["バラリスの像 入手",0x8B,0x3F],
-  ["出口のお守り 受取",0x8C,1],
-  ["次元のお守り 使用",0x8D,1],
-  ["戦士の石 使用中",0x8E,1]
+  ["雲の石 使用中",0x8A,1,"雲の石の有効フラグ。ONにすると天空のとある雲の切れ目から落ちても助かり、地上へ降りられます"],
+  ["バラリスの像 入手",0x8B,0x3F,"バラリスの像の入手フラグ。ONにすると出口のお守りをもらう会話が進みます"],
+  ["出口のお守り 受取",0x8C,1,"出口のお守りを受け取り済みかどうかのフラグ"],
+  ["次元のお守り 使用",0x8D,1,"次元のお守りの有効フラグ。ONにすると異次元への移動条件を満たします"],
+  ["戦士の石 使用中",0x8E,1,"戦士の石の有効フラグ。ONで攻撃力が+15されます（専用フラグ連動時は連射も有効化）"]
 ];
 
 // 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH)
@@ -1865,10 +1917,11 @@ function buildStaticUI(){
   rebuildEditItemSelect();
 
   const buildFlagBtns = (container, defs) => {
-    defs.forEach(([label, off, onVal]) => {
+    defs.forEach(([label, off, onVal, tip]) => {
       const b = document.createElement("button");
       b.className = "flag-btn";
       b.dataset.off = off;
+      if (tip) b.title = tip;
       b.innerHTML = `<span class="flag-lbl">${label} <span class="rng">+${hex2(off)}</span></span><span class="st">OFF</span>`;
       b.addEventListener("click", () => {
         if (!workBlock) return;
@@ -1891,7 +1944,7 @@ function buildStaticUI(){
     const b = document.createElement("button");
     b.className = "light-btn";
     b.textContent = (i < 5 ? "B1" : "B2") + "#" + (i + 1);
-    b.title = "聖なる光 #" + (i + 1) + " (+" + hex2(0xF0 + i) + "H)";
+    b.title = "聖なる光 #" + (i + 1) + "（禁断の洞窟）。精神力66（善）以上で踏むと灯り、全10箇所達成で呪われた扉が開きます";
     b.addEventListener("click", () => {
       if (!workBlock) return;
       setVal(0xF0 + i, 1, getVal(0xF0 + i, 1) ? 0 : 1);
@@ -1902,6 +1955,24 @@ function buildStaticUI(){
     });
     lg.appendChild(b);
   }
+
+  const mg = $("magicGrid");
+  MAGICS.forEach(([jp, en, mp, desc], i) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "magic-ind";
+    el.title = (i + 1) + ". " + jp + " (" + en + ") [MP:" + mp + "]：" + desc;
+    el.innerHTML = `<span class="m-num">${i + 1}</span><span class="m-nm">${jp}</span>`;
+    el.addEventListener("click", () => {
+      if (!workBlock) return;
+      const lv = i + 1;
+      if (getVal(0x24, 1) === lv) return;
+      setVal(0x24, 1, lv);
+      renderAll();
+      setStatus("魔法Lvを " + lv + " に設定しました。", "ok");
+    });
+    mg.appendChild(el);
+  });
 
   const areas = ["すべて", ...Array.from(new Set(CHESTS.map(c => c[1])))];
   const caf = $("chestAreaFilter");
@@ -2276,10 +2347,10 @@ function renderAll(){
   $("s_name").textContent = (curChar + 1) + ". " + nm;
   $("s_name").classList.toggle("invalid", sumBad);
   const sb = $("s_sumBadge");
-  if (headZero){ sb.textContent = "空き (00H)"; sb.className = "bdg"; }
-  else if (dirty){ sb.textContent = "編集済"; sb.className = "bdg warn"; }
-  else if (ok){ sb.textContent = "SUM OK"; sb.className = "bdg good"; }
-  else { sb.textContent = "SUM不一致"; sb.className = "bdg bad"; }
+  if (headZero){ sb.textContent = "空き (00H)"; sb.className = "bdg"; sb.title = "先頭バイトが00Hの空き枠です。名前を入力すると有効なデータになります"; }
+  else if (dirty){ sb.textContent = "編集済"; sb.className = "bdg warn"; sb.title = "変更があります。保存時にチェックサムを自動再計算します"; }
+  else if (ok){ sb.textContent = "SUM OK"; sb.className = "bdg good"; sb.title = "チェックサムは正常です"; }
+  else { sb.textContent = "SUM不一致"; sb.className = "bdg bad"; sb.title = "チェックサムが一致しない無効データです。編集して保存すると修復されます"; }
 
   const clsLabel = CLASSES[cl] ? CLASSES[cl][0] : ("職業" + cl);
   $("s_class").textContent = isMon ? ("怪物 (" + clsLabel + ")") : clsLabel;
@@ -2294,17 +2365,17 @@ function renderAll(){
   const bdgs = [];
   if (headZero) bdgs.push(["無効 (先頭00H)", "bad", "先頭バイトが 00H のため、ゲーム側では無効（空き枠）として扱われます（名前を入力すると有効化できます）"]);
   else if (sumBad) bdgs.push(["無効 (SUM不一致)", "bad", "チェックサムが不整合のため、ゲーム側では無効データとして扱われます"]);
-  if (isPoison) bdgs.push(["毒", "bad"]);
-  if (getVal(0xAE, 1)) bdgs.push(["空腹", "bad"]);
-  if (getVal(0xB1, 1) >= 16) bdgs.push([getVal(0xB1, 1) >= 48 ? "眠気(腕1)" : "眠い", "warn"]);
-  if (getVal(0xA8, 1)) bdgs.push(["移動不能:" + getVal(0xA9, 1), "bad"]);
-  if (getVal(0xAB, 1)) bdgs.push(["封印:" + getVal(0xAB, 1), "bad"]);
-  if (getVal(0x3B, 1)) bdgs.push(["妖精同行", "good"]);
-  if (getVal(0xFC, 1)) bdgs.push(["クリア済", "good"]);
-  if (getVal(0x94, 1) === 0xFF) bdgs.push(["宇宙服", ""]);
+  if (isPoison) bdgs.push(["毒", "bad", "毒状態。一定時間ごとに体力が1ずつ減ります"]);
+  if (getVal(0xAE, 1)) bdgs.push(["空腹", "bad", "空腹状態。ゲーム内16分ごとにレベル分の体力ダメージを受けます"]);
+  if (getVal(0xB1, 1) >= 16) bdgs.push([getVal(0xB1, 1) >= 48 ? "眠気(腕1)" : "眠い", "warn", getVal(0xB1, 1) >= 48 ? "連続活動48時間以上。睡眠不足で攻撃時の腕力が1になっています" : "連続活動16時間以上。睡眠不足で攻撃時の腕力が下がっています"]);
+  if (getVal(0xA8, 1)) bdgs.push(["移動不能:" + getVal(0xA9, 1), "bad", "トリモチ罠で移動不能中。解除まで残り" + getVal(0xA9, 1) + "回の方向入力が必要です"]);
+  if (getVal(0xAB, 1)) bdgs.push(["封印:" + getVal(0xAB, 1), "bad", "魔法封印中。解除までゲーム内残り" + getVal(0xAB, 1) + "分です"]);
+  if (getVal(0x3B, 1)) bdgs.push(["妖精同行", "good", "妖精が同行中です（終盤のガイザック戦へ進める状態）"]);
+  if (getVal(0xFC, 1)) bdgs.push(["クリア済", "good", "ゲームクリア済み（森の街の銀行でサウンドテスト解禁）"]);
+  if (getVal(0x94, 1) === 0xFF) bdgs.push(["宇宙服", "", "宇宙服を装備中です（防御+40、盾・兜は装備不可）"]);
   $("s_badges").innerHTML = bdgs.length
     ? bdgs.map(([t, c, tip]) => `<span class="bdg ${c}"${tip ? ` title="${tip}"` : ""}>${t}</span>`).join("")
-    : `<span class="bdg good">正常</span>`;
+    : `<span class="bdg good" title="状態異常はありません">正常</span>`;
 
   $("g_lifeTxt").textContent = (isPoison ? "[毒] " : "") + lifeCur + "/" + lifeMax;
   $("g_life").classList.toggle("poison", isPoison);
@@ -2370,6 +2441,11 @@ function renderAll(){
   const lBtns = $("lightGrid").children;
   for (let i = 0; i < 10; i++) lBtns[i].classList.toggle("on", getVal(0xF0 + i, 1) !== 0);
   $("lightCountTxt").textContent = "達成: " + getVal(0xFA, 1) + " / 10";
+
+  const mlv = getVal(0x24, 1);
+  const mEls = $("magicGrid").children;
+  for (let i = 0; i < 12; i++) mEls[i].classList.toggle("on", i < mlv);
+  $("magicCountTxt").textContent = "習得: " + Math.min(12, mlv) + " / 12" + (mlv > 12 ? " (値:" + mlv + ")" : "");
 
   const storedSum = getVal(0xFF, 1), expectedSum = calcChecksum(curChar);
   $("sumDetailTxt").textContent =
