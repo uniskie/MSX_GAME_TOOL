@@ -1,0 +1,2437 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="retro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ハイドライド3 マップビューアー</title>
+<style>
+  :root{
+    --page-bg:#000000;
+    --win-bg:#001894;
+    --win-dark:#000e58;
+    --win-sub:#001270;
+    --win-hover:#0a28b8;
+    --win-sel:#002ea8;
+    --frame-outer:#ffffff;
+    --frame-mid:#0020b4;
+    --border:#ffffff;
+    --border-soft:rgba(255,255,255,.32);
+    --border-row:rgba(255,255,255,.18);
+    --text:#ffffff;
+    --title:#1ee058;
+    --accent:#30d0ff;
+    --val:#1ee058;
+    --danger:#ff4848;
+    --amber:#f0b000;
+    --muted:#9ab0f0;
+    --input-bg:#000e58;
+    --input-focus:#000838;
+    --btn-bg:#000e58;
+    --btn-pri-bg:#1446c8;
+    --btn-pri-fg:#ffffff;
+    --badge-bg:#000a3c;
+    --canvas-bg:#05050a;
+  }
+  [data-theme="light"]{
+    --page-bg:#edf1f8;
+    --win-bg:#ffffff;
+    --win-dark:#f3f6fc;
+    --win-sub:#f6f8fd;
+    --win-hover:#e5ecfb;
+    --win-sel:#d9e5ff;
+    --frame-outer:#1b3fae;
+    --frame-mid:#c9d6f2;
+    --border:#b9c7e6;
+    --border-soft:#d9e1f2;
+    --border-row:#e5eaf5;
+    --text:#1c2434;
+    --title:#122a75;
+    --accent:#1b4dc4;
+    --val:#167a32;
+    --danger:#c62828;
+    --amber:#c77700;
+    --muted:#65728c;
+    --input-bg:#ffffff;
+    --input-focus:#f2f6ff;
+    --btn-bg:#ffffff;
+    --btn-pri-bg:#1b3fae;
+    --btn-pri-fg:#ffffff;
+    --badge-bg:#eef2fb;
+    --canvas-bg:#141824;
+  }
+
+  *{box-sizing:border-box}
+  html,body{
+    margin:0; padding:0;
+    background:var(--page-bg);
+    color:var(--text);
+    font-family:"BIZ UDGothic","MS Gothic","Hiragino Kaku Gothic ProN","Yu Gothic UI",monospace;
+    font-size:12.5px;
+    line-height:1.4;
+  }
+  .shell{
+    max-width:1360px;
+    min-width:340px;
+    margin:4px auto;
+    padding:0 6px 10px;
+  }
+
+  /* 上部ツールバー */
+  .topbar{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    align-items:center;
+    justify-content:space-between;
+    padding:4px 2px 6px;
+  }
+  .brand-wrap{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  .brand{
+    font-weight:700;
+    font-size:14px;
+    color:var(--title);
+    letter-spacing:.04em;
+    white-space:nowrap;
+  }
+  .top-btns{display:flex; gap:5px; flex-wrap:wrap; align-items:center}
+
+  /* ドロップゾーン */
+  #drop{
+    border:2px dashed var(--accent);
+    background:var(--win-bg);
+    padding:16px 14px;
+    text-align:center;
+    cursor:pointer;
+    margin-bottom:7px;
+    transition:background .12s;
+  }
+  #drop:hover,#drop.drag{background:var(--win-hover)}
+  #drop .big{font-size:13.5px; font-weight:700; color:var(--accent); margin-bottom:3px}
+  #drop .sub{font-size:11px; color:var(--muted)}
+  #drop.compact{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:8px;
+    text-align:left;
+    padding:5px 10px;
+  }
+  #drop.compact .big{
+    font-size:11.5px;
+    margin:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #drop.compact .sub{white-space:nowrap; flex-shrink:0}
+
+  /* 外枠・ウィンドウ */
+  .outer-frame{
+    border:2px solid var(--frame-outer);
+    outline:2px solid var(--frame-mid);
+    box-shadow:inset 0 0 0 2px var(--frame-mid), inset 0 0 0 4px var(--frame-outer);
+    padding:9px;
+    background:var(--page-bg);
+  }
+  .win{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    padding:7px 9px;
+    margin-bottom:7px;
+  }
+  .win:last-child{margin-bottom:0}
+  .win-title{
+    color:var(--title);
+    font-weight:700;
+    letter-spacing:.05em;
+    margin:0 0 6px;
+    padding-bottom:3px;
+    border-bottom:1px solid var(--border-soft);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+    flex-wrap:wrap;
+  }
+  .win-title .sub{
+    color:var(--accent);
+    font-size:11px;
+    font-weight:400;
+  }
+
+  /* ボタン・入力 */
+  button{
+    font:inherit;
+    font-size:11.5px;
+    font-weight:700;
+    color:var(--text);
+    background:var(--btn-bg);
+    border:1px solid var(--border);
+    padding:3px 8px;
+    cursor:pointer;
+    border-radius:0;
+    white-space:nowrap;
+  }
+  button:hover:not(:disabled){background:var(--win-hover)}
+  button:disabled{opacity:.42; cursor:not-allowed}
+  button.primary{background:var(--btn-pri-bg); color:var(--btn-pri-fg); border-color:var(--border)}
+  button.primary:hover:not(:disabled){filter:brightness(1.15)}
+  button.active{color:var(--val); border-color:var(--val); background:var(--win-sel)}
+  button.warn{color:var(--amber); border-color:var(--amber)}
+  button.mini{font-size:11px; padding:2px 6px}
+
+  select,input[type=number]{
+    font:inherit;
+    font-size:12px;
+    background:var(--input-bg);
+    color:var(--text);
+    border:1px solid var(--border);
+    padding:2px 5px;
+    border-radius:0;
+    height:24px;
+  }
+  select:focus,input:focus{
+    outline:1px solid var(--accent);
+    border-color:var(--accent);
+    background:var(--input-focus);
+  }
+
+  .bdg{
+    font-size:10.5px;
+    font-weight:700;
+    padding:1px 6px;
+    border:1px solid var(--border-soft);
+    background:var(--badge-bg);
+    color:var(--accent);
+    white-space:nowrap;
+  }
+  .bdg.good{color:var(--val); border-color:var(--val)}
+  .bdg.warn{color:var(--amber); border-color:var(--amber)}
+  .bdg.bad{color:var(--danger); border-color:var(--danger)}
+
+  /* 操作パネル */
+  .ctrl-row{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px 10px;
+    align-items:center;
+  }
+  .ctrl-row + .ctrl-row{
+    margin-top:6px;
+    padding-top:6px;
+    border-top:1px dashed var(--border-soft);
+  }
+  .ctrl-grp{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    flex-wrap:wrap;
+  }
+  .ctrl-pair{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px 10px;
+    align-items:center;
+  }
+  .ctrl-pair{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px 10px;
+    align-items:center;
+  }
+  .ctrl-lbl{
+    font-size:11px;
+    color:var(--accent);
+    font-weight:700;
+    white-space:nowrap;
+  }
+  .seg{
+    display:inline-flex;
+  }
+  .seg button{
+    margin-left:-1px;
+  }
+  .seg button:first-child{margin-left:0}
+  .seg button.active{position:relative; z-index:1}
+
+  .special-bar{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    flex-wrap:wrap;
+    padding:5px 8px;
+    margin-top:6px;
+    background:var(--win-dark);
+    border:1px solid var(--amber);
+  }
+  .special-bar .ctrl-lbl{color:var(--amber)}
+
+  /* メイン2ペイン（倍率連動で .stacked 切替） */
+  .main-grid{
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) 292px;
+    gap:8px;
+    align-items:start;
+  }
+  .main-grid.stacked{
+    grid-template-columns:1fr;
+  }
+
+  /* キャンバス領域 */
+  .canvas-win{
+    padding:7px;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    min-width:0;
+  }
+  .canvas-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+    flex-wrap:wrap;
+    font-size:11.5px;
+    padding-bottom:4px;
+    border-bottom:1px solid var(--border-soft);
+  }
+  .viewport{
+    background:var(--canvas-bg);
+    border:2px solid var(--frame-outer);
+    box-shadow:inset 0 0 0 2px var(--frame-mid);
+    overflow:auto;
+    height:74vh;
+    min-height:400px;
+    padding:8px;
+    display:flex;
+    align-items:flex-start;
+    justify-content:flex-start;
+    position:relative;
+  }
+  .map-stage{
+    position:relative;
+    display:inline-block;
+    flex-shrink:0;
+    line-height:0;
+  }
+  #mapCanvas{
+    display:block;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+    cursor:crosshair;
+    flex-shrink:0;
+  }
+  .cell-cursor{
+    position:absolute;
+    pointer-events:none;
+    box-sizing:border-box;
+    display:none;
+  }
+  .cell-cursor.selected{
+    border:2px solid #ff9000;
+    box-shadow:0 0 0 1px #000000;
+    z-index:3;
+  }
+  .cell-cursor.selected.blink{
+    animation:cursorBlink 1.0s steps(1, end) infinite;
+  }
+  .cell-cursor.hover{
+    border:2px dashed #ffffff;
+    box-shadow:0 0 0 1px rgba(0,0,0,0.85);
+    z-index:2;
+  }
+  @keyframes cursorBlink{
+    0%{border-color:#ff9000; opacity:1}
+    25%{border-color:#1ee058; opacity:1}
+    50%{border-color:#000000; opacity:1}
+    75%{opacity:0}
+    100%{opacity:0}
+  }
+
+  /* サイドパネル */
+  .side-col{
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    min-width:0;
+  }
+  .side-col .win{margin-bottom:0}
+
+  .kv-tbl{
+    width:100%;
+    border-collapse:collapse;
+    font-size:11.5px;
+  }
+  .kv-tbl td{
+    padding:2px 3px;
+    border-bottom:1px solid var(--border-row);
+    vertical-align:top;
+  }
+  .kv-tbl tr:last-child td{border-bottom:none}
+  .kv-tbl td.k{
+    color:var(--muted);
+    white-space:nowrap;
+    width:7.2em;
+  }
+  .kv-tbl td.v{
+    color:var(--text);
+    font-weight:700;
+    word-break:break-word;
+  }
+  .kv-tbl td.v.green{color:var(--val)}
+  .kv-tbl td.v.cyan{color:var(--accent)}
+  .kv-tbl td.v.warn{color:var(--amber)}
+  .kv-tbl td.v.bad{color:var(--danger)}
+
+  /* セル拡大プレビュー */
+  .cell-head{
+    display:flex;
+    gap:8px;
+    align-items:center;
+    margin-bottom:6px;
+  }
+  #chipPreview{
+    width:64px;
+    height:64px;
+    border:2px solid var(--border);
+    background:#000;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+    flex-shrink:0;
+  }
+  .cell-head-txt{
+    min-width:0;
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+  }
+
+  /* パレット＆チップセット一覧 */
+  .pal-grid{
+    display:grid;
+    grid-template-columns:repeat(8, 1fr);
+    gap:3px;
+    margin-bottom:6px;
+  }
+  .swatch{
+    height:20px;
+    border:1px solid var(--border-soft);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:9.5px;
+    font-weight:700;
+    text-shadow:0 0 2px #000, 0 0 2px #000;
+    color:#fff;
+    user-select:none;
+  }
+  .tileset-wrap{
+    background:var(--canvas-bg);
+    border:1px solid var(--border);
+    padding:4px;
+    overflow:auto;
+    max-height:220px;
+  }
+  #tilesetCanvas{
+    display:block;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+    cursor:pointer;
+  }
+  .tileset-bar{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+    font-size:11px;
+    margin-top:4px;
+    color:var(--accent);
+  }
+
+  /* ナビ方向ボタン */
+  .nav-pad{
+    display:inline-flex;
+    gap:2px;
+    align-items:center;
+  }
+  .nav-pad button{
+    padding:2px 6px;
+    min-width:24px;
+  }
+
+  .statusline{
+    padding:5px 2px 2px;
+    font-size:11px;
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+    min-height:22px;
+    align-items:center;
+    flex-wrap:wrap;
+  }
+  .statusline .msg{color:var(--accent)}
+  .statusline .msg.err{color:var(--danger); font-weight:700}
+  .statusline .msg.ok{color:var(--val)}
+  .statusline .meta{color:var(--muted); font-size:10.5px}
+
+  .note{font-size:10.5px; color:var(--muted); margin-top:4px; line-height:1.4}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 上部ツールバー -->
+  <div class="topbar">
+    <div class="brand-wrap">
+      <div class="brand">ハイドライド3 マップビューアー</div>
+      <span class="bdg" id="romBadge">ROM未読込</span>
+    </div>
+    <div class="top-btns">
+      <button id="btnStartPos" disabled title="デフォルト開始地点（地上 マップ00H / エリア09H / X=17, Y=10 / 階数0）へ移動">開始地点へ</button>
+      <button id="btnPng" class="primary" disabled title="現在表示中のマップをPNG画像として保存">PNG保存</button>
+      <button id="btnTheme" title="画面の配色を切り替え">色:実機</button>
+    </div>
+  </div>
+
+  <!-- ドロップゾーン -->
+  <div id="drop" title="クリックまたはドラッグ＆ドロップで HYD3MSX1.ROM / HYD3MSX2.ROM (512KB) を開きます">
+    <div class="big" id="dropBig">.rom ファイル (512KB) をここにドロップ、またはクリックして選択</div>
+    <div class="sub" id="dropSub">ハイドライド3 MSX1版 / MSX2版 ROMイメージ自動判別・ブラウザ内ローカル処理のみ</div>
+    <input type="file" id="fileInput" accept=".rom,.ROM,.bin,.BIN" class="hidden">
+  </div>
+
+  <!-- ビューアー本体 -->
+  <div id="viewer" class="outer-frame hidden">
+    <!-- 操作ウィンドウ -->
+    <div class="win">
+      <div class="ctrl-row">
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">表示</span>
+          <div class="seg">
+            <button id="btnModeSingle" class="active" title="選択中の1画面（22×22セル）を表示">単画面</button>
+            <button id="btnModeFull" title="2セル重複で連結した全体マップを表示">全体連結</button>
+          </div>
+          <button id="btnScrollAnim" class="mini active" title="単画面移動・全体ループ移動時に1セル刻みのスクロール演出を行う">スクロール</button>
+          <button id="btnFullLoop" class="mini" title="ループ対応マップの全体連結表示時に、カーソルキー等で左上エリアを1画面ずつループスクロールする">ループ</button>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">倍率</span>
+          <div class="seg" id="zoomSeg">
+            <button data-zoom="fit" title="表示枠の幅・高さに合わせて縮小・拡大">Fit</button>
+            <button data-zoom="0.5">0.5x</button>
+            <button data-zoom="1">1x</button>
+            <button data-zoom="2" class="active">2x</button>
+          </div>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">移動</span>
+          <div class="nav-pad" title="隣接エリアへ移動（カーソルキーでも移動可能、ループ対応マップはループ移動対応）">
+            <button id="btnNavL" class="mini">←</button>
+            <button id="btnNavU" class="mini">↑</button>
+            <button id="btnNavD" class="mini">↓</button>
+            <button id="btnNavR" class="mini">→</button>
+          </div>
+        </div>
+
+        <div class="ctrl-pair">
+          <div class="ctrl-grp">
+            <span class="ctrl-lbl">マップ</span>
+            <button id="btnMapPrev" class="mini" title="前のマップへ">◀</button>
+            <select id="selMap" style="min-width:210px"></select>
+            <button id="btnMapNext" class="mini" title="次のマップへ">▶</button>
+          </div>
+
+          <div class="ctrl-grp">
+            <span class="ctrl-lbl">エリア</span>
+            <select id="selKey" style="min-width:210px"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="ctrl-row">
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">時間帯</span>
+          <div class="seg" id="timeSeg">
+            <button data-time="day" class="active">昼</button>
+            <button data-time="dusk">朝夕</button>
+            <button data-time="night">夜</button>
+          </div>
+          <span class="bdg hidden" id="fixedPalBadge" title="実機では時間帯に関わらず昼パレット固定のマップです（ビューアーでは朝夕・夜の試視も可能です）">実機:昼固定</span>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">表示重ね</span>
+          <button id="btnOvWall" class="mini" title="通行不可の壁・障害物チップ（属性 20H）を赤枠表示">壁(20H)</button>
+          <button id="btnOvEvent" class="mini" title="接触イベント発生床・扉・階段等（属性 40H）を黄枠表示">イベント(40H)</button>
+          <button id="btnOvFrame" class="mini active" title="画面区切り線とエリア番号（D09EH）を表示">画面枠</button>
+          <button id="btnOvGrid" class="mini" title="1セル単位の補助グリッド線を表示">グリッド</button>
+          <button id="btnOvCursor" class="mini active" title="選択セルの外側カーソル（点滅）を表示">カーソル</button>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl" title="暗い洞窟（14H–16H）の実機可視範囲テーブルを、選択セルをプレイヤー位置としてプレビューします">可視範囲</span>
+          <select id="selSight">
+            <option value="0">なし (全表示)</option>
+            <option value="1">1: スーパーオイル</option>
+            <option value="2">2: オイル</option>
+            <option value="3">3: 暗闇</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 特殊変化・サブマップ切替バー（該当マップ選択時に表示） -->
+      <div id="specialBar" class="special-bar hidden">
+        <span class="ctrl-lbl" id="specialLabel">特殊切替</span>
+        <div class="ctrl-grp" id="specialControls"></div>
+      </div>
+    </div>
+
+    <!-- メイン2ペイン -->
+    <div class="main-grid">
+      <!-- 左：マップキャンバス -->
+      <div class="win canvas-win">
+        <div class="canvas-head">
+          <span id="canvasTitle" style="color:var(--accent); font-weight:700">---</span>
+          <span id="canvasDim" style="color:var(--muted)">---</span>
+        </div>
+        <div class="viewport" id="viewport">
+          <div class="map-stage" id="mapStage">
+            <canvas id="mapCanvas"></canvas>
+            <div class="cell-cursor hover" id="cursorHover"></div>
+            <div class="cell-cursor selected blink" id="cursorSelected"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：サイドパネル -->
+      <div class="side-col">
+        <!-- 選択セル情報 -->
+        <div class="win">
+          <div class="win-title">
+            <span>セル情報</span>
+            <span class="sub" id="cellLockState">選択固定中</span>
+          </div>
+          <div class="cell-head">
+            <canvas id="chipPreview" width="16" height="16"></canvas>
+            <div class="cell-head-txt">
+              <div style="font-weight:700; color:var(--accent)" id="ci_chipMain">---</div>
+              <div id="ci_attrBadge"><span class="bdg">---</span></div>
+              <div style="font-size:10.5px; color:var(--muted)" id="ci_convNote">クリックでセル固定 / 再クリックで更新</div>
+            </div>
+          </div>
+          <table class="kv-tbl">
+            <tr><td class="k">エリア番号</td><td class="v cyan" id="ci_key">---</td></tr>
+            <tr><td class="k">実機座標(X,Y)</td><td class="v green" id="ci_gameXY">---</td></tr>
+            <tr><td class="k">セル(col,row)</td><td class="v" id="ci_cellCR">---</td></tr>
+            <tr><td class="k">生チップ番号</td><td class="v" id="ci_raw">---</td></tr>
+            <tr><td class="k">表示チップ</td><td class="v" id="ci_disp">---</td></tr>
+            <tr><td class="k">配置ROM位置</td><td class="v" id="ci_romOff">---</td></tr>
+          </table>
+        </div>
+
+        <!-- マップ情報 -->
+        <div class="win">
+          <div class="win-title">
+            <span>マップ情報</span>
+            <span class="sub" id="mi_floorTxt">階数: 0</span>
+          </div>
+          <table class="kv-tbl">
+            <tr><td class="k">マップ</td><td class="v cyan" id="mi_name">---</td></tr>
+            <tr><td class="k">現在エリア</td><td class="v green" id="mi_area">---</td></tr>
+            <tr><td class="k">レイアウト</td><td class="v" id="mi_layout">---</td></tr>
+            <tr><td class="k">所在ベース</td><td class="v" id="mi_base">---</td></tr>
+            <tr><td class="k">GFXバンク</td><td class="v" id="mi_gfx">---</td></tr>
+            <tr><td class="k">パレット</td><td class="v" id="mi_pal">---</td></tr>
+          </table>
+        </div>
+
+        <!-- パレット＆チップセット -->
+        <div class="win">
+          <div class="win-title">
+            <span>パレット &amp; チップセット</span>
+            <span class="sub">200チップ (00H–C7H)</span>
+          </div>
+          <div class="pal-grid" id="palGrid"></div>
+          <div class="tileset-wrap">
+            <canvas id="tilesetCanvas"></canvas>
+          </div>
+          <div class="tileset-bar">
+            <span id="hlChipTxt">チップクリックでマップ上を強調</span>
+            <button id="btnClearHl" class="mini hidden">解除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ステータスライン -->
+  <div class="statusline">
+    <span class="msg" id="statusMsg">512KB の .rom ファイルを開いてください。</span>
+    <span class="meta" id="statusMeta">1セル = 16×16px (MSX1:2×2 / MSX2:1×2)</span>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================================
+ * 1. 定数・全34マップレイアウト定義 (MapLayout)
+ * ============================================================================ */
+
+// TMS9918 標準16色 RGB（色0は黒扱い）
+const TMS9918_RGB = [
+  [0, 0, 0],       // 0: 透明(黒)
+  [0, 0, 0],       // 1: 黒
+  [33, 200, 66],   // 2: 中緑
+  [94, 220, 120],  // 3: 薄緑
+  [84, 85, 237],   // 4: 濃青
+  [125, 118, 252], // 5: 薄青
+  [212, 82, 77],   // 6: 暗赤
+  [66, 235, 245],  // 7: 水色
+  [252, 85, 84],   // 8: 中赤
+  [255, 121, 120], // 9: 薄赤
+  [212, 193, 84],  // A: 暗黄
+  [230, 206, 128], // B: 薄黄
+  [33, 176, 59],   // C: 暗緑
+  [201, 91, 186],  // D: マゼンタ
+  [204, 204, 204], // E: 灰
+  [255, 255, 255]  // F: 白
+];
+
+const DEFAULT_START = Object.freeze({
+  mapId: 0x00,
+  key: 0x09,
+  x: 17,     // 実機プレイヤー座標 X (D0A6H) -> col = 14
+  y: 10,     // 実機プレイヤー座標 Y (D0A5H) -> row = 7
+  floor: 0
+});
+
+function seqGrid(cols, rows, startKey = 0) {
+  const cells = [];
+  for (let i = 0; i < cols * rows; i++) cells.push(startKey + i);
+  return { cols, rows, cells, overlap: 2 };
+}
+
+// 全34マップ定義（Step 1 確定レイアウト）
+const MAP_DEFS = [
+  {
+    id: 0x00, name: "地上", tag: "宮殿浮上切替", defaultFloor: 0,
+    variants: [
+      {
+        id: "normal", label: "通常 (3EH: 湖)",
+        cols: 8, rows: 8, overlap: 2, loop: true,
+        cells: Array.from({ length: 64 }, (_, i) => (i < 63 ? i : null)),
+        keyLabels: { 0x09: "開始地点・森の街周辺", 0x3E: "湖 (浮上前)" }
+      },
+      {
+        id: "palace", label: "宮殿浮上後 (3EH→3FH)",
+        cols: 8, rows: 8, overlap: 2, loop: true,
+        cells: Array.from({ length: 64 }, (_, i) => (i < 62 ? i : (i === 62 ? 0x3F : null))),
+        keyLabels: { 0x09: "開始地点・森の街周辺", 0x3F: "失われた宮殿 (浮上後)" }
+      }
+    ]
+  },
+  { id: 0x01, name: "異次元", defaultFloor: 0, variants: [{ id: "main", label: "本編", ...seqGrid(5, 5) }] },
+  { id: 0x02, name: "森の街", defaultFloor: 0, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x03, name: "地下の街", defaultFloor: 0, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x04, name: "水のお城", defaultFloor: 0, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  {
+    id: 0x05, name: "幻想の街", tag: "別室・留置所", defaultFloor: 0,
+    variants: [
+      { id: "main", label: "街本編 (3×3: 00–08)", loop: true, ...seqGrid(3, 3, 0x00) },
+      { id: "sub", label: "別室・留置所 (2×1: 0A–0B)", ...seqGrid(2, 1, 0x0A), keyLabels: { 0x0A: "別室・留置所(左)", 0x0B: "別室・留置所(右)" } }
+    ]
+  },
+  { id: 0x06, name: "天空のお城", defaultFloor: 0, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x07, name: "ハーベルの塔 1F", defaultFloor: 1, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x08, name: "ハーベルの塔 2F", defaultFloor: 2, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x09, name: "ハーベルの塔 3F", defaultFloor: 3, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0A, name: "ハーベルの塔 4F", defaultFloor: 4, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0B, name: "ハーベルの塔 5F", defaultFloor: 5, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0C, name: "ハーベルの塔 6F", defaultFloor: 6, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0D, name: "ハーベルの塔 7–30F", defaultFloor: 7, variants: [{ id: "main", label: "本編 (0FHと共有)", ...seqGrid(1, 2) }] },
+  { id: 0x0E, name: "ハーベルの塔 31–190F", defaultFloor: 31, variants: [{ id: "main", label: "本編", ...seqGrid(1, 2) }] },
+  { id: 0x0F, name: "ハーベルの塔 191–196F", defaultFloor: 191, variants: [{ id: "main", label: "本編 (0DHと共有)", ...seqGrid(1, 2) }] },
+  { id: 0x10, name: "ハーベルの塔 197F", defaultFloor: 197, variants: [{ id: "main", label: "本編 (12Hと共有)", ...seqGrid(1, 1) }] },
+  { id: 0x11, name: "天空の街", defaultFloor: 198, variants: [{ id: "main", label: "本編", ...seqGrid(4, 3) }] },
+  { id: 0x12, name: "ハーベルの塔 199F", defaultFloor: 199, variants: [{ id: "main", label: "本編 (10Hと共有)", ...seqGrid(1, 1) }] },
+  { id: 0x13, name: "ハーベルの塔 200F", defaultFloor: 200, variants: [{ id: "main", label: "本編", ...seqGrid(1, 1) }] },
+  {
+    id: 0x14, name: "慰霊の洞窟", tag: "ドラゴン部屋/暗闇", dark: true, defaultFloor: 1,
+    variants: [
+      { id: "main", label: "洞窟本編 (3×4: 00–0B)", loop: true, ...seqGrid(3, 4, 0x00) },
+      { id: "boss", label: "マッドドラゴン部屋 (0C)", ...seqGrid(1, 1, 0x0C), keyLabels: { 0x0C: "マッドドラゴン戦" } }
+    ]
+  },
+  { id: 0x15, name: "禁断の洞窟 B1F", tag: "暗闇", dark: true, defaultFloor: 1, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x16, name: "禁断の洞窟 B2F", tag: "暗闇", dark: true, defaultFloor: 2, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  {
+    id: 0x17, name: "宇宙空間", tag: "独立7画面", defaultFloor: 0,
+    variants: [
+      {
+        id: "all", label: "全7画面一覧 (非連結: 00–06)",
+        cols: 4, rows: 2, overlap: 0, loop: true,
+        cells: [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, null],
+        keyLabels: {
+          0x00: "宇宙船出現画面", 0x01: "ランダム空間 #1", 0x02: "ランダム空間 #2",
+          0x03: "ランダム空間 #3", 0x04: "ランダム空間 #4", 0x05: "ランダム空間 #5", 0x06: "ランダム空間 #6"
+        }
+      },
+      {
+        id: "ship", label: "宇宙船出現画面のみ (00)",
+        cols: 1, rows: 1, overlap: 0,
+        cells: [0x00],
+        keyLabels: { 0x00: "宇宙船出現画面" }
+      }
+    ]
+  },
+  {
+    id: 0x18, name: "宇宙船", tag: "5×3連結", defaultFloor: 0,
+    variants: [{ id: "main", label: "宇宙船内部 (5×3)", ...seqGrid(5, 3) }]
+  },
+  { id: 0x19, name: "失われた宮殿 1F", defaultFloor: 1, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x1A, name: "失われた宮殿 2F", defaultFloor: 2, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x1B, name: "失われた宮殿 3F", defaultFloor: 3, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x1C, name: "時のとびら B1F", defaultFloor: 1, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x1D, name: "時のとびら B2F", defaultFloor: 2, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x1E, name: "時のとびら B3F", defaultFloor: 3, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x1F, name: "時のとびら B4F", defaultFloor: 4, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x20, name: "時のとびら B5F", defaultFloor: 5, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x21, name: "ガイザックの間", defaultFloor: 0, variants: [{ id: "main", label: "ボス戦専用 (00)", ...seqGrid(1, 1) }] }
+];
+
+function isFixedDayPaletteMap(mapId) {
+  return mapId === 0x06 || (mapId >= 0x11 && mapId <= 0x18) || mapId >= 0x1C;
+}
+
+const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
+const hex5 = n => n.toString(16).toUpperCase().padStart(5, "0");
+const $ = id => document.getElementById(id);
+
+/* ============================================================================
+ * 2. RomDetector & RomProfile
+ * ============================================================================ */
+
+const RomDetector = {
+  detect(bytes) {
+    if (bytes.length !== 524288) {
+      throw new Error(`ROMサイズが 524,288 バイトではありません (${bytes.length.toLocaleString()}B)。512KB の .rom を選んでください。`);
+    }
+    const sig = String.fromCharCode(...bytes.subarray(0x0004, 0x0010));
+    if (sig === "HYDLIDE3MSX ") {
+      return {
+        version: "MSX1",
+        label: "MSX1版 (SCREEN 2)",
+        bank8Offset: 0x10000,
+        mapLocTable: 0x10000 + 0x0000,
+        gfxAddTable: 0x10000 + 0x0409,
+        gfxBaseBank: 0x18,
+        palTables: {
+          day:   0x10000 + 0x03D9,
+          dusk:  0x10000 + 0x03E9,
+          night: 0x10000 + 0x03F9
+        },
+        sightTables: {
+          1: 0x10000 + 0x042B,
+          2: 0x10000 + 0x043F,
+          3: 0x10000 + 0x044F
+        }
+      };
+    }
+    if (sig === "HYDLIDE3MSX2") {
+      return {
+        version: "MSX2",
+        label: "MSX2版 (SCREEN 7)",
+        bank8Offset: 0x10000,
+        mapLocTable: 0x10000 + 0x0000,
+        gfxAddTable: 0x10000 + 0x03F9,
+        gfxBaseBank: 0x18,
+        sightTables: {
+          1: 0x10000 + 0x041B,
+          2: 0x10000 + 0x042F,
+          3: 0x10000 + 0x043F
+        }
+      };
+    }
+    throw new Error(`ハイドライド3のROMヘッダが見つかりません (0004H–000FH: "${sig.replace(/[^\x20-\x7E]/g, ".")}")。`);
+  }
+};
+
+/* ============================================================================
+ * 3. TilesetDecoder (MSX1 SCREEN 2 / MSX2 SCREEN 7 共通 16×16 規格へ正規化)
+ * ============================================================================ */
+
+class TilesetCache {
+  constructor(rom, profile) {
+    this.rom = rom;
+    this.profile = profile;
+    this.decodedBanks = new Map(); // gfxBank -> { tiles: Uint8Array[200], conv56: Uint8Array, palettes: {day,dusk,night} }
+    this.atlases = new Map();      // `${gfxBank}:${timeKey}` -> HTMLCanvasElement (512x112, 32x7 chips)
+  }
+
+  getGfxBank(mapId) {
+    return this.profile.gfxBaseBank + this.rom[this.profile.gfxAddTable + mapId];
+  }
+
+  decodeBank(gfxBank) {
+    if (this.decodedBanks.has(gfxBank)) return this.decodedBanks.get(gfxBank);
+    const data = (this.profile.version === "MSX1")
+      ? this._decodeMsx1(gfxBank)
+      : this._decodeMsx2(gfxBank);
+    this.decodedBanks.set(gfxBank, data);
+    return data;
+  }
+
+  _decodeMsx1(gfxBank) {
+    const base = gfxBank * 0x2000;
+    const patBase = base + 0x0000;
+    const colBase = base + 0x0640;
+    const conv56 = this.rom.subarray(base + 0x0FC8, base + 0x1000);
+    const tiles = new Array(200);
+
+    for (let chip = 0; chip < 200; chip++) {
+      const idxArr = new Uint8Array(256); // 16×16 カラーインデックス (0..15)
+      for (let sy = 0; sy < 8; sy++) {
+        const pat = this.rom[patBase + chip * 8 + sy];
+        const col = this.rom[colBase + chip * 8 + sy];
+        const fg = (col >> 4) & 0x0F;
+        const bg = col & 0x0F;
+        const row0 = (sy * 2) * 16;
+        const row1 = row0 + 16;
+        for (let sx = 0; sx < 8; sx++) {
+          const c = ((pat >> (7 - sx)) & 1) ? fg : bg;
+          const x0 = sx * 2;
+          idxArr[row0 + x0] = c;
+          idxArr[row0 + x0 + 1] = c;
+          idxArr[row1 + x0] = c;
+          idxArr[row1 + x0 + 1] = c;
+        }
+      }
+      tiles[chip] = idxArr;
+    }
+
+    const palettes = {};
+    for (const timeKey of ["day", "dusk", "night"]) {
+      const tblOff = this.profile.palTables[timeKey];
+      const pal = new Array(16);
+      for (let c = 0; c < 16; c++) {
+        const mapped = this.rom[tblOff + c] & 0x0F;
+        const [r, g, b] = TMS9918_RGB[mapped];
+        pal[c] = { r, g, b, rawLabel: `${hex2(c)}→${hex2(mapped)}` };
+      }
+      palettes[timeKey] = pal;
+    }
+
+    return { gfxBank, bankSpan: 1, tiles, conv56, palettes };
+  }
+
+  _decodeMsx2(gfxBank) {
+    const base = gfxBank * 0x2000;
+    const conv56 = this.rom.subarray(base + 0x3FC8, base + 0x4000);
+    const tiles = new Array(200);
+
+    for (let chip = 0; chip < 200; chip++) {
+      const idxArr = new Uint8Array(256); // 16×16 (元16×8を縦2倍)
+      const bandBase = base + Math.floor(chip / 32) * 0x0800 + (chip % 32) * 8;
+      for (let sy = 0; sy < 8; sy++) {
+        const lineOff = bandBase + sy * 0x0100;
+        const row0 = (sy * 2) * 16;
+        const row1 = row0 + 16;
+        for (let b = 0; b < 8; b++) {
+          const byte = this.rom[lineOff + b];
+          const cL = (byte >> 4) & 0x0F;
+          const cR = byte & 0x0F;
+          const x0 = b * 2;
+          idxArr[row0 + x0] = cL;
+          idxArr[row0 + x0 + 1] = cR;
+          idxArr[row1 + x0] = cL;
+          idxArr[row1 + x0 + 1] = cR;
+        }
+      }
+      tiles[chip] = idxArr;
+    }
+
+    const palOffsets = { day: 0x3EA0, dusk: 0x3EC0, night: 0x3EE0 };
+    const palettes = {};
+    for (const timeKey of ["day", "dusk", "night"]) {
+      const palOff = base + palOffsets[timeKey];
+      const pal = new Array(16);
+      for (let c = 0; c < 16; c++) {
+        const b0 = this.rom[palOff + c * 2];
+        const b1 = this.rom[palOff + c * 2 + 1];
+        const g3 = (b0 >> 4) & 7;
+        const b3 = b0 & 7;
+        const r3 = b1 & 7;
+        pal[c] = {
+          r: Math.round(r3 * 255 / 7),
+          g: Math.round(g3 * 255 / 7),
+          b: Math.round(b3 * 255 / 7),
+          rawLabel: `R${r3}G${g3}B${b3}`
+        };
+      }
+      palettes[timeKey] = pal;
+    }
+
+    return { gfxBank, bankSpan: 2, tiles, conv56, palettes };
+  }
+
+  getAtlas(gfxBank, timeKey) {
+    const cacheKey = `${gfxBank}:${timeKey}`;
+    if (this.atlases.has(cacheKey)) return this.atlases.get(cacheKey);
+    const decoded = this.decodeBank(gfxBank);
+    const pal = decoded.palettes[timeKey];
+
+    // 32列 × 7行 = 224枠（先頭200枠を使用）
+    const cvs = document.createElement("canvas");
+    cvs.width = 32 * 16;
+    cvs.height = 7 * 16;
+    const ctx = cvs.getContext("2d");
+    const img = ctx.createImageData(cvs.width, cvs.height);
+    const d = img.data;
+
+    for (let chip = 0; chip < 200; chip++) {
+      const tile = decoded.tiles[chip];
+      const tx = (chip % 32) * 16;
+      const ty = Math.floor(chip / 32) * 16;
+      for (let py = 0; py < 16; py++) {
+        const dstRow = ((ty + py) * cvs.width + tx) * 4;
+        const srcRow = py * 16;
+        for (let px = 0; px < 16; px++) {
+          const rgb = pal[tile[srcRow + px]];
+          const o = dstRow + px * 4;
+          d[o] = rgb.r;
+          d[o + 1] = rgb.g;
+          d[o + 2] = rgb.b;
+          d[o + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    this.atlases.set(cacheKey, cvs);
+    return cvs;
+  }
+}
+
+/* ============================================================================
+ * 4. MapDataLoader (マップ配置・特殊チップ変換・可視範囲計算)
+ * ============================================================================ */
+
+const MapDataLoader = {
+  getScreenLocation(rom, profile, mapId, key) {
+    const locBase = rom[profile.mapLocTable + mapId];
+    let baseBank, cAdj;
+    if (mapId < 0x1A) {
+      baseBank = 0x2B;
+      cAdj = locBase;
+    } else {
+      baseBank = 0x33;
+      cAdj = (locBase - 0x80) & 0xFF;
+    }
+    const s = (key + cAdj) & 0xFF;
+    const realBank = baseBank + (s >> 4);
+    const bankOff = (s & 0x0F) * 0x200;
+    const romOff = realBank * 0x2000 + bankOff;
+    return { locBase, realBank, bankOff, romOff };
+  },
+
+  loadScreen(rom, profile, tilesetCache, mapId, key) {
+    const loc = this.getScreenLocation(rom, profile, mapId, key);
+    const gfxBank = tilesetCache.getGfxBank(mapId);
+    const { conv56 } = tilesetCache.decodeBank(gfxBank);
+    const raw = rom.subarray(loc.romOff, loc.romOff + 484);
+    const disp = new Uint8Array(484);
+    const attr = new Uint8Array(484);
+
+    for (let i = 0; i < 484; i++) {
+      const t = raw[i];
+      if (t <= 0xC7) {
+        disp[i] = t;
+        attr[i] = 0x00;
+      } else if (t <= 0xF7) {
+        disp[i] = conv56[t - 0xC8];
+        attr[i] = 0x20; // 壁・障害物
+      } else {
+        disp[i] = conv56[48 + (t - 0xF8)];
+        attr[i] = 0x40; // 接触イベント
+      }
+    }
+    return { mapId, key, loc, raw, disp, attr };
+  },
+
+  // 暗い洞窟の可視範囲 (22×22 セルに対する 0/1 マスク)
+  buildSightMask(rom, profile, sightMode, playerX, playerY) {
+    if (!sightMode || !profile.sightTables[sightMode]) return null;
+    const mask = new Uint8Array(484);
+    let p = profile.sightTables[sightMode];
+    for (let D = 10; D >= 1; D--) {
+      const b = rom[p++];
+      if (b === 0xFF) continue;
+      const leftOffset = b;
+      const width = rom[p++];
+      const row = playerY - D + 3;
+      const colStart = (playerX + leftOffset - 7) & 0xFF;
+      if (row >= 0 && row < 22) {
+        for (let k = 0; k < width; k++) {
+          const col = (colStart + k) & 0xFF;
+          if (col >= 0 && col < 22) mask[row * 22 + col] = 1;
+        }
+      }
+    }
+    return mask;
+  }
+};
+
+/* ============================================================================
+ * 5. アプリケーション状態 & MapRenderer
+ * ============================================================================ */
+
+const state = {
+  rom: null,
+  profile: null,
+  tilesetCache: null,
+  fileName: "",
+
+  mapId: DEFAULT_START.mapId,
+  variantIdx: 0,
+  viewMode: "single", // "single" | "full"
+  curKey: DEFAULT_START.key,
+  floor: DEFAULT_START.floor,
+
+  timeKey: "day",     // "day" | "dusk" | "night"
+  zoom: "2",          // "fit" | "0.5" | "1" | "2"
+  sightMode: 0,       // 0..3
+
+  useScroll: true,
+  fullLoop: false,
+  loopOrigin: 0,      // 全体ループ表示時の左上エリア論理番号 (地上:0..62 / 宇宙:0..6)
+
+  ovWall: false,
+  ovEvent: false,
+  ovFrame: true,
+  ovGrid: false,
+  ovCursor: true,
+
+  highlightChip: null, // 0..199 or null
+
+  selectedCell: { key: DEFAULT_START.key, col: DEFAULT_START.x - 3, row: DEFAULT_START.y - 3 },
+  hoverCell: null,
+
+  // 現在の描画ジオメトリキャッシュ
+  renderGeo: null
+};
+
+function getMapDef(mapId = state.mapId) {
+  return MAP_DEFS[mapId];
+}
+
+function getVariant(mapId = state.mapId, vIdx = state.variantIdx) {
+  const def = getMapDef(mapId);
+  return def.variants[Math.min(vIdx, def.variants.length - 1)];
+}
+
+function getValidKeys(variant) {
+  return variant.cells.filter(k => k !== null);
+}
+
+function canUseLoopMap(mapId = state.mapId, vIdx = state.variantIdx) {
+  return !!getVariant(mapId, vIdx).loop;
+}
+
+function isLoopActive() {
+  if (!canUseLoopMap()) return false;
+  return (state.viewMode === "single") ? true : state.fullLoop;
+}
+
+function getAreaGridPos(key, variant = getVariant()) {
+  const idx = variant.cells.indexOf(key);
+  if (idx < 0) return null;
+  return {
+    gx: idx % variant.cols,
+    gy: Math.floor(idx / variant.cols)
+  };
+}
+
+let scrollAnim = null;
+let isCanvasDragging = false;
+
+function cancelScrollAnim() {
+  if (scrollAnim) {
+    cancelAnimationFrame(scrollAnim.rafId);
+    scrollAnim = null;
+  }
+}
+
+function computeRenderGeometry() {
+  const def = getMapDef();
+  const variant = getVariant();
+  if (state.viewMode === "single") {
+    return {
+      mode: "single",
+      totalCols: 22,
+      totalRows: 22,
+      stride: 22,
+      overlap: 0,
+      isLoopMode: false,
+      placements: [{ gx: 0, gy: 0, key: state.curKey, cellX: 0, cellY: 0, isLoop: false }]
+    };
+  }
+
+  // ループ対応マップの全体ループ表示（元サイズのまま左上エリアを1画面ずつシフト）
+  if (canUseLoopMap() && state.fullLoop) {
+    const cols = variant.cols;
+    const rows = variant.rows;
+    const validKeys = getValidKeys(variant);
+    const totalCount = validKeys.length;
+    const origin = ((state.loopOrigin % totalCount) + totalCount) % totalCount;
+    const originKey = validKeys[origin];
+    const overlap = variant.overlap || 0;
+    const stride = 22 - overlap;
+    const totalCols = (cols - 1) * stride + 22;
+    const totalRows = (rows - 1) * stride + 22;
+    const placements = [];
+    for (let py = 0; py < rows; py++) {
+      for (let px = 0; px < cols; px++) {
+        const seq = py * cols + px;
+        const idxN = (origin + seq) % totalCount;
+        const key = validKeys[idxN];
+        const isDup = (seq >= totalCount);
+        placements.push({
+          gx: px,
+          gy: py,
+          key,
+          cellX: px * stride,
+          cellY: py * stride,
+          isLoop: isDup
+        });
+      }
+    }
+    return {
+      mode: "full",
+      cols,
+      rows,
+      totalCols,
+      totalRows,
+      stride,
+      overlap,
+      gap: 0,
+      isLoopMode: true,
+      originKey,
+      placements
+    };
+  }
+
+  const overlap = variant.overlap || 0;
+  const gap = variant.gapCells || 0;
+  const stride = 22 - overlap + gap;
+  const totalCols = (variant.cols - 1) * stride + 22;
+  const totalRows = (variant.rows - 1) * stride + 22;
+  const placements = [];
+  for (let gy = 0; gy < variant.rows; gy++) {
+    for (let gx = 0; gx < variant.cols; gx++) {
+      const k = variant.cells[gy * variant.cols + gx];
+      if (k === null) continue;
+      placements.push({ gx, gy, key: k, cellX: gx * stride, cellY: gy * stride, isLoop: false });
+    }
+  }
+  return {
+    mode: "full",
+    cols: variant.cols,
+    rows: variant.rows,
+    totalCols,
+    totalRows,
+    stride,
+    overlap,
+    gap,
+    isLoopMode: false,
+    placements
+  };
+}
+
+function findPlacementForCell(geo, cell) {
+  if (!geo || !cell) return null;
+  if (cell.gx !== undefined && cell.gy !== undefined) {
+    const exact = geo.placements.find(p => p.gx === cell.gx && p.gy === cell.gy && p.key === cell.key);
+    if (exact) return exact;
+  }
+  return geo.placements.find(p => p.key === cell.key && !p.isLoop) ||
+         geo.placements.find(p => p.key === cell.key) || null;
+}
+
+let lastBaseCanvas = null;
+
+function drawGeoTiles(geo, targetCanvas) {
+  const wPx = geo.totalCols * 16;
+  const hPx = geo.totalRows * 16;
+  if (targetCanvas.width !== wPx || targetCanvas.height !== hPx) {
+    targetCanvas.width = wPx;
+    targetCanvas.height = hPx;
+  }
+  const ctx = targetCanvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = "#080812";
+  ctx.fillRect(0, 0, wPx, hPx);
+
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
+
+  const screenMap = new Map();
+  for (const pl of geo.placements) {
+    let scr = screenMap.get(pl.key);
+    if (!scr) {
+      scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, state.mapId, pl.key);
+      screenMap.set(pl.key, scr);
+    }
+    const ox = pl.cellX * 16;
+    const oy = pl.cellY * 16;
+    for (let r = 0; r < 22; r++) {
+      const dy = oy + r * 16;
+      const rowOff = r * 22;
+      for (let c = 0; c < 22; c++) {
+        const chip = scr.disp[rowOff + c];
+        const sx = (chip % 32) * 16;
+        const sy = Math.floor(chip / 32) * 16;
+        ctx.drawImage(atlas, sx, sy, 16, 16, ox + c * 16, dy, 16, 16);
+      }
+    }
+  }
+  geo.screenMap = screenMap;
+  return screenMap;
+}
+
+function renderMap() {
+  if (!state.rom) return;
+  cancelScrollAnim();
+  const geo = computeRenderGeometry();
+  state.renderGeo = geo;
+
+  const canvas = $("mapCanvas");
+  const wPx = geo.totalCols * 16;
+  const hPx = geo.totalRows * 16;
+  const screenMap = drawGeoTiles(geo, canvas);
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+
+  // スクロール演出用にオーバーレイ前の純粋タイル画像を退避
+  if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
+  if (lastBaseCanvas.width !== wPx || lastBaseCanvas.height !== hPx) {
+    lastBaseCanvas.width = wPx;
+    lastBaseCanvas.height = hPx;
+  }
+  lastBaseCanvas.getContext("2d").drawImage(canvas, 0, 0);
+
+  // 1セルグリッド
+  if (state.ovGrid) {
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 16; x < wPx; x += 16) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, hPx); }
+    for (let y = 16; y < hPx; y += 16) { ctx.moveTo(0, y + 0.5); ctx.lineTo(wPx, y + 0.5); }
+    ctx.stroke();
+  }
+
+  // 壁(20H) / イベント(40H) / チップ強調 オーバーレイ
+  if (state.ovWall || state.ovEvent || state.highlightChip !== null) {
+    for (const pl of geo.placements) {
+      const scr = screenMap.get(pl.key);
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      for (let r = 0; r < 22; r++) {
+        const dy = oy + r * 16;
+        const rowOff = r * 22;
+        for (let c = 0; c < 22; c++) {
+          const idx = rowOff + c;
+          const dx = ox + c * 16;
+          const a = scr.attr[idx];
+          if (state.ovWall && a === 0x20) {
+            ctx.fillStyle = "rgba(255,48,48,0.28)";
+            ctx.fillRect(dx, dy, 16, 16);
+            ctx.strokeStyle = "rgba(255,96,96,0.85)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(dx + 0.5, dy + 0.5, 15, 15);
+          }
+          if (state.ovEvent && a === 0x40) {
+            ctx.fillStyle = "rgba(255,224,32,0.34)";
+            ctx.fillRect(dx, dy, 16, 16);
+            ctx.strokeStyle = "#ffe020";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(dx + 1, dy + 1, 14, 14);
+          }
+          if (state.highlightChip !== null && scr.disp[idx] === state.highlightChip) {
+            ctx.fillStyle = "rgba(255,48,255,0.34)";
+            ctx.fillRect(dx, dy, 16, 16);
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(dx + 1, dy + 1, 14, 14);
+          }
+        }
+      }
+    }
+  }
+
+  // 可視範囲（スポット表示プレビュー）
+  if (state.sightMode > 0 && state.selectedCell) {
+    const targetPl = findPlacementForCell(geo, state.selectedCell) || geo.placements[0];
+    if (targetPl) {
+      const px = state.selectedCell.col + 3;
+      const py = state.selectedCell.row + 3;
+      const mask = MapDataLoader.buildSightMask(state.rom, state.profile, state.sightMode, px, py);
+      if (mask) {
+        // 全体を暗幕で覆いつつ可視セルだけ切り抜く
+        const maskCanvas = document.createElement("canvas");
+        maskCanvas.width = wPx;
+        maskCanvas.height = hPx;
+        const mctx = maskCanvas.getContext("2d");
+        mctx.fillStyle = "rgba(0,0,0,0.88)";
+        mctx.fillRect(0, 0, wPx, hPx);
+        mctx.globalCompositeOperation = "destination-out";
+        const ox = targetPl.cellX * 16;
+        const oy = targetPl.cellY * 16;
+        for (let r = 0; r < 22; r++) {
+          for (let c = 0; c < 22; c++) {
+            if (mask[r * 22 + c]) mctx.fillRect(ox + c * 16, oy + r * 16, 16, 16);
+          }
+        }
+        ctx.drawImage(maskCanvas, 0, 0);
+
+        // プレイヤー基準 2×2 枠（16×16ドット＝2×2セル）
+        ctx.save();
+        ctx.strokeStyle = "#30d0ff";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 2]);
+        ctx.strokeRect(ox + state.selectedCell.col * 16 + 0.75, oy + state.selectedCell.row * 16 + 0.75, 30.5, 30.5);
+        ctx.restore();
+      }
+    }
+  }
+
+  // 画面枠とエリア番号バッジ
+  if (state.ovFrame && geo.mode === "full") {
+    ctx.save();
+    for (const pl of geo.placements) {
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const isCur = (pl.key === state.curKey && !pl.isLoop);
+      if (geo.overlap === 2) {
+        // 2セル重複の境界中心線（実効区画線）
+        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.34)" : "rgba(255,255,255,0.42)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(ox + 16.5, oy + 16.5, 20 * 16, 20 * 16);
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.45)" : "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ox + 0.5, oy + 0.5, 22 * 16 - 1, 22 * 16 - 1);
+      }
+
+      // エリア番号ラベル
+      const lbl = `${hex2(pl.key)}H`;
+      const lx = ox + (geo.overlap === 2 ? 19 : 4);
+      const ly = oy + (geo.overlap === 2 ? 19 : 4);
+      ctx.fillStyle = isCur
+        ? "rgba(0,180,255,0.88)"
+        : (pl.isLoop ? "rgba(72,42,0,0.78)" : "rgba(0,14,88,0.78)");
+      ctx.fillRect(lx, ly, 30, 15);
+      ctx.strokeStyle = isCur
+        ? "#ffffff"
+        : (pl.isLoop ? "rgba(240,176,0,0.72)" : "rgba(255,255,255,0.5)");
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lx + 0.5, ly + 0.5, 29, 14);
+      ctx.fillStyle = isCur ? "#000000" : (pl.isLoop ? "#ffd880" : "#ffffff");
+      ctx.font = "bold 11px monospace";
+      ctx.textBaseline = "top";
+      ctx.fillText(lbl, lx + 4, ly + 2);
+    }
+
+    // 選択中画面の正確な22×22枠をシアン実線で最前面に描画
+    const curPl = geo.placements.find(p => p.key === state.curKey && !p.isLoop) ||
+                  geo.placements.find(p => p.key === state.curKey);
+    if (curPl) {
+      ctx.strokeStyle = "#30d0ff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(curPl.cellX * 16 + 1, curPl.cellY * 16 + 1, 22 * 16 - 2, 22 * 16 - 2);
+    }
+    ctx.restore();
+  }
+
+  applyCanvasZoom();
+  updateHeaderDim(geo);
+}
+
+function positionCursorEl(el, geo, cell, scaleX, scaleY) {
+  if (!el || !geo || !cell) {
+    if (el) el.style.display = "none";
+    return false;
+  }
+  const pl = findPlacementForCell(geo, cell);
+  if (!pl) {
+    el.style.display = "none";
+    return false;
+  }
+  const x1 = Math.round((pl.cellX + cell.col) * 16 * scaleX);
+  const y1 = Math.round((pl.cellY + cell.row) * 16 * scaleY);
+  const x2 = Math.round((pl.cellX + cell.col + 1) * 16 * scaleX);
+  const y2 = Math.round((pl.cellY + cell.row + 1) * 16 * scaleY);
+  el.style.left = (x1 - 2) + "px";
+  el.style.top = (y1 - 2) + "px";
+  el.style.width = ((x2 - x1) + 4) + "px";
+  el.style.height = ((y2 - y1) + 4) + "px";
+  el.style.display = "block";
+  return true;
+}
+
+function updateCellCursors(opts = {}) {
+  const selEl = $("cursorSelected");
+  const hovEl = $("cursorHover");
+  if (!selEl || !hovEl) return;
+  const geo = state.renderGeo;
+  const canvas = $("mapCanvas");
+  if (!state.ovCursor || !geo || !canvas.width || !canvas.height || scrollAnim) {
+    selEl.style.display = "none";
+    hovEl.style.display = "none";
+    return;
+  }
+  const dispW = parseFloat(canvas.style.width) || canvas.width;
+  const dispH = parseFloat(canvas.style.height) || canvas.height;
+  const scaleX = dispW / canvas.width;
+  const scaleY = dispH / canvas.height;
+
+  const shownSel = positionCursorEl(selEl, geo, state.selectedCell, scaleX, scaleY);
+  if (shownSel) {
+    if (opts.noBlink || isCanvasDragging) {
+      selEl.classList.remove("blink");
+    } else if (opts.restartBlink) {
+      selEl.classList.remove("blink");
+      void selEl.offsetWidth;
+      selEl.classList.add("blink");
+    } else if (!selEl.classList.contains("blink")) {
+      selEl.classList.add("blink");
+    }
+  }
+
+  const sameAsSel = !!(state.hoverCell && state.selectedCell &&
+    state.hoverCell.key === state.selectedCell.key &&
+    state.hoverCell.col === state.selectedCell.col &&
+    state.hoverCell.row === state.selectedCell.row &&
+    state.hoverCell.gx === state.selectedCell.gx &&
+    state.hoverCell.gy === state.selectedCell.gy);
+  if (state.hoverCell && !sameAsSel) {
+    positionCursorEl(hovEl, geo, state.hoverCell, scaleX, scaleY);
+  } else {
+    hovEl.style.display = "none";
+  }
+}
+
+function updateResponsiveLayout() {
+  const grid = document.querySelector(".main-grid");
+  if (!grid) return;
+  const gridW = grid.clientWidth;
+  if (gridW <= 0) return;
+  // fitは等倍1画面(352px)、他の倍率は倍率を掛けた1画面幅を2ペイン維持の閾値とする
+  const baseScale = (state.zoom === "fit") ? 1 : (Number(state.zoom) || 1);
+  const reqMapW = Math.round(352 * baseScale);
+  const threshold = reqMapW + 44 + 8 + 292; // キャンバス枠余白(44) + gap(8) + サイドパネル(292)
+  grid.classList.toggle("stacked", gridW < threshold);
+}
+
+function applyCanvasZoom() {
+  updateResponsiveLayout();
+  const canvas = $("mapCanvas");
+  const vp = $("viewport");
+  if (!canvas.width || !canvas.height) return;
+  let scale = 1;
+  if (state.zoom === "fit") {
+    canvas.style.width = "1px";
+    canvas.style.height = "1px";
+    const availW = Math.max(200, vp.clientWidth - 20);
+    const availH = Math.max(200, vp.clientHeight - 20);
+    scale = Math.min(availW / canvas.width, availH / canvas.height, 4);
+  } else {
+    scale = Number(state.zoom) || 1;
+  }
+  canvas.style.width = Math.max(1, Math.round(canvas.width * scale)) + "px";
+  canvas.style.height = Math.max(1, Math.round(canvas.height * scale)) + "px";
+  updateCellCursors();
+}
+
+function updateHeaderDim(geo) {
+  const def = getMapDef();
+  const variant = getVariant();
+  const pos = getAreaGridPos(state.curKey, variant);
+  const posTxt = pos ? ` (X=${pos.gx}, Y=${pos.gy})` : "";
+  const keyName = variant.keyLabels && variant.keyLabels[state.curKey]
+    ? ` (${variant.keyLabels[state.curKey]})` : "";
+  if (geo.mode === "single") {
+    $("canvasTitle").textContent = `${hex2(def.id)}H ${def.name} / エリア ${hex2(state.curKey)}H${posTxt}${keyName}`;
+    $("canvasDim").textContent = `単画面 22×22セル (${geo.totalCols * 16}×${geo.totalRows * 16}px)`;
+  } else {
+    const modeTxt = geo.isLoopMode
+      ? (geo.overlap === 2 ? `2セル重複・ループ(${geo.cols}×${geo.rows})` : `疑似ループ(${geo.cols}×${geo.rows})`)
+      : (geo.overlap === 2 ? "2セル重複連結" : "独立一覧");
+    const originTxt = geo.isLoopMode ? ` / 左上: ${hex2(geo.originKey)}H` : "";
+    $("canvasTitle").textContent = `${hex2(def.id)}H ${def.name} [${variant.label}]${originTxt} / 選択: ${hex2(state.curKey)}H${posTxt}`;
+    $("canvasDim").textContent = `${modeTxt} ${geo.totalCols}×${geo.totalRows}セル (${geo.totalCols * 16}×${geo.totalRows * 16}px)`;
+  }
+}
+
+// キャンバス座標 -> { key, col, row }
+function hitTestCell(clientX, clientY) {
+  const geo = state.renderGeo;
+  if (!geo) return null;
+  const canvas = $("mapCanvas");
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const px = (clientX - rect.left) * (canvas.width / rect.width);
+  const py = (clientY - rect.top) * (canvas.height / rect.height);
+  const gc = Math.floor(px / 16);
+  const gr = Math.floor(py / 16);
+  if (gc < 0 || gc >= geo.totalCols || gr < 0 || gr >= geo.totalRows) return null;
+
+  if (geo.mode === "single") {
+    return { key: state.curKey, col: gc, row: gr, gx: 0, gy: 0, isLoop: false };
+  }
+
+  // まず現在選択中の画面の範囲内か確認（2セル重複部での操作安定化）
+  const curPl = geo.placements.find(p => p.key === state.curKey && !p.isLoop) ||
+                geo.placements.find(p => p.key === state.curKey);
+  if (curPl && gc >= curPl.cellX && gc < curPl.cellX + 22 && gr >= curPl.cellY && gr < curPl.cellY + 22) {
+    // ただし他画面の実効中心側（重複の奥側）に深く入っている場合はそちらへ譲る
+    const inInner = (geo.overlap !== 2) || (
+      gc >= curPl.cellX + 1 && gc < curPl.cellX + 21 &&
+      gr >= curPl.cellY + 1 && gr < curPl.cellY + 21
+    );
+    if (inInner) {
+      return { key: curPl.key, col: gc - curPl.cellX, row: gr - curPl.cellY, gx: curPl.gx, gy: curPl.gy, isLoop: !!curPl.isLoop };
+    }
+  }
+
+  // 重複2セル時は各画面の中心区画 [cellX+1 .. cellX+20] を優先して判定
+  for (const pl of geo.placements) {
+    if (geo.overlap === 2) {
+      if (gc >= pl.cellX + 1 && gc < pl.cellX + 21 && gr >= pl.cellY + 1 && gr < pl.cellY + 21) {
+        return { key: pl.key, col: gc - pl.cellX, row: gr - pl.cellY, gx: pl.gx, gy: pl.gy, isLoop: !!pl.isLoop };
+      }
+    }
+  }
+  for (const pl of geo.placements) {
+    if (gc >= pl.cellX && gc < pl.cellX + 22 && gr >= pl.cellY && gr < pl.cellY + 22) {
+      return { key: pl.key, col: gc - pl.cellX, row: gr - pl.cellY, gx: pl.gx, gy: pl.gy, isLoop: !!pl.isLoop };
+    }
+  }
+  return null;
+}
+
+/* ============================================================================
+ * 6. サイドパネル描画（セル情報・マップ情報・パレット＆チップセット）
+ * ============================================================================ */
+
+function renderCellInfo() {
+  if (!state.rom || !state.renderGeo) return;
+  const target = state.hoverCell || state.selectedCell;
+  const isHover = !!state.hoverCell;
+  $("cellLockState").textContent = isHover ? "ホバー中" : "選択固定中";
+
+  if (!target) return;
+  let scr = state.renderGeo.screenMap && state.renderGeo.screenMap.get(target.key);
+  if (!scr) scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, state.mapId, target.key);
+
+  const idx = target.row * 22 + target.col;
+  const raw = scr.raw[idx];
+  const disp = scr.disp[idx];
+  const attr = scr.attr[idx];
+
+  // チップ拡大プレビュー
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
+  const pCtx = $("chipPreview").getContext("2d");
+  pCtx.imageSmoothingEnabled = false;
+  pCtx.clearRect(0, 0, 16, 16);
+  pCtx.drawImage(atlas, (disp % 32) * 16, Math.floor(disp / 32) * 16, 16, 16, 0, 0, 16, 16);
+
+  $("ci_chipMain").textContent = `表示チップ ${hex2(disp)}H (${disp})`;
+  const ab = $("ci_attrBadge");
+  let convTxt = "通常地形 (変換なし)";
+  if (attr === 0x20) {
+    ab.innerHTML = `<span class="bdg bad">壁・障害物 (20H)</span>`;
+    convTxt = `壁変換表[${raw - 0xC8}] (生 ${hex2(raw)}H → 表示 ${hex2(disp)}H)`;
+  } else if (attr === 0x40) {
+    ab.innerHTML = `<span class="bdg warn">接触イベント (40H)</span>`;
+    convTxt = `イベント変換表[${raw - 0xF8}] (生 ${hex2(raw)}H → 表示 ${hex2(disp)}H)`;
+  } else {
+    ab.innerHTML = `<span class="bdg good">通常通行可 (00H)</span>`;
+  }
+  $("ci_convNote").textContent = convTxt;
+
+  const variant = getVariant();
+  const pos = getAreaGridPos(target.key, variant);
+  const posTxt = pos ? ` [X=${pos.gx}, Y=${pos.gy}]` : "";
+  const loopTxt = target.isLoop ? " [ループ側]" : "";
+  const kNote = variant.keyLabels && variant.keyLabels[target.key] ? ` (${variant.keyLabels[target.key]})` : "";
+  $("ci_key").textContent = `${hex2(target.key)}H (${target.key})${posTxt}${loopTxt}${kNote}`;
+  const gx = target.col + 3;
+  const gy = target.row + 3;
+  $("ci_gameXY").textContent = `X=${gx} (${hex2(gx)}H), Y=${gy} (${hex2(gy)}H)`;
+  $("ci_cellCR").textContent = `col=${target.col}, row=${target.row} [idx:${idx}]`;
+  $("ci_raw").textContent = `${hex2(raw)}H (${raw})`;
+  $("ci_disp").textContent = `${hex2(disp)}H (${disp})`;
+  $("ci_romOff").textContent = `Bank ${scr.loc.realBank} (${hex2(scr.loc.realBank)}H) +${scr.loc.bankOff.toString(16).toUpperCase().padStart(4, "0")}H (ROM ${hex5(scr.loc.romOff)}H)`;
+}
+
+function renderMapInfo() {
+  if (!state.rom) return;
+  const def = getMapDef();
+  const variant = getVariant();
+  const loc = MapDataLoader.getScreenLocation(state.rom, state.profile, state.mapId, state.curKey);
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const gfxInfo = state.tilesetCache.decodeBank(gfxBank);
+  const fixedDay = isFixedDayPaletteMap(state.mapId);
+  const timeNames = { day: "昼", dusk: "朝夕", night: "夜" };
+
+  const pos = getAreaGridPos(state.curKey, variant);
+  const posTxt = pos ? ` / 位置 (X=${pos.gx}, Y=${pos.gy})` : "";
+  $("mi_floorTxt").textContent = `階数: ${state.floor}`;
+  $("mi_name").textContent = `${hex2(def.id)}H (${def.id}) ${def.name}` + (def.dark ? " [暗闇]" : "");
+  $("mi_area").textContent = `${hex2(state.curKey)}H (${state.curKey})${posTxt}`;
+  const cnt = getValidKeys(variant).length;
+  const isLoopOn = (canUseLoopMap() && state.viewMode === "full" && state.fullLoop);
+  let originKeyHex = "";
+  if (isLoopOn) {
+    const validKeys = getValidKeys(variant);
+    const orig = ((state.loopOrigin % validKeys.length) + validKeys.length) % validKeys.length;
+    originKeyHex = hex2(validKeys[orig]);
+  }
+  const dupCnt = variant.cols * variant.rows - cnt;
+  const dupTxt = dupCnt > 0 ? `+ループ端${dupCnt}` : "";
+  $("mi_layout").textContent = isLoopOn
+    ? `${variant.cols}×${variant.rows} (${cnt}画面${dupTxt} / 左上:${originKeyHex}H) / ${variant.overlap === 2 ? "2セル重複" : "疑似ループ"}`
+    : `${variant.cols}×${variant.rows} (${cnt}画面) / ${variant.overlap === 2 ? "2セル重複" : "独立"}`;
+  $("mi_base").textContent = `8000H[${hex2(def.id)}] = ${hex2(loc.locBase)}H`;
+  $("mi_gfx").textContent = (gfxInfo.bankSpan === 2)
+    ? `Bank ${gfxBank}–${gfxBank + 1} (${hex2(gfxBank)}H–${hex2(gfxBank + 1)}H / 16KB)`
+    : `Bank ${gfxBank} (${hex2(gfxBank)}H / 8KB)`;
+  $("mi_pal").textContent = `${timeNames[state.timeKey]}` + (fixedDay ? "（実機は昼固定）" : "（時刻で変化）");
+  $("fixedPalBadge").classList.toggle("hidden", !fixedDay);
+}
+
+function renderPaletteAndTileset() {
+  if (!state.rom) return;
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const decoded = state.tilesetCache.decodeBank(gfxBank);
+  const pal = decoded.palettes[state.timeKey];
+
+  // 16色スウォッチ
+  const pg = $("palGrid");
+  pg.innerHTML = "";
+  for (let c = 0; c < 16; c++) {
+    const p = pal[c];
+    const d = document.createElement("div");
+    d.className = "swatch";
+    d.style.backgroundColor = `rgb(${p.r},${p.g},${p.b})`;
+    d.textContent = c.toString(16).toUpperCase();
+    d.title = `色 ${c} (${hex2(c)}H): ${p.rawLabel} / RGB(${p.r}, ${p.g}, ${p.b})`;
+    pg.appendChild(d);
+  }
+
+  // 200チップ一覧 (16列 × 13行, 1セル16px)
+  const cols = 16;
+  const rows = Math.ceil(200 / cols);
+  const cvs = $("tilesetCanvas");
+  cvs.width = cols * 16;
+  cvs.height = rows * 16;
+  const ctx = cvs.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = "#080812";
+  ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+  const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
+  for (let chip = 0; chip < 200; chip++) {
+    const dx = (chip % cols) * 16;
+    const dy = Math.floor(chip / cols) * 16;
+    ctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, dx, dy, 16, 16);
+  }
+
+  if (state.highlightChip !== null) {
+    const hx = (state.highlightChip % cols) * 16;
+    const hy = Math.floor(state.highlightChip / cols) * 16;
+    ctx.strokeStyle = "#ff40ff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hx + 1, hy + 1, 14, 14);
+    $("hlChipTxt").textContent = `強調中: チップ ${hex2(state.highlightChip)}H (${state.highlightChip})`;
+    $("btnClearHl").classList.remove("hidden");
+  } else {
+    $("hlChipTxt").textContent = "チップクリックでマップ上を強調";
+    $("btnClearHl").classList.add("hidden");
+  }
+}
+
+/* ============================================================================
+ * 7. UI同期・ナビゲーション・特殊切替バー
+ * ============================================================================ */
+
+function rebuildKeySelect() {
+  const variant = getVariant();
+  const sel = $("selKey");
+  sel.innerHTML = "";
+  const valid = getValidKeys(variant);
+  for (const k of valid) {
+    const o = document.createElement("option");
+    o.value = k;
+    const pos = getAreaGridPos(k, variant);
+    const posTxt = pos ? ` [${pos.gx},${pos.gy}]` : "";
+    const lbl = variant.keyLabels && variant.keyLabels[k] ? ` : ${variant.keyLabels[k]}` : "";
+    o.textContent = `${hex2(k)}H (${k})${posTxt}${lbl}`;
+    sel.appendChild(o);
+  }
+  if (!valid.includes(state.curKey)) {
+    state.curKey = valid[0];
+  }
+  sel.value = String(state.curKey);
+}
+
+function rebuildSpecialBar() {
+  const def = getMapDef();
+  const bar = $("specialBar");
+  const box = $("specialControls");
+  box.innerHTML = "";
+
+  if (def.variants.length <= 1) {
+    bar.classList.add("hidden");
+    return;
+  }
+
+  bar.classList.remove("hidden");
+  $("specialLabel").textContent = (def.id === 0x00) ? "地上変化" : "サブマップ / 切替";
+
+  const seg = document.createElement("div");
+  seg.className = "seg";
+  def.variants.forEach((v, idx) => {
+    const b = document.createElement("button");
+    b.className = "mini" + (idx === state.variantIdx ? " active" : "");
+    b.textContent = v.label;
+    b.addEventListener("click", () => {
+      if (state.variantIdx === idx) return;
+      const prevKey = state.curKey;
+      state.variantIdx = idx;
+      // 地上の 3EH ⇔ 3FH 同期切替
+      if (def.id === 0x00) {
+        if (idx === 1 && prevKey === 0x3E) state.curKey = 0x3F;
+        else if (idx === 0 && prevKey === 0x3F) state.curKey = 0x3E;
+      }
+      const valid = getValidKeys(getVariant());
+      if (!valid.includes(state.curKey)) state.curKey = valid[0];
+      if (!state.selectedCell || !valid.includes(state.selectedCell.key)) {
+        state.selectedCell = { key: state.curKey, col: 10, row: 10 };
+      } else if (def.id === 0x00 && state.selectedCell.key === prevKey) {
+        state.selectedCell.key = state.curKey;
+      }
+      syncAndRender();
+    });
+    seg.appendChild(b);
+  });
+  box.appendChild(seg);
+}
+
+function getAdjacentKey(dx, dy) {
+  const variant = getVariant();
+  // ループ対応マップのずらしループ（単画面は常時有効、全体連結はループON時有効）
+  if (isLoopActive()) {
+    const validKeys = getValidKeys(variant);
+    const totalCount = validKeys.length;
+    const pos = validKeys.indexOf(state.curKey);
+    if (pos < 0) return null;
+    let next;
+    if (dx !== 0) {
+      next = (pos + dx + totalCount) % totalCount;
+    } else if (dy !== 0) {
+      next = (pos + dy * variant.cols + totalCount) % totalCount;
+    } else {
+      return null;
+    }
+    return validKeys[next];
+  }
+
+  const idx = variant.cells.indexOf(state.curKey);
+  if (idx < 0) return null;
+  const nx = (idx % variant.cols) + dx;
+  const ny = Math.floor(idx / variant.cols) + dy;
+  if (nx < 0 || nx >= variant.cols || ny < 0 || ny >= variant.rows) return null;
+  return variant.cells[ny * variant.cols + nx];
+}
+
+function updateNavButtons() {
+  $("btnNavL").disabled = (getAdjacentKey(-1, 0) === null);
+  $("btnNavR").disabled = (getAdjacentKey(1, 0) === null);
+  $("btnNavU").disabled = (getAdjacentKey(0, -1) === null);
+  $("btnNavD").disabled = (getAdjacentKey(0, 1) === null);
+}
+
+function startMapScroll(prevGeo, nextGeo, dx, dy) {
+  cancelScrollAnim();
+  const wPx = nextGeo.totalCols * 16;
+  const hPx = nextGeo.totalRows * 16;
+  const overlap = getVariant().overlap || 0;
+  const shiftCells = 22 - overlap; // 2セル重複マップ:20、宇宙空間:22
+  const shiftPx = shiftCells * 16;
+
+  // 移動前タイルバッファ（既存の退避バッファを流用し、未生成・サイズ違い時のみ再描画）
+  const prevBuf = document.createElement("canvas");
+  prevBuf.width = wPx;
+  prevBuf.height = hPx;
+  if (lastBaseCanvas && lastBaseCanvas.width === wPx && lastBaseCanvas.height === hPx) {
+    prevBuf.getContext("2d").drawImage(lastBaseCanvas, 0, 0);
+  } else {
+    drawGeoTiles(prevGeo, prevBuf);
+  }
+
+  // 移動後タイルバッファを生成し、連続入力に備えて lastBaseCanvas を先行更新
+  const nextBuf = document.createElement("canvas");
+  drawGeoTiles(nextGeo, nextBuf);
+  if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
+  lastBaseCanvas.width = wPx;
+  lastBaseCanvas.height = hPx;
+  lastBaseCanvas.getContext("2d").drawImage(nextBuf, 0, 0);
+
+  state.hoverCell = null;
+  state.renderGeo = nextGeo;
+  $("cursorSelected").style.display = "none";
+  $("cursorHover").style.display = "none";
+  rebuildKeySelect();
+  updateNavButtons();
+  syncControls();
+  renderMapInfo();
+  renderCellInfo();
+  updateHeaderDim(nextGeo);
+
+  const canvas = $("mapCanvas");
+  if (canvas.width !== wPx || canvas.height !== hPx) {
+    canvas.width = wPx;
+    canvas.height = hPx;
+    applyCanvasZoom();
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+
+  const duration = 260; // 1セル刻みスクロール演出
+  const t0 = performance.now();
+
+  const tick = now => {
+    const ratio = Math.min(1, (now - t0) / duration);
+    const step = Math.max(1, Math.min(shiftCells, Math.floor(ratio * shiftCells) + 1));
+    const px = step * 16;
+
+    if (dx === 1) {
+      ctx.drawImage(prevBuf, px, 0, wPx - px, hPx, 0, 0, wPx - px, hPx);
+      ctx.drawImage(nextBuf, wPx - shiftPx, 0, px, hPx, wPx - px, 0, px, hPx);
+    } else if (dx === -1) {
+      ctx.drawImage(nextBuf, shiftPx - px, 0, px, hPx, 0, 0, px, hPx);
+      ctx.drawImage(prevBuf, 0, 0, wPx - px, hPx, px, 0, wPx - px, hPx);
+    } else if (dy === 1) {
+      ctx.drawImage(prevBuf, 0, px, wPx, hPx - px, 0, 0, wPx, hPx - px);
+      ctx.drawImage(nextBuf, 0, hPx - shiftPx, wPx, px, 0, hPx - px, wPx, px);
+    } else {
+      ctx.drawImage(nextBuf, 0, shiftPx - px, wPx, px, 0, 0, wPx, px);
+      ctx.drawImage(prevBuf, 0, 0, wPx, hPx - px, 0, px, wPx, hPx - px);
+    }
+
+    if (step >= shiftCells || ratio >= 1) {
+      scrollAnim = null;
+      renderMap();
+      return;
+    }
+    scrollAnim = { rafId: requestAnimationFrame(tick) };
+  };
+  scrollAnim = { rafId: requestAnimationFrame(tick) };
+}
+
+function moveAdjacentKey(dx, dy) {
+  const nextKey = getAdjacentKey(dx, dy);
+  if (nextKey === null) return;
+
+  const isFullLoopMove = (state.viewMode === "full" && canUseLoopMap() && state.fullLoop);
+  const prevGeo = state.renderGeo || computeRenderGeometry();
+
+  if (isFullLoopMove) {
+    const variant = getVariant();
+    const totalCount = getValidKeys(variant).length;
+    const delta = (dx !== 0) ? dx : (dy * variant.cols);
+    state.loopOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
+  }
+
+  state.curKey = nextKey;
+  state.selectedCell = {
+    key: nextKey,
+    col: state.selectedCell ? state.selectedCell.col : 10,
+    row: state.selectedCell ? state.selectedCell.row : 10
+  };
+
+  if ((state.viewMode === "single" || isFullLoopMove) && state.useScroll) {
+    const nextGeo = computeRenderGeometry();
+    startMapScroll(prevGeo, nextGeo, dx, dy);
+    return;
+  }
+
+  syncAndRender();
+  if (!isFullLoopMove) scrollToSelectedScreen();
+}
+
+function scrollToSelectedScreen() {
+  if (state.viewMode !== "full" || !state.renderGeo) return;
+  const pl = state.renderGeo.placements.find(p => p.key === state.curKey && !p.isLoop) ||
+             state.renderGeo.placements.find(p => p.key === state.curKey);
+  if (!pl) return;
+  const canvas = $("mapCanvas");
+  const vp = $("viewport");
+  const scale = parseFloat(canvas.style.width) / canvas.width;
+  if (!scale) return;
+  const cx = (pl.cellX + 11) * 16 * scale;
+  const cy = (pl.cellY + 11) * 16 * scale;
+  vp.scrollTo({
+    left: Math.max(0, cx - vp.clientWidth / 2),
+    top: Math.max(0, cy - vp.clientHeight / 2),
+    behavior: "smooth"
+  });
+}
+
+function selectMap(mapId, opts = {}) {
+  state.mapId = Math.max(0, Math.min(MAP_DEFS.length - 1, mapId));
+  const def = getMapDef();
+  state.variantIdx = opts.variantIdx ?? 0;
+  state.loopOrigin = 0;
+  state.floor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
+  const valid = getValidKeys(getVariant());
+  state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : valid[0];
+  state.selectedCell = {
+    key: state.curKey,
+    col: (opts.col !== undefined) ? opts.col : 10,
+    row: (opts.row !== undefined) ? opts.row : 10
+  };
+  state.hoverCell = null;
+  state.highlightChip = null;
+
+  $("selMap").value = String(state.mapId);
+  $("btnMapPrev").disabled = (state.mapId === 0);
+  $("btnMapNext").disabled = (state.mapId === MAP_DEFS.length - 1);
+
+  syncAndRender();
+}
+
+function goDefaultStart() {
+  selectMap(DEFAULT_START.mapId, {
+    variantIdx: 0,
+    key: DEFAULT_START.key,
+    col: DEFAULT_START.x - 3,
+    row: DEFAULT_START.y - 3,
+    floor: DEFAULT_START.floor
+  });
+  if (state.viewMode === "full") scrollToSelectedScreen();
+  setStatus(`開始地点へ移動しました (地上 00H / エリア 09H / X=${DEFAULT_START.x}, Y=${DEFAULT_START.y} / 階数=${DEFAULT_START.floor})`, "ok");
+}
+
+function syncControls() {
+  $("btnModeSingle").classList.toggle("active", state.viewMode === "single");
+  $("btnModeFull").classList.toggle("active", state.viewMode === "full");
+  $("btnScrollAnim").classList.toggle("active", state.useScroll);
+  const canSingleScroll = (state.viewMode === "single" && getValidKeys(getVariant()).length > 1);
+  const canFullLoopScroll = (state.viewMode === "full" && canUseLoopMap() && state.fullLoop);
+  $("btnScrollAnim").disabled = !(canSingleScroll || canFullLoopScroll);
+  $("btnFullLoop").classList.toggle("active", state.fullLoop);
+  $("btnFullLoop").disabled = (!canUseLoopMap() || state.viewMode !== "full");
+  $("btnOvWall").classList.toggle("active", state.ovWall);
+  $("btnOvEvent").classList.toggle("active", state.ovEvent);
+  $("btnOvFrame").classList.toggle("active", state.ovFrame);
+  $("btnOvGrid").classList.toggle("active", state.ovGrid);
+  $("btnOvCursor").classList.toggle("active", state.ovCursor);
+  $("selSight").value = String(state.sightMode);
+
+  document.querySelectorAll("#timeSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.time === state.timeKey);
+  });
+  document.querySelectorAll("#zoomSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.zoom === state.zoom);
+  });
+}
+
+function syncAndRender() {
+  if (!state.rom) return;
+  rebuildKeySelect();
+  rebuildSpecialBar();
+  updateNavButtons();
+  syncControls();
+  renderMap();
+  renderMapInfo();
+  renderCellInfo();
+  renderPaletteAndTileset();
+}
+
+/* ============================================================================
+ * 8. テーマ・ステータス・PNG出力・ROM読込
+ * ============================================================================ */
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $("btnTheme").textContent = (t === "light") ? "色:明" : "色:実機";
+  try { localStorage.setItem("hyd3_map_theme", t); } catch (_) {}
+}
+
+function initTheme() {
+  let t = "retro";
+  try {
+    const s = localStorage.getItem("hyd3_map_theme");
+    if (s === "light" || s === "retro") t = s;
+  } catch (_) {}
+  applyTheme(t);
+}
+
+function setStatus(text, type = "") {
+  const el = $("statusMsg");
+  el.textContent = text;
+  el.className = "msg" + (type ? (" " + type) : "");
+}
+
+function savePng() {
+  if (!state.rom) return;
+  const canvas = $("mapCanvas");
+  const ver = state.profile.version.toLowerCase();
+  const loopSuffix = (state.viewMode === "full" && canUseLoopMap() && state.fullLoop && state.renderGeo && state.renderGeo.originKey !== undefined)
+    ? `_loop${hex2(state.renderGeo.originKey)}`
+    : "";
+  const modeStr = state.viewMode === "single" ? `area${hex2(state.curKey)}` : `full_${getVariant().id}${loopSuffix}`;
+  const outName = `hydlide3_${ver}_map${hex2(state.mapId)}_${modeStr}_${state.timeKey}.png`;
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = outName;
+  a.click();
+  setStatus(`PNG画像を書き出しました: ${outName} (${canvas.width}×${canvas.height}px)`, "ok");
+}
+
+function openRomFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const bytes = new Uint8Array(reader.result);
+      const profile = RomDetector.detect(bytes);
+      const wasLoaded = !!state.rom;
+      const vp = $("viewport");
+      const prevScrollL = vp.scrollLeft;
+      const prevScrollT = vp.scrollTop;
+
+      cancelScrollAnim();
+      lastBaseCanvas = null;
+      state.rom = bytes;
+      state.profile = profile;
+      state.tilesetCache = new TilesetCache(bytes, profile);
+      state.fileName = file.name;
+
+      const bdg = $("romBadge");
+      bdg.textContent = profile.label;
+      bdg.className = "bdg good";
+
+      $("drop").classList.add("compact");
+      $("dropBig").textContent = `読込中: ${file.name} (${profile.label} / ${bytes.length.toLocaleString()}B)`;
+      $("dropSub").textContent = "クリック／ドロップでROM変更";
+      $("btnStartPos").disabled = false;
+      $("btnPng").disabled = false;
+      $("viewer").classList.remove("hidden");
+
+      if (wasLoaded) {
+        // 既に表示中の場合は現在の表示状態・スクロール位置を維持したまま再描画
+        syncAndRender();
+        vp.scrollLeft = prevScrollL;
+        vp.scrollTop = prevScrollT;
+        setStatus(`ROMを切り替えました: ${file.name} [${profile.label}] — 現在の表示状態を維持して再描画`, "ok");
+      } else {
+        // 初回読込時はデフォルトの地上開始地点 (マップ=0, エリア=9, Y=10, X=17, 階数=0)
+        state.viewMode = "single";
+        state.zoom = "2";
+        state.timeKey = "day";
+        state.sightMode = 0;
+        goDefaultStart();
+        setStatus(`ROMを読み込みました: ${file.name} [${profile.label}] — 開始地点 (00H/09H, X=17, Y=10)`, "ok");
+      }
+    } catch (err) {
+      setStatus(err.message || "ROM読み込みに失敗しました。", "err");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ============================================================================
+ * 9. 初期化・イベント接続
+ * ============================================================================ */
+
+function initUI() {
+  initTheme();
+
+  // 全34マップ選択肢構築
+  const selMap = $("selMap");
+  MAP_DEFS.forEach(def => {
+    const o = document.createElement("option");
+    o.value = def.id;
+    o.textContent = `${hex2(def.id)}H: ${def.name}` + (def.tag ? ` [${def.tag}]` : "");
+    selMap.appendChild(o);
+  });
+
+  // 上部ボタン
+  $("btnTheme").addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
+  });
+  $("btnStartPos").addEventListener("click", goDefaultStart);
+  $("btnPng").addEventListener("click", savePng);
+
+  // マップ選択
+  selMap.addEventListener("change", e => {
+    selectMap(Number(e.target.value));
+    e.target.blur();
+  });
+  $("btnMapPrev").addEventListener("click", () => selectMap(state.mapId - 1));
+  $("btnMapNext").addEventListener("click", () => selectMap(state.mapId + 1));
+
+  // 表示モード切替
+  $("btnModeSingle").addEventListener("click", () => {
+    if (state.viewMode === "single") return;
+    state.viewMode = "single";
+    if (state.zoom === "0.5") state.zoom = "2";
+    syncAndRender();
+  });
+  $("btnModeFull").addEventListener("click", () => {
+    if (state.viewMode === "full") return;
+    state.viewMode = "full";
+    const v = getVariant();
+    if (v.cols >= 5) state.zoom = "fit";
+    else if (v.cols >= 3 && state.zoom === "2") state.zoom = "1";
+    syncAndRender();
+    scrollToSelectedScreen();
+  });
+  $("btnScrollAnim").addEventListener("click", () => {
+    state.useScroll = !state.useScroll;
+    syncControls();
+  });
+  $("btnFullLoop").addEventListener("click", () => {
+    if (!canUseLoopMap() || state.viewMode !== "full") return;
+    state.fullLoop = !state.fullLoop;
+    syncAndRender();
+    scrollToSelectedScreen();
+  });
+
+  // エリア選択・隣接移動
+  $("selKey").addEventListener("change", e => {
+    state.curKey = Number(e.target.value);
+    state.selectedCell = {
+      key: state.curKey,
+      col: state.selectedCell ? state.selectedCell.col : 10,
+      row: state.selectedCell ? state.selectedCell.row : 10
+    };
+    syncAndRender();
+    scrollToSelectedScreen();
+    e.target.blur();
+  });
+  $("btnNavL").addEventListener("click", () => moveAdjacentKey(-1, 0));
+  $("btnNavR").addEventListener("click", () => moveAdjacentKey(1, 0));
+  $("btnNavU").addEventListener("click", () => moveAdjacentKey(0, -1));
+  $("btnNavD").addEventListener("click", () => moveAdjacentKey(0, 1));
+
+  // 倍率
+  document.querySelectorAll("#zoomSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.zoom = btn.dataset.zoom;
+      syncControls();
+      applyCanvasZoom();
+    });
+  });
+
+  // 時間帯
+  document.querySelectorAll("#timeSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.timeKey = btn.dataset.time;
+      syncAndRender();
+    });
+  });
+
+  // オーバーレイトグル
+  $("btnOvWall").addEventListener("click", () => { state.ovWall = !state.ovWall; syncAndRender(); });
+  $("btnOvEvent").addEventListener("click", () => { state.ovEvent = !state.ovEvent; syncAndRender(); });
+  $("btnOvFrame").addEventListener("click", () => { state.ovFrame = !state.ovFrame; syncAndRender(); });
+  $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRender(); });
+  $("btnOvCursor").addEventListener("click", () => {
+    state.ovCursor = !state.ovCursor;
+    syncControls();
+    updateCellCursors({ restartBlink: true });
+  });
+  $("selSight").addEventListener("change", e => {
+    state.sightMode = Number(e.target.value);
+    syncAndRender();
+    e.target.blur();
+  });
+
+  // マップキャンバス操作（ホバー・ドラッグ追従・クリック・ダブルクリック）
+  const mapCanvas = $("mapCanvas");
+
+  const isSameHit = (a, b) => !!(a && b &&
+    a.key === b.key &&
+    a.col === b.col &&
+    a.row === b.row &&
+    a.gx === b.gx &&
+    a.gy === b.gy
+  );
+
+  const selectCellFromHit = hit => {
+    if (!hit) return;
+    if (isSameHit(state.selectedCell, hit)) return;
+    const prevKey = state.curKey;
+    state.selectedCell = {
+      key: hit.key,
+      col: hit.col,
+      row: hit.row,
+      gx: hit.gx,
+      gy: hit.gy,
+      isLoop: hit.isLoop
+    };
+    const keyChanged = (prevKey !== hit.key);
+    if (keyChanged) {
+      state.curKey = hit.key;
+      $("selKey").value = String(hit.key);
+      updateNavButtons();
+      renderMapInfo();
+    }
+    if (keyChanged || state.sightMode > 0) {
+      renderMap();
+    } else {
+      updateCellCursors({ restartBlink: !isCanvasDragging });
+    }
+    renderCellInfo();
+  };
+
+  mapCanvas.addEventListener("mousedown", e => {
+    if (e.button !== 0 || scrollAnim) return;
+    isCanvasDragging = true;
+    e.preventDefault();
+    const hit = hitTestCell(e.clientX, e.clientY);
+    if (hit) {
+      state.hoverCell = hit;
+      selectCellFromHit(hit);
+    }
+    updateCellCursors({ noBlink: true });
+  });
+  window.addEventListener("mouseup", () => {
+    if (!isCanvasDragging) return;
+    isCanvasDragging = false;
+    updateCellCursors({ restartBlink: true });
+  });
+  mapCanvas.addEventListener("mousemove", e => {
+    if (scrollAnim) return;
+    const hit = hitTestCell(e.clientX, e.clientY);
+    if (isCanvasDragging) {
+      if (!(e.buttons & 1)) {
+        isCanvasDragging = false;
+        updateCellCursors({ restartBlink: true });
+      } else {
+        state.hoverCell = hit;
+        if (hit) selectCellFromHit(hit);
+        return;
+      }
+    }
+    const changed = (!hit !== !state.hoverCell) || (hit && state.hoverCell && !isSameHit(hit, state.hoverCell));
+    if (changed) {
+      state.hoverCell = hit;
+      updateCellCursors();
+      renderCellInfo();
+    }
+  });
+  mapCanvas.addEventListener("mouseleave", () => {
+    if (scrollAnim) return;
+    if (!isCanvasDragging && state.hoverCell) {
+      state.hoverCell = null;
+      updateCellCursors();
+      renderCellInfo();
+    }
+  });
+  mapCanvas.addEventListener("click", e => {
+    const hit = hitTestCell(e.clientX, e.clientY);
+    if (!hit) return;
+    selectCellFromHit(hit);
+  });
+  mapCanvas.addEventListener("dblclick", e => {
+    const hit = hitTestCell(e.clientX, e.clientY);
+    if (!hit) return;
+    state.curKey = hit.key;
+    state.selectedCell = { key: hit.key, col: hit.col, row: hit.row };
+    state.viewMode = (state.viewMode === "full") ? "single" : "full";
+    if (state.viewMode === "single" && state.zoom === "0.5") state.zoom = "2";
+    syncAndRender();
+    if (state.viewMode === "full") scrollToSelectedScreen();
+  });
+
+  // チップセット一覧クリックでチップ強調
+  const tsCanvas = $("tilesetCanvas");
+  tsCanvas.addEventListener("click", e => {
+    if (!state.rom) return;
+    const rect = tsCanvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (tsCanvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (tsCanvas.height / rect.height);
+    const chip = Math.floor(py / 16) * 16 + Math.floor(px / 16);
+    if (chip < 0 || chip >= 200) return;
+    state.highlightChip = (state.highlightChip === chip) ? null : chip;
+    renderMap();
+    renderPaletteAndTileset();
+  });
+  $("btnClearHl").addEventListener("click", () => {
+    state.highlightChip = null;
+    renderMap();
+    renderPaletteAndTileset();
+  });
+
+  window.addEventListener("resize", () => {
+    if (!state.rom) return;
+    updateResponsiveLayout();
+    if (state.zoom === "fit") applyCanvasZoom();
+  });
+
+  // カーソルキーによる隣接エリア遷移（単画面・全体連結の両対応）
+  document.addEventListener("keydown", e => {
+    if (!state.rom) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const dirs = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1]
+    };
+    const d = dirs[e.key];
+    if (!d) return;
+    e.preventDefault();
+    moveAdjacentKey(d[0], d[1]);
+  });
+
+  // ファイルドロップ・選択
+  const drop = $("drop"), fi = $("fileInput");
+  drop.addEventListener("click", () => fi.click());
+  fi.addEventListener("change", () => {
+    if (fi.files[0]) openRomFile(fi.files[0]);
+    fi.value = "";
+  });
+  ["dragover", "dragenter"].forEach(ev => {
+    document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); });
+  });
+  ["dragleave", "drop"].forEach(ev => {
+    document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); });
+  });
+  document.addEventListener("drop", e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) openRomFile(f);
+  });
+}
+
+initUI();
+</script>
+</body>
+</html>
