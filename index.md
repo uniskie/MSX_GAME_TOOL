@@ -1,10 +1,17 @@
 ## ブラウザで動作するツール
 
+### ハイドライド3 向け
+
 - [**MSX1/2版 ハイドライド3 PACセーブデータエディタ**](./MEGA_UTIL/html/hydlide3_pac_editor.html)  
   [説明書](./MEGA_UTIL/ReadMe_hydlide3_pac_editor.md)
 
 - [**MSX1/2版 ハイドライド3 リアルタイム パラメーターモニタ&エディタ**](./MEGA_UTIL/ReadMe_hydlide3_live_editor.md)  
   **※ openMSXで実行中のハイドライド3をスクリプトを経由してブラウザ上でリアルタイムにパラメーター表示＆編集が可能**
+
+- [**MSX1/2版 ハイドライド3 マップビューアー**](./MEGA_UTIL/html/hydlide3_map_viewer.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_map_viewer.md)
+
+### ファイナルファンタジー 向け
 
 - [**FC版/MSX2版 ファイナルファンタジー セーブデータエディタ**](./FF1SaveEditor/ff1_editor.html)
 

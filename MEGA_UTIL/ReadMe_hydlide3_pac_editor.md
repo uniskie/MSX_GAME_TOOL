@@ -8,6 +8,7 @@ MSX1版 / MSX2版『ハイドライド3』の FMPAC / PAC バックアップフ�
   - [ハイドライド3 中断・再開＆セーブロード支援ユーティリティー説明書](README_HYDLIDE3.md)
   - [ハイドライド3 ツール技術詳細・解析メモ](README_HYDLIDE3_Details.md)
   - [ライブエディタ説明書（for openMSX）](ReadMe_hydlide3_live_editor.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ## 特徴

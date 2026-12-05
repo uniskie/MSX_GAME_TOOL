@@ -7,6 +7,7 @@ openMSX 上で動作している MSX1版 / MSX2版『ハイドライド3』の R
   - [ハイドライド3 中断・再開＆セーブロード支援ユーティリティー説明書](README_HYDLIDE3.md)
   - [ハイドライド3 ツール技術詳細・解析メモ](README_HYDLIDE3_Details.md)
   - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ## ファイル構成

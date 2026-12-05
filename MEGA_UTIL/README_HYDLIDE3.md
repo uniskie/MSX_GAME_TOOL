@@ -33,6 +33,26 @@
 > openMSX と WEBブラウザで連携動作
 > ... [[説明書](ReadMe_hydlide3_live_editor.md)]
 >
+> [MSX1/2版 ハイドライド3 マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)  
+> WEBブラウザ単体で動作（512KB `.rom` 対応）
+> ... [[説明書](ReadMe_hydlide3_map_viewer.md)]
+>
+> [MSX1/2版 ハイドライド3 マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)  
+> WEBブラウザ単体で動作（512KB `.rom` 対応）
+> ... [[説明書](ReadMe_hydlide3_map_viewer.md)]
+>
+> [MSX1/2版 ハイドライド3 マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)  
+> WEBブラウザ単体で動作（512KB `.rom` 対応）
+> ... [[説明書](ReadMe_hydlide3_map_viewer.md)]
+>
+> [MSX1/2版 ハイドライド3 マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)  
+> WEBブラウザ単体で動作（512KB `.rom` 対応）
+> ... [[説明書](ReadMe_hydlide3_map_viewer.md)]
+>
+> [MSX1/2版 ハイドライド3 マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)  
+> WEBブラウザ単体で動作（512KB `.rom` 対応）
+> ... [[説明書](ReadMe_hydlide3_map_viewer.md)]
+>
 > **後期ロットPLUSパッチ**
 >
 > [ハイドライド3 後期ロット解析 & パッチツール](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/HYDLIDE3_Rev2_Patch/)  
@@ -307,6 +327,8 @@ MSX2版のパレット仕様や中断・再開の制約など技術的な詳細�
 
 #### アイテム一覧画面（`<< Item Display >>`）の操作
 
+![Item List](img/hyd3char_itemlist.png)
+
 メイン画面で `<< Item Display >>` を選ぶと、所持品（20枠）と金貨（末尾3枠）の一覧画面が開きます。所持品枠は **`所持数` + `使用状態（`:`＝未使用 / `+`＝使用中）` + `アイテム名`** の形式で表示されます。
 
 | キー                       | 所持品枠での操作                                             | 金貨枠（末尾3枠）での操作              |
@@ -527,4 +549,9 @@ MSX2版のパレット仕様や中断・再開の制約など技術的な詳細�
 - **関連ツール説明書・解析資料**
   - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
   - [ライブエディタ説明書（for openMSX）](ReadMe_hydlide3_live_editor.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書（MSX1/MSX2 前期→後期ROM変換・テキスト抽出）](../HYDLIDE3_Rev2_Patch/ReadMe.md)
