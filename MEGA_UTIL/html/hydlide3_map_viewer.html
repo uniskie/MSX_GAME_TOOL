@@ -222,8 +222,6 @@
   }
   .ctrl-row + .ctrl-row{
     margin-top:6px;
-    padding-top:6px;
-    border-top:1px dashed var(--border-soft);
   }
   .ctrl-grp{
     display:flex;
@@ -301,8 +299,8 @@
     border:2px solid var(--frame-outer);
     box-shadow:inset 0 0 0 2px var(--frame-mid);
     overflow:auto;
-    height:calc(100vh - 190px);
-    min-height:520px;
+    flex:1 1 auto;
+    min-height:0;
     padding:8px;
     display:flex;
     align-items:flex-start;
@@ -657,11 +655,11 @@
           <span class="ctrl-lbl">表示</span>
           <div class="seg">
             <button id="btnModeUnfold" class="active" title="移動可能範囲の閉空間（ループ・行またぎ）を非矩形に展開したゲームマップを表示">ゲームマップ</button>
-            <button id="btnModeSingle" title="選択中の1画面（22×22セル）を表示">画面単位</button>
             <button id="btnModeFull" title="データ配列順の矩形グリッドで連結した全体RAWマップを表示">全体RAW</button>
+            <button id="btnModeSingle" title="選択中の1画面（22×22セル）を表示">画面単位</button>
           </div>
+          <button id="btnFullLoop" class="mini active" title="ループ対応マップの全体連結表示時に、カーソルキー等で左上エリアを1画面ずつループスクロールする">ループ</button>
           <button id="btnScrollAnim" class="mini active" title="単画面移動・全体ループ移動時に1セル刻みのスクロール演出を行う">スクロール</button>
-          <button id="btnFullLoop" class="mini" title="ループ対応マップの全体連結表示時に、カーソルキー等で左上エリアを1画面ずつループスクロールする">ループ</button>
         </div>
 
         <div class="ctrl-grp">
@@ -1024,7 +1022,7 @@ const MAP_DEFS = [
   { id: 0x0B, name: "ハーベルの塔 5F", defaultFloor: 5, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
   { id: 0x0C, name: "ハーベルの塔 6F", defaultFloor: 6, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
   {
-    id: 0x0D, name: "ハーベルの塔 7–30F", tag: "奇数/偶数階", defaultFloor: 7,
+    id: 0x0D, name: "ハーベルの塔 7–30F", tag: "奇/偶", defaultFloor: 7,
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (7,9..29F)", 0x01: "偶数階 (8,10..30F)" } },
       { id: "odd",  label: "奇数階のみ (00H)", cols: 1, rows: 1, cells: [0x00], overlap: 0, noUnfold: true, keyLabels: { 0x00: "奇数階 (7,9..29F)" } },
@@ -1032,7 +1030,7 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x0E, name: "ハーベルの塔 31–190F", tag: "奇数/偶数階", defaultFloor: 31,
+    id: 0x0E, name: "ハーベルの塔 31–190F", tag: "奇/偶", defaultFloor: 31,
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (113F剣)", 0x01: "偶数階 (46F/176F)" } },
       { id: "odd",  label: "奇数階のみ (00H: 113F)", cols: 1, rows: 1, cells: [0x00], overlap: 0, noUnfold: true, keyLabels: { 0x00: "奇数階 (113F剣)" } },
@@ -1040,7 +1038,7 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x0F, name: "ハーベルの塔 191–196F", tag: "奇数/偶数階", defaultFloor: 191,
+    id: 0x0F, name: "ハーベルの塔 191–196F", tag: "奇/偶", defaultFloor: 191,
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (191,193,195F)", 0x01: "偶数階 (192,194,196F)" } },
       { id: "odd",  label: "奇数階のみ (00H)", cols: 1, rows: 1, cells: [0x00], overlap: 0, noUnfold: true, keyLabels: { 0x00: "奇数階 (191,193,195F)" } },
@@ -3122,7 +3120,7 @@ const state = {
   sightMode: 0,       // 0..3
 
   useScroll: true,
-  fullLoop: false,
+  fullLoop: true,
   loopOrigin: 0,      // 全体ループ表示時の左上エリア論理番号 (地上:0..62 / 宇宙:0..6)
 
   ovWall: false,
@@ -3734,8 +3732,39 @@ function updateResponsiveLayout() {
   grid.classList.toggle("wide-side", isWideSide);
 }
 
+function syncViewportHeight() {
+  const viewerEl = $("viewer");
+  const canvasWinEl = document.querySelector(".canvas-win");
+  const mainGridEl = document.querySelector(".main-grid");
+  const shellEl = document.querySelector(".shell");
+  if (!viewerEl || viewerEl.classList.contains("hidden") || !canvasWinEl || !mainGridEl || !shellEl) {
+    return false;
+  }
+
+  const isStacked = mainGridEl.classList.contains("stacked");
+  const canvasRect = canvasWinEl.getBoundingClientRect();
+  const mainGridRect = mainGridEl.getBoundingClientRect();
+  const shellRect = shellEl.getBoundingClientRect();
+
+  const canvasTop = canvasRect.top + window.scrollY;
+  const belowMainGrid = Math.max(0, shellRect.bottom - mainGridRect.bottom);
+  const clientAvailH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
+
+  const targetH = isStacked
+    ? Math.max(280, Math.min(600, clientAvailH))
+    : Math.max(280, clientAvailH);
+
+  const nextPx = targetH + "px";
+  if (canvasWinEl.style.height !== nextPx) {
+    canvasWinEl.style.height = nextPx;
+    return true;
+  }
+  return false;
+}
+
 function applyCanvasZoom() {
   updateResponsiveLayout();
+  syncViewportHeight();
   const canvas = $("mapCanvas");
   const vp = $("viewport");
   if (!canvas.width || !canvas.height) return;
@@ -4190,10 +4219,7 @@ function renderMapInfo() {
   $("mi_gfx").textContent = (gfxInfo.bankSpan === 2)
     ? `Bank ${gfxBank}–${gfxBank + 1} (${hex2(gfxBank)}H–${hex2(gfxBank + 1)}H / 16KB)`
     : `Bank ${gfxBank} (${hex2(gfxBank)}H / 8KB)`;
-  const palModeSuffix = (state.profile.version === "MSX1" && MSX1_PALETTE_PROFILES[state.msx1PalMode])
-    ? ` / ${MSX1_PALETTE_PROFILES[state.msx1PalMode].label}`
-    : "";
-  $("mi_pal").textContent = `${timeNames[state.timeKey]}` + (fixedDay ? "（実機は昼固定）" : "（時刻で変化）") + palModeSuffix;
+  $("mi_pal").textContent = `${timeNames[state.timeKey]}` + (fixedDay ? "（実機は昼固定）" : "（時刻で変化）");
   $("fixedPalBadge").classList.toggle("hidden", !fixedDay);
 
   // 出現敵/NPC一覧（ROM直読み）
@@ -4329,7 +4355,7 @@ function rebuildSpecialBar() {
   } else if (hasB2fSecret) {
     $("specialLabel").textContent = "隠し通路判定";
   } else if (def.id >= 0x0D && def.id <= 0x0F) {
-    $("specialLabel").textContent = "奇数/偶数階";
+    $("specialLabel").textContent = "奇数階/偶数階";
   } else {
     $("specialLabel").textContent = (def.id === 0x00) ? "地上変化" : "サブマップ / 切替";
   }
@@ -4765,6 +4791,7 @@ function syncAndRender() {
   renderCellInfo();
   renderAreaAnnotationList();
   renderPaletteAndTileset();
+  if (syncViewportHeight()) applyCanvasZoom();
 }
 
 /* ============================================================================
@@ -4884,6 +4911,7 @@ function initUI() {
   // 上部ボタン
   $("btnTheme").addEventListener("click", () => {
     applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
+    if (state.rom && syncViewportHeight()) applyCanvasZoom();
   });
   $("btnJumpBack").addEventListener("click", goJumpBack);
   $("btnStartPos").addEventListener("click", goDefaultStart);
@@ -5042,9 +5070,209 @@ function initUI() {
     renderCellInfo();
   };
 
+  let dragPointer = null;
+  let outDragWasOutside = false;
+  let outDragIdleSince = 0;
+  let outDragTimer = null;
+  let autoScrollRafId = null;
+  let autoScrollLastTs = 0;
+
+  const stopOutDragTimer = () => {
+    if (outDragTimer !== null) {
+      clearTimeout(outDragTimer);
+      outDragTimer = null;
+    }
+  };
+
+  const stopAutoScroll = () => {
+    if (autoScrollRafId !== null) {
+      cancelAnimationFrame(autoScrollRafId);
+      autoScrollRafId = null;
+    }
+    autoScrollLastTs = 0;
+  };
+
+  const resetDragState = () => {
+    isCanvasDragging = false;
+    dragPointer = null;
+    outDragWasOutside = false;
+    outDragIdleSince = 0;
+    stopOutDragTimer();
+    stopAutoScroll();
+  };
+
+  const getViewportInnerRect = () => {
+    const vp = $("viewport");
+    const vRect = vp.getBoundingClientRect();
+    const left = vRect.left + vp.clientLeft;
+    const top = vRect.top + vp.clientTop;
+    return {
+      vp,
+      left,
+      top,
+      right: left + vp.clientWidth,
+      bottom: top + vp.clientHeight
+    };
+  };
+
+  const getClampedHit = (clientX, clientY) => {
+    const cRect = mapCanvas.getBoundingClientRect();
+    if (cRect.width <= 0 || cRect.height <= 0) return null;
+    const vr = getViewportInnerRect();
+    const minX = Math.max(cRect.left, vr.left) + 1;
+    const maxX = Math.min(cRect.right, vr.right) - 1;
+    const minY = Math.max(cRect.top, vr.top) + 1;
+    const maxY = Math.min(cRect.bottom, vr.bottom) - 1;
+    if (minX > maxX || minY > maxY) return null;
+    const cx = Math.max(minX, Math.min(maxX, clientX));
+    const cy = Math.max(minY, Math.min(maxY, clientY));
+    return hitTestCell(cx, cy);
+  };
+
+  const calcAutoScrollStep = (overPx, dtMs) => {
+    const d = Math.max(0, Math.min(160, overPx));
+    const speedPxPerSec = 260 + (d / 160) * 1400;
+    return Math.max(1, Math.round((speedPxPerSec * dtMs) / 1000));
+  };
+
+  const getOutDragInfo = (clientX, clientY) => {
+    const allowOutDrag = (state.viewMode === "single") || (state.viewMode === "full" && canUseLoopMap() && state.fullLoop);
+    if (!allowOutDrag) return null;
+    const cRect = mapCanvas.getBoundingClientRect();
+    const vr = getViewportInnerRect();
+    if (cRect.width <= 0 || cRect.height <= 0) return null;
+    const left = Math.max(cRect.left, vr.left);
+    const right = Math.min(cRect.right, vr.right);
+    const top = Math.max(cRect.top, vr.top);
+    const bottom = Math.min(cRect.bottom, vr.bottom);
+    if (left >= right || top >= bottom) return null;
+
+    const overL = clientX < left ? (left - clientX) : 0;
+    const overR = clientX > right ? (clientX - right) : 0;
+    const overT = clientY < top ? (top - clientY) : 0;
+    const overB = clientY > bottom ? (clientY - bottom) : 0;
+    const maxX = Math.max(overL, overR);
+    const maxY = Math.max(overT, overB);
+    if (maxX <= 0 && maxY <= 0) return null;
+
+    let dx = 0, dy = 0, dist = 0;
+    if (maxX >= maxY) {
+      dx = (overR > overL) ? 1 : -1;
+      dist = maxX;
+    } else {
+      dy = (overB > overT) ? 1 : -1;
+      dist = maxY;
+    }
+    return { dx, dy, dist };
+  };
+
+  const calcOutDragInterval = dist => {
+    const clamped = Math.max(0, Math.min(120, dist));
+    return Math.round(450 - (clamped / 120) * 390);
+  };
+
+  const processOutDrag = () => {
+    outDragTimer = null;
+    if (!isCanvasDragging || !dragPointer) return;
+    const info = getOutDragInfo(dragPointer.x, dragPointer.y);
+    if (!info) {
+      outDragWasOutside = false;
+      outDragIdleSince = 0;
+      return;
+    }
+    if (scrollAnim) {
+      outDragIdleSince = 0;
+      outDragTimer = setTimeout(processOutDrag, 30);
+      return;
+    }
+    const now = performance.now();
+    if (!outDragWasOutside) {
+      outDragWasOutside = true;
+      if (getAdjacentKey(info.dx, info.dy) !== null) {
+        moveAdjacentKey(info.dx, info.dy);
+      }
+      outDragIdleSince = scrollAnim ? 0 : now;
+      outDragTimer = setTimeout(processOutDrag, 30);
+      return;
+    }
+    if (!outDragIdleSince) {
+      outDragIdleSince = now;
+    }
+    const interval = calcOutDragInterval(info.dist);
+    const elapsed = now - outDragIdleSince;
+    if (elapsed >= interval) {
+      if (getAdjacentKey(info.dx, info.dy) !== null) {
+        moveAdjacentKey(info.dx, info.dy);
+      }
+      outDragIdleSince = scrollAnim ? 0 : performance.now();
+      outDragTimer = setTimeout(processOutDrag, 30);
+    } else {
+      outDragTimer = setTimeout(processOutDrag, Math.min(30, Math.max(10, interval - elapsed)));
+    }
+  };
+
+  const stepAutoScroll = ts => {
+    autoScrollRafId = null;
+    if (!isCanvasDragging || !dragPointer || scrollAnim) {
+      autoScrollLastTs = 0;
+      return;
+    }
+    const vr = getViewportInnerRect();
+    const vp = vr.vp;
+    const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
+    const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
+
+    const overL = dragPointer.x < vr.left ? (vr.left - dragPointer.x) : 0;
+    const overR = dragPointer.x > vr.right ? (dragPointer.x - vr.right) : 0;
+    const overT = dragPointer.y < vr.top ? (vr.top - dragPointer.y) : 0;
+    const overB = dragPointer.y > vr.bottom ? (dragPointer.y - vr.bottom) : 0;
+
+    const canL = overL > 0 && vp.scrollLeft > 0;
+    const canR = overR > 0 && vp.scrollLeft < maxL;
+    const canU = overT > 0 && vp.scrollTop > 0;
+    const canD = overB > 0 && vp.scrollTop < maxT;
+
+    if (!canL && !canR && !canU && !canD) {
+      autoScrollLastTs = 0;
+      const outInfo = getOutDragInfo(dragPointer.x, dragPointer.y);
+      if (outInfo && outDragTimer === null) {
+        processOutDrag();
+      }
+      return;
+    }
+
+    const dt = autoScrollLastTs ? Math.min(50, Math.max(4, ts - autoScrollLastTs)) : 16;
+    autoScrollLastTs = ts;
+
+    const prevL = vp.scrollLeft;
+    const prevT = vp.scrollTop;
+    if (canL) vp.scrollLeft = Math.max(0, prevL - calcAutoScrollStep(overL, dt));
+    else if (canR) vp.scrollLeft = Math.min(maxL, prevL + calcAutoScrollStep(overR, dt));
+    if (canU) vp.scrollTop = Math.max(0, prevT - calcAutoScrollStep(overT, dt));
+    else if (canD) vp.scrollTop = Math.min(maxT, prevT + calcAutoScrollStep(overB, dt));
+
+    const moved = (vp.scrollLeft !== prevL) || (vp.scrollTop !== prevT);
+    if (moved) {
+      outDragWasOutside = false;
+      outDragIdleSince = 0;
+      stopOutDragTimer();
+      const hit = getClampedHit(dragPointer.x, dragPointer.y);
+      state.hoverCell = hit;
+      if (hit) selectCellFromHit(hit);
+      autoScrollRafId = requestAnimationFrame(stepAutoScroll);
+    } else {
+      autoScrollLastTs = 0;
+    }
+  };
+
   mapCanvas.addEventListener("mousedown", e => {
     if (e.button !== 0 || scrollAnim) return;
     isCanvasDragging = true;
+    dragPointer = { x: e.clientX, y: e.clientY };
+    outDragWasOutside = false;
+    outDragIdleSince = 0;
+    stopOutDragTimer();
+    stopAutoScroll();
     e.preventDefault();
     const hit = hitTestCell(e.clientX, e.clientY);
     if (hit) {
@@ -5055,22 +5283,73 @@ function initUI() {
   });
   window.addEventListener("mouseup", () => {
     if (!isCanvasDragging) return;
-    isCanvasDragging = false;
+    resetDragState();
     updateCellCursors({ restartBlink: true });
   });
-  mapCanvas.addEventListener("mousemove", e => {
-    if (scrollAnim) return;
-    const hit = hitTestCell(e.clientX, e.clientY);
-    if (isCanvasDragging) {
-      if (!(e.buttons & 1)) {
-        isCanvasDragging = false;
-        updateCellCursors({ restartBlink: true });
-      } else {
-        state.hoverCell = hit;
-        if (hit) selectCellFromHit(hit);
-        return;
-      }
+  window.addEventListener("blur", () => {
+    if (!isCanvasDragging) return;
+    resetDragState();
+    updateCellCursors({ restartBlink: true });
+  });
+  window.addEventListener("mousemove", e => {
+    if (!isCanvasDragging) return;
+    if (e.buttons !== undefined && !(e.buttons & 1)) {
+      resetDragState();
+      updateCellCursors({ restartBlink: true });
+      return;
     }
+    dragPointer = { x: e.clientX, y: e.clientY };
+    if (scrollAnim) return;
+
+    const vr = getViewportInnerRect();
+    const vp = vr.vp;
+    const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
+    const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
+    const canAutoScroll =
+      (e.clientX < vr.left && vp.scrollLeft > 0) ||
+      (e.clientX > vr.right && vp.scrollLeft < maxL) ||
+      (e.clientY < vr.top && vp.scrollTop > 0) ||
+      (e.clientY > vr.bottom && vp.scrollTop < maxT);
+
+    if (canAutoScroll) {
+      outDragWasOutside = false;
+      outDragIdleSince = 0;
+      stopOutDragTimer();
+      const hit = getClampedHit(e.clientX, e.clientY);
+      state.hoverCell = hit;
+      if (hit) selectCellFromHit(hit);
+      if (autoScrollRafId === null) {
+        autoScrollLastTs = 0;
+        autoScrollRafId = requestAnimationFrame(stepAutoScroll);
+      }
+      return;
+    }
+
+    stopAutoScroll();
+
+    const outInfo = getOutDragInfo(e.clientX, e.clientY);
+    if (outInfo) {
+      if (state.hoverCell) {
+        state.hoverCell = null;
+        updateCellCursors();
+      }
+      if (outDragTimer === null) {
+        processOutDrag();
+      }
+      return;
+    }
+
+    outDragWasOutside = false;
+    outDragIdleSince = 0;
+    stopOutDragTimer();
+
+    const hit = hitTestCell(e.clientX, e.clientY) || getClampedHit(e.clientX, e.clientY);
+    state.hoverCell = hit;
+    if (hit) selectCellFromHit(hit);
+  });
+  mapCanvas.addEventListener("mousemove", e => {
+    if (scrollAnim || isCanvasDragging) return;
+    const hit = hitTestCell(e.clientX, e.clientY);
     const changed = (!hit !== !state.hoverCell) || (hit && state.hoverCell && !isSameHit(hit, state.hoverCell));
     if (changed) {
       state.hoverCell = hit;
@@ -5124,7 +5403,8 @@ function initUI() {
   window.addEventListener("resize", () => {
     if (!state.rom) return;
     updateResponsiveLayout();
-    if (state.zoom === "fit" || state.zoom === "fit-w") applyCanvasZoom();
+    const hChanged = syncViewportHeight();
+    if (hChanged || state.zoom === "fit" || state.zoom === "fit-w") applyCanvasZoom();
   });
 
   // カーソルキーによる隣接エリア遷移（単画面・全体連結の両対応）
