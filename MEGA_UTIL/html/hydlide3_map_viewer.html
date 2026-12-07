@@ -162,6 +162,16 @@
     font-size:11px;
     font-weight:400;
   }
+  .win-title-ctrl{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+  }
+  .win-title-ctrl .seg button{
+    font-size:10.5px;
+    padding:1px 5px;
+    line-height:1.25;
+  }
 
   /* ボタン・入力 */
   button{
@@ -552,6 +562,7 @@
     color:var(--muted);
     font-size:10.5px;
     margin-top:1px;
+    white-space:pre-line;
   }
   .annot-jump-btn{
     margin-top:4px;
@@ -622,6 +633,16 @@
     color:var(--accent);
     font-weight:700;
     margin:4px 0 2px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+  }
+  .annot-area-id{
+    color:var(--muted);
+    font-weight:400;
+    font-size:10.5px;
+    white-space:nowrap;
   }
   .annot-subhead:first-child{margin-top:0}
   .enemy-chips{
@@ -840,7 +861,12 @@
         <div class="win">
           <div class="win-title">
             <span>エリア注釈・NPC</span>
-            <span class="sub" id="areaAnnotSub">---</span>
+            <span class="win-title-ctrl">
+              <span class="seg">
+                <button id="btnEventPrev" class="mini" disabled title="前のイベント・宝箱・仕掛けへ (Shift+E)">◀</button>
+                <button id="btnEventNext" class="mini" disabled title="次のイベント・宝箱・仕掛けへ (E)">▶</button>
+              </span>
+            </span>
           </div>
           <div id="areaAnnotList" class="annot-list"></div>
         </div>
@@ -1781,14 +1807,21 @@ const MAP_ANNOT_DB = {
     { key: 0x00, disp: 0x0A, cat: "warp", badge: "封", title: "禁断の洞窟 入口（封印扉）",
       detail: "聖水使用で封印解除 → 禁断の洞窟 B1F (15H/03H) チップ66H#1 下向きへ",
       jump: { mapId: 0x15, key: 0x03, findChip: 0x66, findNth: 1, dir: 0x02, floor: 1, label: "禁断の洞窟 B1F" } },
-    { key: 0x01, disp: 0x4E, cat: "shop", badge: "寺", title: "聖なる寺院", detail: "レベルアップ施設（DAC1H=02H / 終日営業）" },
-    { key: 0x02, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋（森の街）", detail: "宿泊 $1,000・体力/MP全快＆セーブ（DAC1H=04H / 終日営業）" },
-    { key: 0x03, disp: 0x4E, cat: "shop", badge: "銀", title: "銀行（クリア後:サウンドテスト）", detail: "預金・引出（DAC1H=03H / 終日営業）" },
-    { key: 0x05, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（森の街・東）", detail: "DAC1H=05H / 昼間のみ営業 (5:00–19:59)" },
+    { key: 0x01, disp: 0x4E, cat: "shop", badge: "寺", title: "聖なる寺院",
+      detail: "レベルアップ施設（DAC1H=02H / 終日営業）" },
+    { key: 0x02, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋「キッドの宿屋」",
+      detail: "宿泊 $1,000・体力/MP全快・空腹/睡眠解消＆セーブ（DAC1H=04H / 終日営業）" },
+    { key: 0x03, disp: 0x4E, cat: "shop", badge: "銀", title: "銀行（封鎖／クリア後:サウンドテスト）",
+      detail: "クリア前(D100H=0)は封鎖メッセージのみ／クリア後(D100H≠0)はサウンドテスト11曲（DAC1H=03H / 終日営業）" },
+    { key: 0x05, disp: 0x4E, cat: "shop", badge: "店", title: "なんでも屋「ぼんぼん」",
+      detail: "売買可 / 昼間のみ営業 (5:00–19:59) / DAC1H=05H\n販売(9品): かぶと, 和風かぶと, 体力回復剤, 解毒剤, 薬草, +5体力回復剤, 食料, ランプ, オイル",
+      shopItems: ["かぶと", "和風かぶと", "体力回復剤", "解毒剤", "薬草", "+5体力回復剤", "食料", "ランプ", "オイル"] },
     { key: 0x06, disp: 0x0A, cat: "warp", badge: "出", title: "森の街 出口",
       detail: "退避先マップ（地上 00H/09H）へ 1 歩ずらしで帰還",
       jump: { mapId: 0x00, key: 0x09, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 09H" } },
-    { key: 0x07, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（森の街・南）", detail: "DAC1H=06H / 昼間のみ営業 (5:00–19:59)" }
+    { key: 0x07, disp: 0x4E, cat: "shop", badge: "武", title: "武器商店「ばくれつ屋」",
+      detail: "販売専用 / 昼間のみ営業 (5:00–19:59) / DAC1H=06H\n販売(11品): ナイフ, 短剣, スリング, やり, こん棒, オノ, 戦闘用のオノ, 革の服, 鎖かたびら, 盾, 精神の盾\n条件追加: 妖精のヨロイ (取得済D0E4H≠0かつ未所持時)",
+      shopItems: ["ナイフ", "短剣", "スリング", "やり", "こん棒", "オノ", "戦闘用のオノ", "革の服", "鎖かたびら", "盾", "精神の盾", "妖精のヨロイ"] }
   ],
 
   0x03: [ // 地下の街
@@ -1800,11 +1833,13 @@ const MAP_ANNOT_DB = {
         ["空箱", 0, 0, "DBD8H"],
         ["やり", 1, 50, "D0CAH"]
       ] },
-    { key: 0x00, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋（地下の街）", detail: "宿泊 $1,000・体力/MP全快＆セーブ（DAC1H=07H / 終日営業）" },
+    { key: 0x00, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋「ラックイン」",
+      detail: "宿泊 $1,000・体力/MP全快・空腹/睡眠解消＆セーブ（DAC1H=07H / 終日営業）" },
     { key: 0x01, disp: 0x4E, cat: "warp", badge: "出", title: "地下の街 出口",
       detail: "退避先マップ（地上 00H/12H）へ帰還",
       jump: { mapId: 0x00, key: 0x12, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 12H" } },
-    { key: 0x02, disp: 0x4E, cat: "shop", badge: "店", title: "Number 13", detail: "ショップ（DAC1H=08H / 終日営業）" },
+    { key: 0x02, disp: 0x4E, cat: "shop", badge: "店", title: "Number13",
+      detail: "特殊店（DAC1H=08H / 終日営業）\n$20,000 支払いイベント（支払可: EXP+200 / 所持金不足: 全額没収＆現在Life=5）" },
     { key: 0x05, disp: 0x01, nth: 1, when: ctx => !!ctx.undergroundHoleOpen,
       cat: "warp", badge: "入", title: "慰霊の洞窟 入口（有効・発見後）",
       detail: "宝箱#1の再調査により、入口イベントがデータ上の位置から1マス上 (X=5,Y=8) へずれて有効化（宝箱#1は無効）。踏むと慰霊の洞窟 (14H/0BH) チップ66H#1 下向きへ落下",
@@ -1816,7 +1851,9 @@ const MAP_ANNOT_DB = {
       detail: ctx => ctx.undergroundHoleOpen
         ? "発見後もこのマスでは無効のまま（入口イベントは1マス上の X=5,Y=8 で有効）"
         : "データ上の 40H 入口位置だが、発見前は判定が無効。真上 (X=5,Y=8) の宝箱#1再調査で1マス上の位置に入口が有効化される" },
-    { key: 0x07, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（地下の街）", detail: "DAC1H=09H / 昼間のみ営業 (5:00–19:59)" }
+    { key: 0x07, disp: 0x4E, cat: "shop", badge: "武", title: "武器商店「風太郎」",
+      detail: "販売専用 / 昼間のみ営業 (5:00–19:59) / DAC1H=09H\n販売(12品): 長剣, 聖なる剣, やり, 小型の弓, 鋼製のヨロイ, 鋼製の盾, 星飾りのかぶと, 体力回復剤, +3体力回復剤, キャンプの道具, 食料, オイル",
+      shopItems: ["長剣", "聖なる剣", "やり", "小型の弓", "鋼製のヨロイ", "鋼製の盾", "星飾りのかぶと", "体力回復剤", "+3体力回復剤", "キャンプの道具", "食料", "オイル"] }
   ],
 
   0x04: [ // 水のお城
@@ -1850,8 +1887,11 @@ const MAP_ANNOT_DB = {
   ],
 
   0x05: [ // 幻想の街
-    { key: 0x01, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（幻想の街・北）", detail: "DAC1H=0AH / 終日営業" },
-    { key: 0x02, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（幻想の街・北東）", detail: "DAC1H=0BH / 昼間のみ営業 (5:00–19:59)" },
+    { key: 0x01, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋「幻想の宿屋」",
+      detail: "宿泊 $1,000・体力/MP全快・空腹/睡眠解消＆セーブ（DAC1H=0AH / 終日営業）" },
+    { key: 0x02, disp: 0x4E, cat: "shop", badge: "店", title: "なんでも屋「ニャジラ」",
+      detail: "売買可 / 昼間のみ営業 (5:00–19:59) / DAC1H=0BH\n販売(11品): 銀製のヨロイ, 命の盾, 星飾りのかぶと, 薬草, +5体力回復剤, 解毒剤, まやかしの薬, 真夜中の目, 食料, スーパーオイル, 聖水\n条件追加: 妖精の盾 (取得済D0EFH≠0かつ未所持時)",
+      shopItems: ["銀製のヨロイ", "命の盾", "星飾りのかぶと", "薬草", "+5体力回復剤", "解毒剤", "まやかしの薬", "真夜中の目", "食料", "スーパーオイル", "聖水", "妖精の盾"] },
     { key: 0x06, disp: 0x4E, cat: "warp", badge: "入", title: "別室・留置所 入口",
       detail: "幻想の街 別室 (05H/0AH) チップ37H#1 上向きへ移動",
       jump: { mapId: 0x05, key: 0x0A, variantIdx: 1, findChip: 0x37, findNth: 1, dir: 0x01, label: "幻想の街 別室 0AH" } },
@@ -2013,12 +2053,16 @@ const MAP_ANNOT_DB = {
     { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 197F",
       detail: "ハーベルの塔 197F (10H/00H) チップ4DH#1 下向きへ",
       jump: { mapId: 0x10, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 197, label: "ハーベルの塔 197F" } },
-    { key: 0x01, disp: 0x4D, cat: "shop", badge: "店", title: "ショップ（天空の街・北）", detail: "DAC1H=0CH / 終日営業" },
-    { key: 0x03, disp: 0x4D, cat: "shop", badge: "魔", title: "魔道師の館", detail: "魔法習得施設（DAC1H=0DH / 終日営業・僧侶/修道士出身は半額）" },
+    { key: 0x01, disp: 0x4D, cat: "shop", badge: "宿", title: "宿屋「ジャストイン」",
+      detail: "宿泊 $1,000・体力/MP全快・空腹/睡眠解消＆セーブ（DAC1H=0CH / 終日営業）" },
+    { key: 0x03, disp: 0x4D, cat: "shop", badge: "魔", title: "魔道師の館",
+      detail: "魔法習得施設（DAC1H=0DH / 終日営業・僧侶/修道士出身は半額）" },
     { key: 0x06, disp: 0x4D, cat: "warp", badge: "入", title: "天空のお城 入口",
       detail: "天空のお城 (06H/07H) チップ0AH#1 上向きへ移動",
       jump: { mapId: 0x06, key: 0x07, findChip: 0x0A, findNth: 1, dir: 0x01, floor: 0, label: "天空のお城 07H" } },
-    { key: 0x0A, disp: 0x4D, cat: "shop", badge: "店", title: "ショップ（天空の街・南）", detail: "DAC1H=0EH / 終日営業" }
+    { key: 0x0A, disp: 0x4D, cat: "shop", badge: "店", title: "なんでも屋「ポチ」",
+      detail: "売買可 / 終日営業 / DAC1H=0EH\n販売(10品): 革の服, 鎖かたびら, 体力回復剤, 解毒剤, +3体力回復剤, ソーマの杯, 神の十字架, 戦士の石, 食料, スーパーオイル\n条件追加(バグ): 妖精のかぶと取得済D0E7H≠0かつ未所持時は「ニャジラ」再販表(5E10H)を参照",
+      shopItems: ["革の服", "鎖かたびら", "体力回復剤", "解毒剤", "+3体力回復剤", "ソーマの杯", "神の十字架", "戦士の石", "食料", "スーパーオイル", "妖精のかぶと"] }
   ],
 
   0x12: [ // ハーベルの塔 199F
@@ -2296,7 +2340,8 @@ const AnnotationResolver = {
     const title = (typeof rawTitle === "function") ? rawTitle(ctx) : rawTitle;
     const detail = (typeof rawDetail === "function") ? rawDetail(ctx) : rawDetail;
     const jump = rule.jump ?? (base && base.jump) ?? null;
-    return { category: cat, badge, kind, title, detail, jump };
+    const shopItems = rule.shopItems ?? null;
+    return { category: cat, badge, kind, title, detail, jump, shopItems };
   },
 
   resolveCell(mapId, key, disp, nth, ctx = {}) {
@@ -4032,7 +4077,7 @@ function goCurrentMapStart() {
   setStatus(`現在マップの初期位置へ移動しました: ${hex2(def.id)}H ${def.name} / エリア ${hex2(stPos.key)}H (X=${stPos.col + 3}, Y=${stPos.row + 3})`, "ok");
 }
 
-function collectMapWarpTargets() {
+function collectMapAnnotTargets(filterFn, pickAnnotFn) {
   if (!state.rom) return [];
   const variant = getVariant();
   const validKeys = getValidKeys(variant);
@@ -4043,11 +4088,11 @@ function collectMapWarpTargets() {
   for (const key of validKeys) {
     const scr = (geo && geo.screenMap && geo.screenMap.get(key)) || loadScreenWithState(state.mapId, key);
     const annotData = getScreenAnnotationsCached(state.mapId, key, scr);
-    const jumpClusters = annotData.clusters
-      .filter(cl => cl.allAnnotsAtRep.some(a => a && a.jump))
+    const matchedClusters = annotData.clusters
+      .filter(filterFn)
       .sort((a, b) => (a.repRow - b.repRow) || (a.repCol - b.repCol));
 
-    for (const cl of jumpClusters) {
+    for (const cl of matchedClusters) {
       const sig = `${key}:${cl.repCol}:${cl.repRow}`;
       if (seen.has(sig)) continue;
       seen.add(sig);
@@ -4064,13 +4109,14 @@ function collectMapWarpTargets() {
           plMeta = { gx: matchPl.gx, gy: matchPl.gy, isLoop: !!matchPl.isLoop };
         }
       }
-      const jumpAnnot = cl.allAnnotsAtRep.find(a => a && a.jump) || cl.annot;
+      const picked = pickAnnotFn ? pickAnnotFn(cl) : cl.annot;
+      const extraCnt = cl.allAnnotsAtRep.length - 1;
       targets.push({
         key,
         col: cl.repCol,
         row: cl.repRow,
         members: cl.members,
-        title: jumpAnnot.title,
+        title: extraCnt > 0 ? `${picked.title} (ほか${extraCnt}件)` : picked.title,
         plMeta
       });
     }
@@ -4078,28 +4124,35 @@ function collectMapWarpTargets() {
   return targets;
 }
 
-function cycleWarpTarget(dir = 1) {
+function cycleMapTarget(targets, dir, label, emptyMsg) {
   if (!state.rom) return;
-  const targets = collectMapWarpTargets();
   if (targets.length === 0) {
-    setStatus("このマップにはワープ・移動先注釈がありません。", "");
+    setStatus(emptyMsg, "");
     return;
   }
 
   let nextIdx = (dir >= 0) ? 0 : (targets.length - 1);
   if (state.selectedCell) {
     const selKey = state.selectedCell.key;
-    const selCellIdx = state.selectedCell.row * 22 + state.selectedCell.col;
+    const selCol = state.selectedCell.col;
+    const selRow = state.selectedCell.row;
+    const selCellIdx = selRow * 22 + selCol;
     const curIdx = targets.findIndex(t => t.key === selKey && t.members.includes(selCellIdx));
     if (curIdx >= 0) {
       nextIdx = (curIdx + dir + targets.length) % targets.length;
     } else if (dir >= 0) {
-      const firstAfter = targets.findIndex(t => t.key >= selKey);
+      const firstAfter = targets.findIndex(t =>
+        t.key > selKey || (t.key === selKey && (t.row > selRow || (t.row === selRow && t.col > selCol)))
+      );
       nextIdx = (firstAfter >= 0) ? firstAfter : 0;
     } else {
       let lastBefore = -1;
       for (let i = targets.length - 1; i >= 0; i--) {
-        if (targets[i].key <= selKey) { lastBefore = i; break; }
+        const t = targets[i];
+        if (t.key < selKey || (t.key === selKey && (t.row < selRow || (t.row === selRow && t.col < selCol)))) {
+          lastBefore = i;
+          break;
+        }
       }
       nextIdx = (lastBefore >= 0) ? lastBefore : (targets.length - 1);
     }
@@ -4107,7 +4160,23 @@ function cycleWarpTarget(dir = 1) {
 
   const t = targets[nextIdx];
   focusCellOnMap(t.key, t.col, t.row, t.plMeta);
-  setStatus(`ワープ位置 (${nextIdx + 1}/${targets.length}): ${t.title} [エリア ${hex2(t.key)}H / X=${t.col + 3}, Y=${t.row + 3}]`, "ok");
+  setStatus(`${label} (${nextIdx + 1}/${targets.length}): ${t.title} [エリア ${hex2(t.key)}H / X=${t.col + 3}, Y=${t.row + 3}]`, "ok");
+}
+
+function cycleWarpTarget(dir = 1) {
+  const targets = collectMapAnnotTargets(
+    cl => cl.allAnnotsAtRep.some(a => a && a.jump),
+    cl => cl.allAnnotsAtRep.find(a => a && a.jump) || cl.annot
+  );
+  cycleMapTarget(targets, dir, "ワープ位置", "このマップにはワープ・移動先注釈がありません。");
+}
+
+function cycleEventTarget(dir = 1) {
+  const targets = collectMapAnnotTargets(
+    cl => cl.annot && cl.annot.category !== "hole",
+    cl => cl.annot
+  );
+  cycleMapTarget(targets, dir, "イベント・仕掛け", "このマップにはイベント・宝箱・仕掛け注釈がありません。");
 }
 
 function renderCellAnnotations(target, scr) {
@@ -4177,12 +4246,15 @@ function renderCellAnnotations(target, scr) {
 
 function renderAreaAnnotationList() {
   const box = $("areaAnnotList");
-  const sub = $("areaAnnotSub");
   if (!box || !state.rom) return;
   box.innerHTML = "";
 
   const key = state.curKey;
-  sub.textContent = `エリア ${hex2(key)}H`;
+  const areaLbl = `エリア ${hex2(key)}H`;
+  let areaShown = false;
+  const hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole").length > 0;
+  $("btnEventPrev").disabled = !hasEvents;
+  $("btnEventNext").disabled = !hasEvents;
 
   const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(key))
     || loadScreenWithState(state.mapId, key);
@@ -4198,7 +4270,8 @@ function renderAreaAnnotationList() {
   if (normalClusters.length > 0 || holeClusters.length > 0) {
     const h = document.createElement("div");
     h.className = "annot-subhead";
-    h.textContent = "イベント・宝箱・仕掛け";
+    h.innerHTML = `<span>イベント・宝箱・仕掛け</span><span class="annot-area-id">${areaLbl}</span>`;
+    areaShown = true;
     box.appendChild(h);
 
     for (const cl of normalClusters) {
@@ -4255,7 +4328,10 @@ function renderAreaAnnotationList() {
   if (npcInfo.isFixedMap) {
     const h = document.createElement("div");
     h.className = "annot-subhead";
-    h.textContent = "住民・NPC配置";
+    h.innerHTML = areaShown
+      ? `<span>住民・NPC配置</span>`
+      : `<span>住民・NPC配置</span><span class="annot-area-id">${areaLbl}</span>`;
+    areaShown = true;
     box.appendChild(h);
 
     if (npcInfo.isNightClosed) {
@@ -4301,7 +4377,7 @@ function renderAreaAnnotationList() {
   if (totalRows === 0) {
     const empty = document.createElement("div");
     empty.className = "note";
-    empty.textContent = "このエリアには固定注釈・固定NPCはありません。";
+    empty.textContent = `${areaLbl} には固定注釈・固定NPCはありません。`;
     box.appendChild(empty);
   }
 }
@@ -5801,6 +5877,14 @@ function initUI() {
     renderMap();
     renderPaletteAndTileset();
   });
+  $("btnEventPrev").addEventListener("click", e => {
+    e.currentTarget.blur();
+    cycleEventTarget(-1);
+  });
+  $("btnEventNext").addEventListener("click", e => {
+    e.currentTarget.blur();
+    cycleEventTarget(1);
+  });
 
   window.addEventListener("resize", () => {
     if (!state.rom) return;
@@ -5809,7 +5893,7 @@ function initUI() {
     if (hChanged || state.zoom === "fit" || state.zoom === "fit-w") applyCanvasZoom();
   });
 
-  // キーボード操作（カーソル:1セル / Shift・Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回）
+  // キーボード操作（カーソル:1セル / Shift・Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
     if (e.metaKey || e.altKey) return;
@@ -5858,6 +5942,11 @@ function initUI() {
     if (e.key === "End") {
       e.preventDefault();
       cycleWarpTarget(e.shiftKey ? -1 : 1);
+      return;
+    }
+    if (e.key === "e" || e.key === "E") {
+      e.preventDefault();
+      cycleEventTarget(e.shiftKey ? -1 : 1);
       return;
     }
     if ((e.key === " " || e.code === "Space") && !e.shiftKey) {
