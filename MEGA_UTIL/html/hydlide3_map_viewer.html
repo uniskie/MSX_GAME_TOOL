@@ -3370,6 +3370,7 @@ const state = {
   palacePodOpen: false,
   annotCache: new Map(),
   unfoldCache: new Map(),
+  mapHasEventsCache: new Map(),
   jumpHistory: [],
 
   highlightChip: null, // 0..199 or null
@@ -3463,6 +3464,83 @@ function getAreaGridPos(key, variant = getVariant()) {
 
 let scrollAnim = null;
 let isCanvasDragging = false;
+
+const KEY_DIR_MAP = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1]
+};
+
+const keyNav = {
+  dirs: [],
+  areaMod: false,
+  rafId: null,
+  nextAt: 0,
+  wasScrollAnim: false
+};
+
+function stopKeyNavLoop() {
+  if (keyNav.rafId !== null) {
+    cancelAnimationFrame(keyNav.rafId);
+    keyNav.rafId = null;
+  }
+}
+
+function resetKeyNav() {
+  keyNav.dirs.length = 0;
+  keyNav.areaMod = false;
+  keyNav.nextAt = 0;
+  keyNav.wasScrollAnim = false;
+  stopKeyNavLoop();
+}
+
+function stepKeyNav(isRepeat) {
+  if (!state.rom || keyNav.dirs.length === 0) return false;
+  const d = KEY_DIR_MAP[keyNav.dirs[keyNav.dirs.length - 1]];
+  if (!d) return false;
+  if (keyNav.areaMod) {
+    return moveAdjacentKey(d[0], d[1], { isRepeat });
+  }
+  return moveSelectedCell(d[0], d[1]);
+}
+
+function tickKeyNav(now) {
+  keyNav.rafId = null;
+  if (!state.rom || keyNav.dirs.length === 0) return;
+
+  if (scrollAnim) {
+    keyNav.wasScrollAnim = true;
+    keyNav.rafId = requestAnimationFrame(tickKeyNav);
+    return;
+  }
+
+  if (keyNav.wasScrollAnim) {
+    keyNav.wasScrollAnim = false;
+    keyNav.nextAt = now + 24;
+    keyNav.rafId = requestAnimationFrame(tickKeyNav);
+    return;
+  }
+
+  if (now >= keyNav.nextAt) {
+    stepKeyNav(true);
+    if (scrollAnim) {
+      keyNav.wasScrollAnim = true;
+    } else {
+      const interval = keyNav.areaMod ? 110 : 50;
+      keyNav.nextAt = performance.now() + interval;
+    }
+  }
+  if (keyNav.dirs.length > 0) {
+    keyNav.rafId = requestAnimationFrame(tickKeyNav);
+  }
+}
+
+function startKeyNavLoop() {
+  if (keyNav.rafId === null && keyNav.dirs.length > 0) {
+    keyNav.rafId = requestAnimationFrame(tickKeyNav);
+  }
+}
 
 function cancelScrollAnim() {
   if (scrollAnim) {
@@ -3573,6 +3651,81 @@ function findPlacementForCell(geo, cell) {
 }
 
 let lastBaseCanvas = null;
+let lastBaseKey = "";
+let scrollPrevCanvas = null;
+let scrollNextCanvas = null;
+
+function getBaseCanvasStateKey() {
+  return `${state.fileName}:${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.msx1PalMode}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}:${state.viewMode}:${state.fullLoop ? 1 : 0}`;
+}
+
+function drawShiftedLoopTiles(prevGeo, nextGeo, prevBuf, nextBuf, dx, dy, shiftPx) {
+  const wPx = nextGeo.totalCols * 16;
+  const hPx = nextGeo.totalRows * 16;
+  const nctx = nextBuf.getContext("2d");
+  nctx.imageSmoothingEnabled = false;
+  nctx.fillStyle = "#080812";
+  nctx.fillRect(0, 0, wPx, hPx);
+
+  if (dx === 1) {
+    nctx.drawImage(prevBuf, shiftPx, 0, wPx - shiftPx, hPx, 0, 0, wPx - shiftPx, hPx);
+  } else if (dx === -1) {
+    nctx.drawImage(prevBuf, 0, 0, wPx - shiftPx, hPx, shiftPx, 0, wPx - shiftPx, hPx);
+  } else if (dy === 1) {
+    nctx.drawImage(prevBuf, 0, shiftPx, wPx, hPx - shiftPx, 0, 0, wPx, hPx - shiftPx);
+  } else {
+    nctx.drawImage(prevBuf, 0, 0, wPx, hPx - shiftPx, 0, shiftPx, wPx, hPx - shiftPx);
+  }
+
+  const prevScreens = (prevGeo && prevGeo.screenMap) ? prevGeo.screenMap : null;
+  const screenMap = new Map();
+  for (const pl of nextGeo.placements) {
+    if (!screenMap.has(pl.key)) {
+      const scr = (prevScreens && prevScreens.get(pl.key)) || loadScreenWithState(state.mapId, pl.key);
+      screenMap.set(pl.key, scr);
+    }
+  }
+
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
+  const drawPlRect = (pl, c0, c1, r0, r1) => {
+    const scr = screenMap.get(pl.key);
+    const ox = pl.cellX * 16;
+    const oy = pl.cellY * 16;
+    for (let r = r0; r <= r1; r++) {
+      const dyPx = oy + r * 16;
+      const rowOff = r * 22;
+      for (let c = c0; c <= c1; c++) {
+        const chip = scr.effDisp[rowOff + c];
+        nctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, ox + c * 16, dyPx, 16, 16);
+      }
+    }
+  };
+
+  const ov = nextGeo.overlap || 0;
+  for (const pl of nextGeo.placements) {
+    if (dx === 1 && pl.gx === nextGeo.cols - 1) {
+      drawPlRect(pl, 0, 21, 0, 21);
+    } else if (dx === -1 && pl.gx === 0) {
+      drawPlRect(pl, 0, 21, 0, 21);
+    } else if (dy === 1 && pl.gy === nextGeo.rows - 1) {
+      drawPlRect(pl, 0, 21, 0, 21);
+    } else if (dy === -1 && pl.gy === 0) {
+      drawPlRect(pl, 0, 21, 0, 21);
+    }
+  }
+  if (ov > 0) {
+    for (const pl of nextGeo.placements) {
+      if (dx === -1 && pl.gx === 1) {
+        drawPlRect(pl, 0, ov - 1, 0, 21);
+      } else if (dy === -1 && pl.gy === 1) {
+        drawPlRect(pl, 0, 21, 0, ov - 1);
+      }
+    }
+  }
+  nextGeo.screenMap = screenMap;
+  return screenMap;
+}
 
 function drawGeoTiles(geo, targetCanvas) {
   const wPx = geo.totalCols * 16;
@@ -3616,28 +3769,48 @@ function drawGeoTiles(geo, targetCanvas) {
   return screenMap;
 }
 
-function renderMap() {
+function renderMap(opts = {}) {
   if (!state.rom) return;
   cancelScrollAnim();
-  const geo = computeRenderGeometry();
+  const geo = (opts.reuseBaseCanvas && opts.reuseGeo) ? opts.reuseGeo : computeRenderGeometry();
   state.renderGeo = geo;
 
   const canvas = $("mapCanvas");
   const wPx = geo.totalCols * 16;
   const hPx = geo.totalRows * 16;
-  const screenMap = drawGeoTiles(geo, canvas);
+  const baseKey = getBaseCanvasStateKey();
+  let screenMap;
+  if (
+    opts.reuseBaseCanvas &&
+    lastBaseCanvas &&
+    lastBaseKey === baseKey &&
+    lastBaseCanvas.width === wPx &&
+    lastBaseCanvas.height === hPx &&
+    geo.screenMap
+  ) {
+    if (canvas.width !== wPx || canvas.height !== hPx) {
+      canvas.width = wPx;
+      canvas.height = hPx;
+    }
+    const bctx = canvas.getContext("2d");
+    bctx.imageSmoothingEnabled = false;
+    bctx.drawImage(lastBaseCanvas, 0, 0);
+    screenMap = geo.screenMap;
+  } else {
+    screenMap = drawGeoTiles(geo, canvas);
+    // スクロール演出用にオーバーレイ前の純粋タイル画像を退避（スクロール対象モードのみ）
+    if (geo.mode === "single" || geo.isLoopMode) {
+      if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
+      if (lastBaseCanvas.width !== wPx || lastBaseCanvas.height !== hPx) {
+        lastBaseCanvas.width = wPx;
+        lastBaseCanvas.height = hPx;
+      }
+      lastBaseCanvas.getContext("2d").drawImage(canvas, 0, 0);
+      lastBaseKey = baseKey;
+    }
+  }
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
-
-  // スクロール演出用にオーバーレイ前の純粋タイル画像を退避（スクロール対象モードのみ）
-  if (geo.mode === "single" || geo.isLoopMode) {
-    if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
-    if (lastBaseCanvas.width !== wPx || lastBaseCanvas.height !== hPx) {
-      lastBaseCanvas.width = wPx;
-      lastBaseCanvas.height = hPx;
-    }
-    lastBaseCanvas.getContext("2d").drawImage(canvas, 0, 0);
-  }
 
   // 1セルグリッド
   if (state.ovGrid) {
@@ -4546,7 +4719,13 @@ function renderAreaAnnotationList() {
   const key = state.curKey;
   const areaLbl = `エリア ${hex2(key)}H`;
   let areaShown = false;
-  const hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole", null, true).length > 0;
+  const lot = state.profile ? state.profile.lot : "early";
+  const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}`;
+  let hasEvents = state.mapHasEventsCache.get(evCk);
+  if (hasEvents === undefined) {
+    hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole", null, true).length > 0;
+    state.mapHasEventsCache.set(evCk, hasEvents);
+  }
   $("btnEventPrev").disabled = !hasEvents;
   $("btnEventNext").disabled = !hasEvents;
 
@@ -5159,30 +5338,57 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
   const shiftCells = 22 - overlap; // 2セル重複マップ:20、宇宙空間:22
   const shiftPx = shiftCells * 16;
 
-  // 移動前タイルバッファ（既存の退避バッファを流用し、未生成・サイズ違い時のみ再描画）
-  const prevBuf = document.createElement("canvas");
-  prevBuf.width = wPx;
-  prevBuf.height = hPx;
-  if (lastBaseCanvas && lastBaseCanvas.width === wPx && lastBaseCanvas.height === hPx) {
-    prevBuf.getContext("2d").drawImage(lastBaseCanvas, 0, 0);
+  // スクロール用オフスクリーンキャンバスを使い回して毎回の巨大バッファ生成を回避
+  if (!scrollPrevCanvas) scrollPrevCanvas = document.createElement("canvas");
+  if (!scrollNextCanvas) scrollNextCanvas = document.createElement("canvas");
+  const prevBuf = scrollPrevCanvas;
+  const nextBuf = scrollNextCanvas;
+  if (prevBuf.width !== wPx || prevBuf.height !== hPx) {
+    prevBuf.width = wPx;
+    prevBuf.height = hPx;
+  }
+  if (nextBuf.width !== wPx || nextBuf.height !== hPx) {
+    nextBuf.width = wPx;
+    nextBuf.height = hPx;
+  }
+
+  const baseKey = getBaseCanvasStateKey();
+  if (lastBaseCanvas && lastBaseKey === baseKey && lastBaseCanvas.width === wPx && lastBaseCanvas.height === hPx) {
+    const pctx = prevBuf.getContext("2d");
+    pctx.imageSmoothingEnabled = false;
+    pctx.drawImage(lastBaseCanvas, 0, 0);
   } else {
     drawGeoTiles(prevGeo, prevBuf);
   }
 
-  // 移動後タイルバッファを生成し、連続入力に備えて lastBaseCanvas を先行更新
-  const nextBuf = document.createElement("canvas");
-  drawGeoTiles(nextGeo, nextBuf);
+  const canShiftCopy = !!(
+    nextGeo.mode === "full" && nextGeo.isLoopMode &&
+    prevGeo && prevGeo.mode === "full" && prevGeo.isLoopMode &&
+    prevGeo.cols === nextGeo.cols && prevGeo.rows === nextGeo.rows &&
+    prevGeo.totalCols === nextGeo.totalCols && prevGeo.totalRows === nextGeo.totalRows &&
+    prevGeo.overlap === nextGeo.overlap &&
+    (dx === 1 || dx === -1 || dy === 1 || dy === -1)
+  );
+  if (canShiftCopy) {
+    drawShiftedLoopTiles(prevGeo, nextGeo, prevBuf, nextBuf, dx, dy, shiftPx);
+  } else {
+    drawGeoTiles(nextGeo, nextBuf);
+  }
+
   if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
-  lastBaseCanvas.width = wPx;
-  lastBaseCanvas.height = hPx;
+  if (lastBaseCanvas.width !== wPx || lastBaseCanvas.height !== hPx) {
+    lastBaseCanvas.width = wPx;
+    lastBaseCanvas.height = hPx;
+  }
   lastBaseCanvas.getContext("2d").drawImage(nextBuf, 0, 0);
+  lastBaseKey = baseKey;
 
   state.hoverCell = null;
   state.renderGeo = nextGeo;
   $("areaSelected").style.display = "none";
   $("cursorSelected").style.display = "none";
   $("cursorHover").style.display = "none";
-  rebuildKeySelect();
+  $("selKey").value = String(state.curKey);
   updateNavButtons();
   syncControls();
   renderMapInfo();
@@ -5205,7 +5411,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
   const t0 = performance.now();
 
   const tick = now => {
-    const ratio = Math.min(1, (now - t0) / duration);
+    const ratio = Math.min(1, Math.max(0, now - t0) / duration);
     const step = Math.max(1, Math.min(shiftCells, Math.floor(ratio * shiftCells) + 1));
     const px = step * 16;
 
@@ -5225,7 +5431,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
 
     if (step >= shiftCells || ratio >= 1) {
       scrollAnim = null;
-      renderMap();
+      renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo });
       ensureSelectedCellVisible();
       return;
     }
@@ -5234,10 +5440,13 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
   scrollAnim = { rafId: requestAnimationFrame(tick) };
 }
 
-function moveAdjacentKey(dx, dy) {
+function moveAdjacentKey(dx, dy, opts = {}) {
+  if (!state.rom || scrollAnim) return false;
+  const instantScroll = !!opts.isRepeat;
+
   if (state.viewMode === "unfold" && canUseUnfoldMap()) {
     const nextPl = getAdjacentPlacementInUnfold(dx, dy);
-    if (!nextPl) return;
+    if (!nextPl) return false;
     state.curKey = nextPl.key;
     state.hoverCell = null;
     state.selectedCell = {
@@ -5256,15 +5465,15 @@ function moveAdjacentKey(dx, dy) {
       renderMap();
     } else if (state.renderGeo) {
       updateHeaderDim(state.renderGeo);
-      updateCellCursors({ restartBlink: true });
+      updateCellCursors({ restartBlink: !instantScroll });
     }
     renderCellInfo();
-    scrollToSelectedScreen();
-    return;
+    scrollToSelectedScreen(instantScroll);
+    return true;
   }
 
   const nextKey = getAdjacentKey(dx, dy);
-  if (nextKey === null) return;
+  if (nextKey === null) return false;
 
   const isFullLoopMove = (state.viewMode === "full" && canUseLoopMap() && state.fullLoop);
   const prevGeo = state.renderGeo || computeRenderGeometry();
@@ -5287,7 +5496,7 @@ function moveAdjacentKey(dx, dy) {
   if ((state.viewMode === "single" || isFullLoopMove) && state.useScroll) {
     const nextGeo = computeRenderGeometry();
     startMapScroll(prevGeo, nextGeo, dx, dy);
-    return;
+    return true;
   }
 
   if (state.viewMode !== "single" && !isFullLoopMove && state.sightMode === 0 && state.renderGeo) {
@@ -5296,14 +5505,15 @@ function moveAdjacentKey(dx, dy) {
     renderMapInfo();
     renderAreaAnnotationList();
     updateHeaderDim(state.renderGeo);
-    updateCellCursors({ restartBlink: true });
+    updateCellCursors({ restartBlink: !instantScroll });
     renderCellInfo();
-    scrollToSelectedScreen();
-    return;
+    scrollToSelectedScreen(instantScroll);
+    return true;
   }
 
   syncAndRender();
-  if (!isFullLoopMove) scrollToSelectedScreen();
+  if (!isFullLoopMove) scrollToSelectedScreen(instantScroll);
+  return true;
 }
 
 function ensureSelectedCellVisible() {
@@ -5342,15 +5552,12 @@ function ensureSelectedCellVisible() {
 }
 
 function moveSelectedCell(dx, dy) {
-  if (!state.rom || scrollAnim) return;
-  if (document.activeElement && document.activeElement.tagName === "BUTTON") {
-    document.activeElement.blur();
-  }
+  if (!state.rom || scrollAnim) return false;
   if (document.activeElement && document.activeElement.tagName === "BUTTON") {
     document.activeElement.blur();
   }
   const geo = state.renderGeo || computeRenderGeometry();
-  if (!geo) return;
+  if (!geo) return false;
 
   const baseSel = state.selectedCell || { key: state.curKey, col: 10, row: 10 };
 
@@ -5713,12 +5920,15 @@ function openRomFile(file) {
       const prevScrollT = vp.scrollTop;
 
       cancelScrollAnim();
+      resetKeyNav();
       lastBaseCanvas = null;
+      lastBaseKey = "";
       state.rom = bytes;
       state.profile = profile;
       state.tilesetCache = new TilesetCache(bytes, profile, state.msx1PalMode);
       state.annotCache = new Map();
       state.unfoldCache = new Map();
+      state.mapHasEventsCache = new Map();
       if (!wasLoaded) state.jumpHistory = [];
       state.fileName = file.name;
 
@@ -6296,24 +6506,31 @@ function initUI() {
   // キーボード操作（カーソル:1セル / Shift・Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
+    if (e.key === "Control" || e.key === "Shift") {
+      keyNav.areaMod = e.ctrlKey || e.shiftKey;
+      return;
+    }
     if (e.metaKey || e.altKey) return;
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-    const dirs = {
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1]
-    };
-    const d = dirs[e.key];
-    if (d) {
+    if (KEY_DIR_MAP[e.key]) {
       e.preventDefault();
-      if (e.ctrlKey || e.shiftKey) {
-        moveAdjacentKey(d[0], d[1]);
+      keyNav.areaMod = e.ctrlKey || e.shiftKey;
+      // OS のキーリピート発火は無視し、押下状態＋rAF ループで1ステップ完了ごとに制御する
+      if (e.repeat || keyNav.dirs.includes(e.key)) return;
+      keyNav.dirs.push(e.key);
+      if (!scrollAnim) {
+        stepKeyNav(false);
+        if (scrollAnim) {
+          keyNav.wasScrollAnim = true;
+        } else {
+          keyNav.nextAt = performance.now() + (keyNav.areaMod ? 220 : 180);
+        }
       } else {
-        moveSelectedCell(d[0], d[1]);
+        keyNav.wasScrollAnim = true;
       }
+      startKeyNavLoop();
       return;
     }
 
@@ -6369,6 +6586,25 @@ function initUI() {
       e.preventDefault();
       if (state.jumpHistory.length > 0) goJumpBack();
     }
+  });
+
+  document.addEventListener("keyup", e => {
+    if (e.key === "Control" || e.key === "Shift") {
+      keyNav.areaMod = e.ctrlKey || e.shiftKey;
+      return;
+    }
+    if (KEY_DIR_MAP[e.key]) {
+      const idx = keyNav.dirs.indexOf(e.key);
+      if (idx >= 0) keyNav.dirs.splice(idx, 1);
+      if (keyNav.dirs.length === 0) {
+        keyNav.wasScrollAnim = false;
+        stopKeyNavLoop();
+      }
+    }
+  });
+  window.addEventListener("blur", resetKeyNav);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) resetKeyNav();
   });
 
   // ファイルドロップ・選択
