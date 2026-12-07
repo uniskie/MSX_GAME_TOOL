@@ -940,54 +940,17 @@ const DEFAULT_START = Object.freeze({
   floor: 0
 });
 
-// 各マップ切替時の初期カーソル位置（ゲーム内の主要開始地点・入口・階段・中央位置）
-const MAP_START_POS = {
-  0x00: { key: 0x09, x: 17, y: 10 },
-  0x01: { key: 0x05, findChip: 0x6E, dir: 0x02 },
-  0x02: { key: 0x06, x: 14, y: 22 },
-  0x03: { key: 0x01, x: 13, y: 5 },
-  0x04: { key: 0x07, findChip: 0x37, dir: 0x01 },
-  0x05: { key: 0x07, findChip: 0x0A, dir: 0x01, sub: { key: 0x0A, findChip: 0x37, dir: 0x01 } },
-  0x06: { key: 0x07, findChip: 0x0A, dir: 0x01 },
-  0x07: { key: 0x07, findChip: 0x76, dir: 0x01 },
-  0x08: { key: 0x00, findChip: 0x6E, dir: 0x01 },
-  0x09: { key: 0x02, findChip: 0x6E, dir: 0x01 },
-  0x0A: { key: 0x00, findChip: 0x6E, dir: 0x01 },
-  0x0B: { key: 0x02, findChip: 0x6E, dir: 0x01 },
-  0x0C: { key: 0x03, findChip: 0x6E, dir: 0x01 },
-  0x0D: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
-  0x0E: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
-  0x0F: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
-  0x10: { key: 0x00, findChip: 0x6E, dir: 0x01 },
-  0x11: { key: 0x00, findChip: 0x6E, dir: 0x01 },
-  0x12: { key: 0x00, findChip: 0x6E, dir: 0x01 },
-  0x13: { key: 0x00, findChip: 0x6E, dir: 0x01 },
-  0x14: { key: 0x0B, findChip: 0x66, dir: 0x02, boss: { key: 0x0C, x: 13, y: 20 } },
-  0x15: { key: 0x03, findChip: 0x66, dir: 0x02 },
-  0x16: { key: 0x08, findChip: 0x66, dir: 0x02 },
-  0x17: { key: 0x00, findChip: 0xBE, dir: 0x02 },
-  0x18: { key: 0x09, findChip: 0xB4, dir: 0x02 },
-  0x19: { key: 0x07, findChip: 0x97, dir: 0x01 },
-  0x1A: { key: 0x08, findChip: 0xBE, dir: 0x02 },
-  0x1B: { key: 0x04, findChip: 0xBE, dir: 0x02 },
-  0x1C: { key: 0x04, findChip: 0x03, dir: 0x02 },
-  0x1D: { key: 0x00, findChip: 0x14, dir: 0x02 },
-  0x1E: { key: 0x05, findChip: 0x14, dir: 0x02 },
-  0x1F: { key: 0x04, findChip: 0x14, dir: 0x02 },
-  0x20: { key: 0x03, findChip: 0x14, dir: 0x02 },
-  0x21: { key: 0x00, x: 13, y: 20 }
-};
-
 function seqGrid(cols, rows, startKey = 0) {
   const cells = [];
   for (let i = 0; i < cols * rows; i++) cells.push(startKey + i);
   return { cols, rows, cells, overlap: 2 };
 }
 
-// 全34マップ定義（Step 1 確定レイアウト）
+// 全34マップ定義（レイアウト・初期位置・昼固定パレット・ダンジョン区分を集約）
 const MAP_DEFS = [
   {
     id: 0x00, name: "地上", tag: "宮殿浮上切替", defaultFloor: 0,
+    startPos: { key: 0x09, x: 17, y: 10 },
     variants: [
       {
         id: "normal", label: "通常 (3EH: 湖)",
@@ -1003,26 +966,28 @@ const MAP_DEFS = [
       }
     ]
   },
-  { id: 0x01, name: "異次元", defaultFloor: 0, variants: [{ id: "main", label: "本編", ...seqGrid(5, 5) }] },
-  { id: 0x02, name: "森の街", defaultFloor: 0, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x03, name: "地下の街", defaultFloor: 0, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x04, name: "水のお城", defaultFloor: 0, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x01, name: "異次元", defaultFloor: 0, startPos: { key: 0x05, findChip: 0x6E, dir: 0x02 }, variants: [{ id: "main", label: "本編", ...seqGrid(5, 5) }] },
+  { id: 0x02, name: "森の街", defaultFloor: 0, startPos: { key: 0x06, x: 14, y: 22 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x03, name: "地下の街", defaultFloor: 0, dungeon: true, startPos: { key: 0x01, x: 13, y: 5 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x04, name: "水のお城", defaultFloor: 0, startPos: { key: 0x07, findChip: 0x37, dir: 0x01 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
   {
     id: 0x05, name: "幻想の街", tag: "別室・留置所", defaultFloor: 0,
+    startPos: { key: 0x07, findChip: 0x0A, dir: 0x01, sub: { key: 0x0A, findChip: 0x37, dir: 0x01 } },
     variants: [
       { id: "main", label: "街本編 (3×3: 00–08)", loop: true, ...seqGrid(3, 3, 0x00) },
       { id: "sub", label: "別室・留置所 (2×1: 0A–0B)", ...seqGrid(2, 1, 0x0A), keyLabels: { 0x0A: "別室・留置所(左)", 0x0B: "別室・留置所(右)" } }
     ]
   },
-  { id: 0x06, name: "天空のお城", defaultFloor: 0, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
-  { id: 0x07, name: "ハーベルの塔 1F", defaultFloor: 1, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
-  { id: 0x08, name: "ハーベルの塔 2F", defaultFloor: 2, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
-  { id: 0x09, name: "ハーベルの塔 3F", defaultFloor: 3, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
-  { id: 0x0A, name: "ハーベルの塔 4F", defaultFloor: 4, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
-  { id: 0x0B, name: "ハーベルの塔 5F", defaultFloor: 5, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
-  { id: 0x0C, name: "ハーベルの塔 6F", defaultFloor: 6, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x06, name: "天空のお城", defaultFloor: 0, fixedDay: true, startPos: { key: 0x07, findChip: 0x0A, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x07, name: "ハーベルの塔 1F", defaultFloor: 1, dungeon: true, startPos: { key: 0x07, findChip: 0x76, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x08, name: "ハーベルの塔 2F", defaultFloor: 2, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x09, name: "ハーベルの塔 3F", defaultFloor: 3, dungeon: true, startPos: { key: 0x02, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0A, name: "ハーベルの塔 4F", defaultFloor: 4, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0B, name: "ハーベルの塔 5F", defaultFloor: 5, dungeon: true, startPos: { key: 0x02, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
+  { id: 0x0C, name: "ハーベルの塔 6F", defaultFloor: 6, dungeon: true, startPos: { key: 0x03, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
   {
-    id: 0x0D, name: "ハーベルの塔 7–30F", tag: "奇/偶", defaultFloor: 7,
+    id: 0x0D, name: "ハーベルの塔 7–30F", tag: "奇/偶", defaultFloor: 7, dungeon: true,
+    startPos: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (7,9..29F)", 0x01: "偶数階 (8,10..30F)" } },
       { id: "odd",  label: "奇数階のみ (00H)", cols: 1, rows: 1, cells: [0x00], overlap: 0, noUnfold: true, keyLabels: { 0x00: "奇数階 (7,9..29F)" } },
@@ -1030,7 +995,8 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x0E, name: "ハーベルの塔 31–190F", tag: "奇/偶", defaultFloor: 31,
+    id: 0x0E, name: "ハーベルの塔 31–190F", tag: "奇/偶", defaultFloor: 31, dungeon: true,
+    startPos: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (113F剣)", 0x01: "偶数階 (46F/176F)" } },
       { id: "odd",  label: "奇数階のみ (00H: 113F)", cols: 1, rows: 1, cells: [0x00], overlap: 0, noUnfold: true, keyLabels: { 0x00: "奇数階 (113F剣)" } },
@@ -1038,28 +1004,31 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x0F, name: "ハーベルの塔 191–196F", tag: "奇/偶", defaultFloor: 191,
+    id: 0x0F, name: "ハーベルの塔 191–196F", tag: "奇/偶", defaultFloor: 191, dungeon: true,
+    startPos: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (191,193,195F)", 0x01: "偶数階 (192,194,196F)" } },
       { id: "odd",  label: "奇数階のみ (00H)", cols: 1, rows: 1, cells: [0x00], overlap: 0, noUnfold: true, keyLabels: { 0x00: "奇数階 (191,193,195F)" } },
       { id: "even", label: "偶数階のみ (01H)", cols: 1, rows: 1, cells: [0x01], overlap: 0, noUnfold: true, keyLabels: { 0x01: "偶数階 (192,194,196F)" } }
     ]
   },
-  { id: 0x10, name: "ハーベルの塔 197F", defaultFloor: 197, variants: [{ id: "main", label: "本編 (12Hと共有)", ...seqGrid(1, 1) }] },
-  { id: 0x11, name: "天空の街", defaultFloor: 198, variants: [{ id: "main", label: "本編", ...seqGrid(4, 3) }] },
-  { id: 0x12, name: "ハーベルの塔 199F", defaultFloor: 199, variants: [{ id: "main", label: "本編 (10Hと共有)", ...seqGrid(1, 1) }] },
-  { id: 0x13, name: "ハーベルの塔 200F", defaultFloor: 200, variants: [{ id: "main", label: "本編", ...seqGrid(1, 1) }] },
+  { id: 0x10, name: "ハーベルの塔 197F", defaultFloor: 197, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編 (12Hと共有)", ...seqGrid(1, 1) }] },
+  { id: 0x11, name: "天空の街", defaultFloor: 198, fixedDay: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(4, 3) }] },
+  { id: 0x12, name: "ハーベルの塔 199F", defaultFloor: 199, fixedDay: true, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編 (10Hと共有)", ...seqGrid(1, 1) }] },
+  { id: 0x13, name: "ハーベルの塔 200F", defaultFloor: 200, fixedDay: true, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(1, 1) }] },
   {
-    id: 0x14, name: "慰霊の洞窟", tag: "ドラゴン部屋/暗闇", dark: true, defaultFloor: 1,
+    id: 0x14, name: "慰霊の洞窟", tag: "ドラゴン部屋/暗闇", dark: true, defaultFloor: 1, fixedDay: true, dungeon: true,
+    startPos: { key: 0x0B, findChip: 0x66, dir: 0x02, boss: { key: 0x0C, x: 13, y: 20 } },
     variants: [
       { id: "main", label: "洞窟本編 (3×4: 00–0B)", loop: true, ...seqGrid(3, 4, 0x00) },
       { id: "boss", label: "マッドドラゴン部屋 (0C)", ...seqGrid(1, 1, 0x0C), keyLabels: { 0x0C: "マッドドラゴン戦" } }
     ]
   },
-  { id: 0x15, name: "禁断の洞窟 B1F", tag: "暗闇", dark: true, defaultFloor: 1, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x16, name: "禁断の洞窟 B2F", tag: "暗闇/隠し通路", dark: true, defaultFloor: 2, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x15, name: "禁断の洞窟 B1F", tag: "暗闇", dark: true, defaultFloor: 1, fixedDay: true, dungeon: true, startPos: { key: 0x03, findChip: 0x66, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x16, name: "禁断の洞窟 B2F", tag: "暗闇/隠し通路", dark: true, defaultFloor: 2, fixedDay: true, dungeon: true, startPos: { key: 0x08, findChip: 0x66, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
   {
-    id: 0x17, name: "宇宙空間", tag: "独立7画面", defaultFloor: 0,
+    id: 0x17, name: "宇宙空間", tag: "独立7画面", defaultFloor: 0, fixedDay: true,
+    startPos: { key: 0x00, findChip: 0xBE, dir: 0x02 },
     variants: [
       {
         id: "all", label: "全7画面一覧 (非連結: 00–06)",
@@ -1079,26 +1048,27 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x18, name: "宇宙船", tag: "5×3連結", defaultFloor: 0,
+    id: 0x18, name: "宇宙船", tag: "5×3連結", defaultFloor: 0, fixedDay: true, dungeon: true,
+    startPos: { key: 0x09, findChip: 0xB4, dir: 0x02 },
     variants: [{ id: "main", label: "宇宙船内部 (5×3)", ...seqGrid(5, 3) }]
   },
-  { id: 0x19, name: "失われた宮殿 1F", defaultFloor: 1, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x1A, name: "失われた宮殿 2F", defaultFloor: 2, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x1B, name: "失われた宮殿 3F", defaultFloor: 3, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
-  { id: 0x1C, name: "時のとびら B1F", defaultFloor: 1, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
-  { id: 0x1D, name: "時のとびら B2F", defaultFloor: 2, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x1E, name: "時のとびら B3F", defaultFloor: 3, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
-  { id: 0x1F, name: "時のとびら B4F", defaultFloor: 4, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x20, name: "時のとびら B5F", defaultFloor: 5, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
-  { id: 0x21, name: "ガイザックの間", defaultFloor: 0, variants: [{ id: "main", label: "ボス戦専用 (00)", ...seqGrid(1, 1) }] }
+  { id: 0x19, name: "失われた宮殿 1F", defaultFloor: 1, dungeon: true, startPos: { key: 0x07, findChip: 0x97, dir: 0x01 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x1A, name: "失われた宮殿 2F", defaultFloor: 2, dungeon: true, startPos: { key: 0x08, findChip: 0xBE, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x1B, name: "失われた宮殿 3F", defaultFloor: 3, dungeon: true, startPos: { key: 0x04, findChip: 0xBE, dir: 0x02 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x1C, name: "時のとびら B1F", defaultFloor: 1, fixedDay: true, dungeon: true, startPos: { key: 0x04, findChip: 0x03, dir: 0x02 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x1D, name: "時のとびら B2F", defaultFloor: 2, fixedDay: true, dungeon: true, startPos: { key: 0x00, findChip: 0x14, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x1E, name: "時のとびら B3F", defaultFloor: 3, fixedDay: true, dungeon: true, startPos: { key: 0x05, findChip: 0x14, dir: 0x02 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
+  { id: 0x1F, name: "時のとびら B4F", defaultFloor: 4, fixedDay: true, dungeon: true, startPos: { key: 0x04, findChip: 0x14, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x20, name: "時のとびら B5F", defaultFloor: 5, fixedDay: true, dungeon: true, startPos: { key: 0x03, findChip: 0x14, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
+  { id: 0x21, name: "ガイザックの間", defaultFloor: 0, fixedDay: true, dungeon: true, startPos: { key: 0x00, x: 13, y: 20 }, variants: [{ id: "main", label: "ボス戦専用 (00)", ...seqGrid(1, 1) }] }
 ];
 
 function isFixedDayPaletteMap(mapId) {
-  return mapId === 0x06 || (mapId >= 0x11 && mapId <= 0x18) || mapId >= 0x1C;
+  return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].fixedDay);
 }
 
 function isDungeonMap(mapId) {
-  return mapId === 0x03 || (mapId >= 0x07 && mapId <= 0x10) || (mapId >= 0x12 && mapId <= 0x16) || (mapId >= 0x18 && mapId <= 0x21);
+  return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].dungeon);
 }
 
 const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
@@ -1691,659 +1661,606 @@ function mkInfo(badge, title, detail, kind = "着地", jump = null) {
   return { category: "info", badge, kind, title, detail, jump };
 }
 
-// 複数宝箱テーブル (4770H型: BADCH 1..N 順)
-const MULTI_CHEST_TABLES = {
-  "03:05": [
-    ["スリング", 5, 100, "D0CCH", "再調査あり"],
-    ["空箱", 0, 0, "DBD8H"],
-    ["ナイフ", 0, 0, "D0CBH"],
-    ["空箱", 0, 0, "DBD8H"],
-    ["やり", 1, 50, "D0CAH"]
+// 共通定型注釈プリセット
+const ANNOT_PRESETS = {
+  poison:     { cat: "trap",  badge: "毒", title: "毒針トラップ", detail: "踏むと毒状態 (D0ABH=1) になる" },
+  halfDmg:    { cat: "trap",  badge: "痛", title: "ダメージ床", detail: "踏むと現在Lifeが半減 (5B8CH)" },
+  sticky:     { cat: "trap",  badge: "罠", title: "トリモチ罠", detail: "移動不能 (D0ACH=1 / 方向入力20回で脱出)" },
+  constLaser: { cat: "trap",  badge: "⚡", title: "常時レーザー床（解除不可）", detail: "2F 06H スイッチ(D0F2H)では消えない固定トラップ。踏むと現在Lifeが 1/4 に減少 (5D38H)" },
+  fallSky:    { cat: "hole",  badge: "穴", title: "即死落下（空・窓）", detail: "踏むと即死落下 5149H（ソーマの杯無効）" },
+  fallPit:    { cat: "hole",  badge: "穴", title: "落下穴（即死）", detail: "足元左右とも00Hで即死落下 5149H（ソーマの杯無効）" },
+  towerEv:    { cat: "event", badge: "EV", detail: "6FスイッチON (D094H=1) で開放。2〜6F・31〜190Fへ移動可能" }
+};
+
+// 全34マップ共通フォーマット注釈データベース (接触イベント・宝箱・足もと調査・特殊ギミック)
+// レコード条件: key?(数値|配列), disp?(数値|配列), nth?(数値), staticOnly?, dynKind?, when?(ctx, pos)
+// レコード内容: multiChest? | chest? | pickup? | (preset? + cat/badge/kind/title/detail/jump)
+const MAP_ANNOT_DB = {
+  0x00: [ // 地上
+    { key: 0x09, disp: 0x4D, cat: "warp", badge: "入", title: "森の街 入口",
+      detail: "森の街 (02H/06H) X=14,Y=22 上向きへ移動（退避あり）",
+      jump: { mapId: 0x02, key: 0x06, fixedX: 14, fixedY: 22, label: "森の街 06H" } },
+    { key: 0x0A, disp: 0x49, cat: "warp", badge: "ワ", title: "ワープ地点 → 地上 36H",
+      detail: "地上 (00H/36H) チップ49H#1 右向きへワープ",
+      jump: { mapId: 0x00, key: 0x36, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 36H" } },
+    { key: 0x12, disp: 0x49, cat: "warp", badge: "入", title: "地下の街 入口（墓地）",
+      detail: "上向き接触で階段出現 → 地下の街 (03H/01H) X=13,Y=5 下向きへ移動",
+      jump: { mapId: 0x03, key: 0x01, fixedX: 13, fixedY: 5, label: "地下の街 01H" } },
+    { key: 0x13, disp: 0x49, preset: "poison" },
+    { key: 0x16, disp: 0x00, cat: "warp", badge: "宇", title: "宇宙空間への穴",
+      detail: "接触で宇宙空間 (17H/01H) へ突入（座標ランダム・宇宙服必須）",
+      jump: { mapId: 0x17, key: 0x01, variantIdx: 0, fixedX: 13, fixedY: 13, label: "宇宙空間 01H" } },
+    { key: 0x1D, disp: 0x6E, cat: "warp", badge: "扉", title: "不思議なとびら → 異次元",
+      detail: "次元のお守り使用中 (D091H≠0) で異次元 (01H/05H) へ／未使用時は同画面 49H#1 へ戻される",
+      jump: { mapId: 0x01, key: 0x05, findChip: 0x6E, findNth: 1, dir: 0x02, label: "異次元 05H" } },
+    { key: 0x1D, disp: 0x49, cat: "warp", badge: "ワ", title: "ワープ地点 → 地上 0AH",
+      detail: "地上 (00H/0AH) チップ49H#1 下向きへワープ",
+      jump: { mapId: 0x00, key: 0x0A, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 0AH" } },
+    { key: 0x20, disp: 0x02, chest: ["両替機", 0, 0, "D0C9H"] },
+    { key: 0x29, disp: 0x4D, cat: "warp", badge: "入", title: "ハーベルの塔 1F 入口",
+      detail: "ハーベルの塔 1F (07H/07H) チップ76H#1 上向きへ移動",
+      jump: { mapId: 0x07, key: 0x07, findChip: 0x76, findNth: 1, dir: 0x01, floor: 1, label: "ハーベルの塔 1F" } },
+    { key: 0x31, disp: 0x49, cat: "event", badge: "油", kind: "足もと", title: "オイルの泉",
+      detail: "足もと調査で入手：5〜19時=オイル / 20〜4時=スーパーオイル" },
+    { key: 0x33, disp: 0x4D, cat: "warp", badge: "入", title: "水のお城 入口",
+      detail: "水のお城 (04H/07H) チップ37H#1 上向きへ移動",
+      jump: { mapId: 0x04, key: 0x07, findChip: 0x37, findNth: 1, dir: 0x01, label: "水のお城 07H" } },
+    { key: 0x33, disp: 0x49, nth: 1, cat: "info", badge: "着", title: "雲の石 落下着地地点",
+      detail: "天空のお城 (06H/01H) から雲の石使用で落下した際の着地位置" },
+    { key: 0x33, disp: 0x49, nth: 2, cat: "event", badge: "橋", kind: "接触+道具", title: "水のお城前（暗証カード）",
+      detail: "暗証カード使用で水路に橋が架かる（未架設時は警告メッセージ）" },
+    { key: 0x36, disp: 0x49, cat: "warp", badge: "ワ", title: "ワープ地点 → 地上 1DH",
+      detail: "地上 (00H/1DH) チップ49H#1 右向きへワープ",
+      jump: { mapId: 0x00, key: 0x1D, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 1DH" } },
+    { key: 0x3F, disp: 0x4D, cat: "warp", badge: "入", title: "失われた宮殿 1F 入口",
+      detail: "ジムの巻物で浮上後に出現 → 失われた宮殿 1F (19H/07H) チップ97H#1 上向きへ",
+      jump: { mapId: 0x19, key: 0x07, findChip: 0x97, findNth: 1, dir: 0x01, floor: 1, label: "失われた宮殿 1F" } }
   ],
-  "04:04": [
-    ["こん棒", 0, 0, "D0CEH"],
-    ["漬物の石", 0, 0, "D0CDH"],
-    ["ジムの巻物", 0, 0, "D0CFH"]
+
+  0x01: [ // 異次元
+    { key: 0x05, disp: 0x6E, cat: "warp", badge: "ワ", title: "地上へ帰還ワープ",
+      detail: "地上 (00H/1DH) チップ6EH#1 下向きへ帰還",
+      jump: { mapId: 0x00, key: 0x1D, findChip: 0x6E, findNth: 1, dir: 0x02, label: "地上 1DH" } },
+    { key: 0x14, disp: 0x4D, cat: "warp", badge: "ワ", title: "地上へ帰還ワープ",
+      detail: "地上 (00H/1DH) チップ6EH#1 下向きへ帰還",
+      jump: { mapId: 0x00, key: 0x1D, findChip: 0x6E, findNth: 1, dir: 0x02, label: "地上 1DH" } },
+    { key: 0x09, disp: 0x49, cat: "event", badge: "扉", kind: "接触+足もと", title: "時のとびら 入口（岩の跡）",
+      detail: "接触で合図音(09H)／足もとでヒント表示／20時以降にバラリスの像使用で時のとびら B1F (1CH/04H) へ",
+      jump: { mapId: 0x1C, key: 0x04, findChip: 0x03, findNth: 1, dir: 0x02, floor: 1, label: "時のとびら B1F" } },
+    { key: 0x16, disp: 0x4D, preset: "poison" }
   ],
-  "04:05": [
-    ["空箱", 0, 0, "DBD8H"],
-    ["おどレーター", 0, 0, "D0D0H"],
-    ["+3体力回復剤", 0, 0, "D0D1H"],
-    ["漬物の石", 0, 0, "D0D2H"],
-    ["空箱", 0, 0, "DBD8H"]
+
+  0x02: [ // 森の街
+    { key: 0x00, disp: 0x0A, cat: "warp", badge: "封", title: "禁断の洞窟 入口（封印扉）",
+      detail: "聖水使用で封印解除 → 禁断の洞窟 B1F (15H/03H) チップ66H#1 下向きへ",
+      jump: { mapId: 0x15, key: 0x03, findChip: 0x66, findNth: 1, dir: 0x02, floor: 1, label: "禁断の洞窟 B1F" } },
+    { key: 0x01, disp: 0x4E, cat: "shop", badge: "寺", title: "聖なる寺院", detail: "レベルアップ施設（DAC1H=02H / 終日営業）" },
+    { key: 0x02, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋（森の街）", detail: "宿泊 $1,000・体力/MP全快＆セーブ（DAC1H=04H / 終日営業）" },
+    { key: 0x03, disp: 0x4E, cat: "shop", badge: "銀", title: "銀行（クリア後:サウンドテスト）", detail: "預金・引出（DAC1H=03H / 終日営業）" },
+    { key: 0x05, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（森の街・東）", detail: "DAC1H=05H / 昼間のみ営業 (5:00–19:59)" },
+    { key: 0x06, disp: 0x0A, cat: "warp", badge: "出", title: "森の街 出口",
+      detail: "退避先マップ（地上 00H/09H）へ 1 歩ずらしで帰還",
+      jump: { mapId: 0x00, key: 0x09, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 09H" } },
+    { key: 0x07, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（森の街・南）", detail: "DAC1H=06H / 昼間のみ営業 (5:00–19:59)" }
   ],
-  "04:07": [
-    ["由美ちゃん人形", 0, 0, "D0D3H"],
-    ["空箱", 0, 0, "DBD8H"]
+
+  0x03: [ // 地下の街
+    { key: 0x05, disp: 0x01, when: (ctx, p) => !(p.nth === 1 && ctx.undergroundHoleOpen),
+      multiChest: [
+        ["スリング", 5, 100, "D0CCH", "再調査あり"],
+        ["空箱", 0, 0, "DBD8H"],
+        ["ナイフ", 0, 0, "D0CBH"],
+        ["空箱", 0, 0, "DBD8H"],
+        ["やり", 1, 50, "D0CAH"]
+      ] },
+    { key: 0x00, disp: 0x4E, cat: "shop", badge: "宿", title: "宿屋（地下の街）", detail: "宿泊 $1,000・体力/MP全快＆セーブ（DAC1H=07H / 終日営業）" },
+    { key: 0x01, disp: 0x4E, cat: "warp", badge: "出", title: "地下の街 出口",
+      detail: "退避先マップ（地上 00H/12H）へ帰還",
+      jump: { mapId: 0x00, key: 0x12, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 12H" } },
+    { key: 0x02, disp: 0x4E, cat: "shop", badge: "店", title: "Number 13", detail: "ショップ（DAC1H=08H / 終日営業）" },
+    { key: 0x05, disp: 0x01, nth: 1, when: ctx => !!ctx.undergroundHoleOpen,
+      cat: "warp", badge: "入", title: "慰霊の洞窟 入口（有効・発見後）",
+      detail: "宝箱#1の再調査により、入口イベントがデータ上の位置から1マス上 (X=5,Y=8) へずれて有効化（宝箱#1は無効）。踏むと慰霊の洞窟 (14H/0BH) チップ66H#1 下向きへ落下",
+      jump: { mapId: 0x14, key: 0x0B, variantIdx: 0, findChip: 0x66, findNth: 1, dir: 0x02, floor: 1, label: "慰霊の洞窟 0BH" } },
+    { key: 0x05, disp: 0x01, nth: 1, when: ctx => !ctx.undergroundHoleOpen,
+      cat: "event", badge: "穴", kind: "足もと×2", title: "洞窟入口ギミック（再調査）",
+      detail: "宝箱 #1（スリング）取得後にもう一度このマスで「足もとを見る」を行うと、宝箱は無効になり慰霊の洞窟入口がこのマスで有効になる" },
+    { key: 0x05, disp: 0x37, cat: "info", badge: "無", kind: "無効40H", title: "洞窟入口（データ上の位置・無効）",
+      detail: ctx => ctx.undergroundHoleOpen
+        ? "発見後もこのマスでは無効のまま（入口イベントは1マス上の X=5,Y=8 で有効）"
+        : "データ上の 40H 入口位置だが、発見前は判定が無効。真上 (X=5,Y=8) の宝箱#1再調査で1マス上の位置に入口が有効化される" },
+    { key: 0x07, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（地下の街）", detail: "DAC1H=09H / 昼間のみ営業 (5:00–19:59)" }
   ],
-  "04:08": [
-    ["戦士の石", 0, 0, "D0D6H"],
-    ["空箱", 0, 0, "DBD8H"],
-    ["解毒剤", 0, 0, "D0D5H"],
-    ["ランプ", 0, 0, "D0D4H"]
+
+  0x04: [ // 水のお城
+    { key: 0x04, disp: 0x01, multiChest: [
+      ["こん棒", 0, 0, "D0CEH"],
+      ["漬物の石", 0, 0, "D0CDH"],
+      ["ジムの巻物", 0, 0, "D0CFH"]
+    ] },
+    { key: 0x05, disp: 0x01, multiChest: [
+      ["空箱", 0, 0, "DBD8H"],
+      ["おどレーター", 0, 0, "D0D0H"],
+      ["+3体力回復剤", 0, 0, "D0D1H"],
+      ["漬物の石", 0, 0, "D0D2H"],
+      ["空箱", 0, 0, "DBD8H"]
+    ] },
+    { key: 0x07, disp: 0x01, multiChest: [
+      ["由美ちゃん人形", 0, 0, "D0D3H"],
+      ["空箱", 0, 0, "DBD8H"]
+    ] },
+    { key: 0x08, disp: 0x01, multiChest: [
+      ["戦士の石", 0, 0, "D0D6H"],
+      ["空箱", 0, 0, "DBD8H"],
+      ["解毒剤", 0, 0, "D0D5H"],
+      ["ランプ", 0, 0, "D0D4H"]
+    ] },
+    { key: 0x00, disp: 0x4E, cat: "info", badge: "王", title: "玉座の間（イベントなし）", detail: "接触ハンドラ 53D8H (RET)" },
+    { key: 0x06, disp: 0x0A, pickup: ["暗証カード", "D08DH", "水のお城前の橋架設に必要"] },
+    { key: 0x07, disp: 0x37, cat: "warp", badge: "出", title: "水のお城 出口",
+      detail: "地上 (00H/33H) チップ4DH#1 へ脱出",
+      jump: { mapId: 0x00, key: 0x33, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 33H" } }
+  ],
+
+  0x05: [ // 幻想の街
+    { key: 0x01, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（幻想の街・北）", detail: "DAC1H=0AH / 終日営業" },
+    { key: 0x02, disp: 0x4E, cat: "shop", badge: "店", title: "ショップ（幻想の街・北東）", detail: "DAC1H=0BH / 昼間のみ営業 (5:00–19:59)" },
+    { key: 0x06, disp: 0x4E, cat: "warp", badge: "入", title: "別室・留置所 入口",
+      detail: "幻想の街 別室 (05H/0AH) チップ37H#1 上向きへ移動",
+      jump: { mapId: 0x05, key: 0x0A, variantIdx: 1, findChip: 0x37, findNth: 1, dir: 0x01, label: "幻想の街 別室 0AH" } },
+    { key: 0x07, disp: 0x0A, cat: "warp", badge: "出", title: "幻想の街 出口",
+      detail: "退避先マップ（異次元 01H/0CH 付近）へ帰還",
+      jump: { mapId: 0x01, key: 0x0C, fixedX: 13, fixedY: 13, label: "異次元 0CH" } },
+    { key: 0x0A, disp: 0x37, cat: "warp", badge: "出", title: "別室・留置所 出口",
+      detail: "幻想の街 本編 (05H/06H) チップ4EH#1 下向きへ戻る",
+      jump: { mapId: 0x05, key: 0x06, variantIdx: 0, findChip: 0x4E, findNth: 1, dir: 0x02, label: "幻想の街 本編 06H" } }
+  ],
+
+  0x06: [ // 天空のお城
+    { key: 0x01, disp: 0x3B, cat: "event", badge: "落", title: "雲の切れ目（落下地点）",
+      detail: "雲の石使用中(D08EH≠0)で地上 (00H/33H) へ安全降下／未使用は即死落下（ソーマの杯無効）",
+      jump: { mapId: 0x00, key: 0x33, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 33H (安全降下先)" } },
+    { key: 0x07, disp: 0x0A, cat: "warp", badge: "出", title: "天空のお城 出口",
+      detail: "天空の街 (11H/06H) チップ4DH#1 下向きへ移動",
+      jump: { mapId: 0x11, key: 0x06, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 198, label: "天空の街 06H" } }
+  ],
+
+  0x07: [ // ハーベルの塔 1F
+    { key: 0x00, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 2F",
+      detail: "ハーベルの塔 2F (08H/00H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x08, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 2, label: "ハーベルの塔 2F" } },
+    { key: 0x07, disp: 0x76, cat: "warp", badge: "出", title: "ハーベルの塔 出口",
+      detail: "地上 (00H/29H) チップ4DH#1 下向きへ脱出",
+      jump: { mapId: 0x00, key: 0x29, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 0, label: "地上 29H" } }
+  ],
+
+  0x08: [ // ハーベルの塔 2F
+    { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 1F",
+      detail: "ハーベルの塔 1F (07H/00H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x07, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 1, label: "ハーベルの塔 1F" } },
+    { key: 0x02, disp: 0x01, chest: ["魔法のお守り", 0, 0, "D0D7H"] },
+    { key: 0x03, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 3F",
+      detail: "ハーベルの塔 3F (09H/02H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x09, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 3, label: "ハーベルの塔 3F" } },
+    { key: 0x04, disp: 0x76, preset: "towerEv", title: "エレベータ（2F）" }
+  ],
+
+  0x09: [ // ハーベルの塔 3F
+    { key: 0x01, disp: 0x76, cat: "info", badge: "着", title: "落とし穴 落下着地地点",
+      detail: "6F (0CH/00H) の落とし穴から落下した際の着地位置" },
+    { key: 0x02, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 4F",
+      detail: "ハーベルの塔 4F (0AH/00H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0A, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 4, label: "ハーベルの塔 4F" } },
+    { key: 0x02, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 2F",
+      detail: "ハーベルの塔 2F (08H/03H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x08, key: 0x03, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 2, label: "ハーベルの塔 2F" } },
+    { key: 0x03, disp: 0x76, preset: "towerEv", title: "エレベータ（3F）" }
+  ],
+
+  0x0A: [ // ハーベルの塔 4F
+    { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 3F",
+      detail: "ハーベルの塔 3F (09H/02H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x09, key: 0x02, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 3, label: "ハーベルの塔 3F" } },
+    { key: 0x01, disp: 0x76, preset: "towerEv", title: "エレベータ（4F）" },
+    { key: 0x03, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 5F",
+      detail: "ハーベルの塔 5F (0BH/02H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0B, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 5, label: "ハーベルの塔 5F" } }
+  ],
+
+  0x0B: [ // ハーベルの塔 5F
+    { key: 0x00, disp: 0x01, chest: ["おどレーター", 0, 0, "D0D8H"] },
+    { key: 0x00, disp: 0x76, preset: "towerEv", title: "エレベータ（5F）" },
+    { key: 0x01, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 6F",
+      detail: "ハーベルの塔 6F (0CH/03H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0C, key: 0x03, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 6, label: "ハーベルの塔 6F" } },
+    { key: 0x02, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 4F",
+      detail: "ハーベルの塔 4F (0AH/03H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x0A, key: 0x03, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 4, label: "ハーベルの塔 4F" } }
+  ],
+
+  0x0C: [ // ハーベルの塔 6F
+    { key: 0x00, disp: 0x76, cat: "trap", badge: "落", title: "落とし穴 → 3F",
+      detail: "現在Life 半減+1 (最低1) で 3F (09H/01H) へ落下",
+      jump: { mapId: 0x09, key: 0x01, findChip: 0x76, findNth: 1, dir: 0x02, floor: 3, label: "ハーベルの塔 3F (落下先)" } },
+    { key: 0x01, disp: 0x76, cat: "event", badge: "SW", title: "エレベータ電源スイッチ",
+      detail: "選択で「はい」→ D094H=1（塔エレベータ稼働開始）" },
+    { key: 0x02, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 7F",
+      detail: "ハーベルの塔 7–30F (0DH/00H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0D, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 7, label: "ハーベルの塔 7–30F" } },
+    { key: 0x02, disp: 0x76, preset: "towerEv", title: "エレベータ（6F）" },
+    { key: 0x03, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 5F",
+      detail: "ハーベルの塔 5F (0BH/01H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x0B, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 5, label: "ハーベルの塔 5F" } }
+  ],
+
+  0x0D: [ // ハーベルの塔 7-30F
+    { disp: 0x1E, cat: "hole", title: "塔の外周（空）", detail: "7–30F 周囲の空領域" },
+    { key: 0x00, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段（奇数→偶数階）",
+      detail: "0DH/01H チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0D, key: 0x01, findChip: 0x6E, findNth: 1, dir: 0x01, label: "7–30F 偶数階 (01H)" } },
+    { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 6F / 下階",
+      detail: "7F時は 6F (0CH/02H) へ／9F以降は 0DH/01H へ",
+      jump: { mapId: 0x0C, key: 0x02, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 6, label: "ハーベルの塔 6F" } },
+    { key: 0x01, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 31F / 上階",
+      detail: "30F時は 31F (0EH/00H) へ／それ以外は 0DH/00H へ",
+      jump: { mapId: 0x0E, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 31, label: "ハーベルの塔 31–190F" } },
+    { key: 0x01, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段（偶数→奇数階）",
+      detail: "0DH/00H チップ4DH#1 下向きへ",
+      jump: { mapId: 0x0D, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "7–30F 奇数階 (00H)" } }
+  ],
+
+  0x0E: [ // ハーベルの塔 31-190F
+    { disp: [0x1E, 0x41], preset: "fallSky" },
+    { disp: 0x76, cat: "event", badge: "EV", title: "エレベータ（31–190F）",
+      detail: "2〜6F・31〜190F へ移動可能（奇数階=00H / 偶数階=01H）" },
+    { key: 0x00, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段（奇数→偶数階）",
+      detail: "0EH/01H チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0E, key: 0x01, findChip: 0x6E, findNth: 1, dir: 0x01, label: "31–190F 偶数階 (01H)" } },
+    { key: 0x00, disp: 0x4D, when: ctx => ctx.lot === "late",
+      pickup: ["光の剣 / 銀製の剣（113F限定・後期仕様）", "D0DAH / D093H", "113F (D0C4H=71H) で階段マス足もとを調査：T&Eパック使用済(D093H≠0)で光の剣、未使用で銀製の剣"] },
+    { key: 0x00, disp: 0x4D, when: ctx => ctx.lot !== "late",
+      pickup: ["光の剣（113F限定・前期仕様）", "D0DAH", "113F (D0C4H=71H) でこの階段マス足もとを調査すると光の剣を入手"] },
+    { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 30F / 下階",
+      detail: "31F時は 30F (0DH/01H) へ／それ以外は 0EH/01H へ",
+      jump: { mapId: 0x0D, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 30, label: "ハーベルの塔 30F" } },
+    { key: 0x01, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 191F / 上階",
+      detail: "190F時は 191F (0FH/00H) へ／それ以外は 0EH/00H へ",
+      jump: { mapId: 0x0F, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 191, label: "ハーベルの塔 191–196F" } },
+    { key: 0x01, disp: 0x4D, pickup: ["46F: T&Eパック / 176F: 雲の石", "D0D9H / D0DBH", "46F(2EH)または176F(B0H)で画面内の足もとを調査"] },
+    { key: 0x01, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段（偶数→奇数階）",
+      detail: "0EH/00H チップ4DH#1 下向きへ",
+      jump: { mapId: 0x0E, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "31–190F 奇数階 (00H)" } }
+  ],
+
+  0x0F: [ // ハーベルの塔 191-196F
+    { disp: 0x1E, cat: "hole", title: "塔の外周（空）", detail: "191–196F 周囲の空領域" },
+    { key: 0x00, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段（奇数→偶数階）",
+      detail: "0FH/01H チップ6EH#1 上向きへ",
+      jump: { mapId: 0x0F, key: 0x01, findChip: 0x6E, findNth: 1, dir: 0x01, label: "191–196F 偶数階 (01H)" } },
+    { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 190F / 下階",
+      detail: "191F時は 190F (0EH/01H) へ／それ以外は 0FH/01H へ",
+      jump: { mapId: 0x0E, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 190, label: "ハーベルの塔 190F" } },
+    { key: 0x01, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 197F / 上階",
+      detail: "196F時は 197F (10H/00H) へ／それ以外は 0FH/00H へ",
+      jump: { mapId: 0x10, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 197, label: "ハーベルの塔 197F" } },
+    { key: 0x01, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段（偶数→奇数階）",
+      detail: "0FH/00H チップ4DH#1 下向きへ",
+      jump: { mapId: 0x0F, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "191–196F 奇数階 (00H)" } }
+  ],
+
+  0x10: [ // ハーベルの塔 197F
+    { disp: [0x1E, 0x41], preset: "fallSky" },
+    { disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 天空の街 (198F)",
+      detail: "天空の街 (11H/00H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x11, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 198, label: "天空の街 00H" } },
+    { disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 196F",
+      detail: "ハーベルの塔 196F (0FH/01H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x0F, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 196, label: "ハーベルの塔 196F" } }
+  ],
+
+  0x11: [ // 天空の街 (198F)
+    { disp: [0x1E, 0x41], cat: "hole", title: "雲の切れ目（即死落下）", detail: "足元右下も1EH（窓41Hは無条件）で即死落下 5149H（ソーマの杯無効）" },
+    { key: 0x00, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 199F",
+      detail: "ハーベルの塔 199F (12H/00H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x12, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 199, label: "ハーベルの塔 199F" } },
+    { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 197F",
+      detail: "ハーベルの塔 197F (10H/00H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x10, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 197, label: "ハーベルの塔 197F" } },
+    { key: 0x01, disp: 0x4D, cat: "shop", badge: "店", title: "ショップ（天空の街・北）", detail: "DAC1H=0CH / 終日営業" },
+    { key: 0x03, disp: 0x4D, cat: "shop", badge: "魔", title: "魔道師の館", detail: "魔法習得施設（DAC1H=0DH / 終日営業・僧侶/修道士出身は半額）" },
+    { key: 0x06, disp: 0x4D, cat: "warp", badge: "入", title: "天空のお城 入口",
+      detail: "天空のお城 (06H/07H) チップ0AH#1 上向きへ移動",
+      jump: { mapId: 0x06, key: 0x07, findChip: 0x0A, findNth: 1, dir: 0x01, floor: 0, label: "天空のお城 07H" } },
+    { key: 0x0A, disp: 0x4D, cat: "shop", badge: "店", title: "ショップ（天空の街・南）", detail: "DAC1H=0EH / 終日営業" }
+  ],
+
+  0x12: [ // ハーベルの塔 199F
+    { disp: [0x1E, 0x41], preset: "fallSky" },
+    { disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 200F",
+      detail: "ハーベルの塔 200F (13H/00H) チップ6EH#1 上向きへ",
+      jump: { mapId: 0x13, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 200, label: "ハーベルの塔 200F" } },
+    { disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 天空の街 (198F)",
+      detail: "天空の街 (11H/00H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x11, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 198, label: "天空の街 00H" } }
+  ],
+
+  0x13: [ // ハーベルの塔 200F
+    { disp: 0x1E, cat: "hole", title: "即死落下（雲の切れ目）", detail: "足元右下も1EHで即死落下 5149H（ソーマの杯無効）" },
+    { disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 199F",
+      detail: "ハーベルの塔 199F (12H/00H) チップ4DH#1 下向きへ",
+      jump: { mapId: 0x12, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 199, label: "ハーベルの塔 199F" } }
+  ],
+
+  0x14: [ // 慰霊の洞窟
+    { key: 0x00, disp: 0x01, chest: ["ドラゴンの牙", 1, 200, "D0DCH"] },
+    { key: 0x00, disp: 0x1E, cat: "event", badge: "竜", title: "マッドドラゴン戦 トリガ",
+      detail: "未撃破 (D08CH==0) でマッドドラゴン戦 (14H/0CH) へ移行",
+      jump: { mapId: 0x14, key: 0x0C, variantIdx: 1, fixedX: 13, fixedY: 20, label: "マッドドラゴン部屋 (0CH)" } },
+    { key: [0x01, 0x05, 0x0B], disp: 0x08, preset: "poison" },
+    { key: 0x02, disp: 0x02, chest: ["完全体力回復剤", 0, 0, "D0DDH"] },
+    { key: 0x04, disp: 0x02, chest: ["熱田神宮のお守り", 1, 50, "D0DEH"] },
+    { key: 0x06, disp: 0x08, preset: "sticky" },
+    { key: 0x07, disp: 0x02, chest: ["魔法のヨロイ", 2, 150, "D0DFH"] },
+    { key: [0x07, 0x08], disp: 0x08, preset: "halfDmg" },
+    { key: 0x08, disp: 0x02, chest: ["食料", 0, 0, "D0E0H"] },
+    { key: 0x09, disp: 0x08, pickup: ["次元のお守り", "D0E1H", "古代文字の南3・西5の足もと（異次元への扉を開く）"] },
+    { key: 0x09, disp: 0x1E, cat: "event", badge: "文", title: "古代文字の石碑", detail: "接触で会話 0139H（「古代文字が読めない」）表示" },
+    { key: 0x0A, disp: 0x02, chest: ["銀製のヨロイ", 3, 150, "D0E2H"] },
+    { key: 0x0B, disp: 0x66, cat: "warp", badge: "出", title: "慰霊の洞窟 出口",
+      detail: "地下の街 (03H/05H) チップ01H#1 上向きへ帰還",
+      jump: { mapId: 0x03, key: 0x05, findChip: 0x01, findNth: 1, dir: 0x01, floor: 0, label: "地下の街 05H" } }
+  ],
+
+  0x15: [ // 禁断の洞窟 B1F
+    { key: 0x00, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #1", detail: "精神力 66 以上で取得 (D0F4H=1)。全10個でB2F呪い解除" },
+    { key: 0x01, disp: 0x02, chest: ["漬物の石", 1, 200, "D0E3H"] },
+    { key: 0x01, disp: 0x08, cat: "event", badge: "話", title: "聖なる光のヒント", detail: "精神力 66 未満で会話 013EH（10の聖なる光のヒント）表示" },
+    { key: 0x03, disp: 0x66, cat: "warp", badge: "出", title: "禁断の洞窟 出口",
+      detail: "森の街 (02H/00H) チップ0AH#1 下向きへ帰還",
+      jump: { mapId: 0x02, key: 0x00, findChip: 0x0A, findNth: 1, dir: 0x02, floor: 0, label: "森の街 00H" } },
+    { key: 0x04, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #2", detail: "精神力 66 以上で取得 (D0F5H=1)" },
+    { key: 0x05, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #3", detail: "精神力 66 以上で取得 (D0F6H=1)" },
+    { key: 0x05, disp: 0x1E, preset: "poison" },
+    { key: 0x06, disp: 0x02, chest: ["妖精のヨロイ", 0, 0, "D0E4H"] },
+    { key: 0x07, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #4", detail: "精神力 66 以上で取得 (D0F7H=1)" },
+    { key: 0x08, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #5", detail: "精神力 66 以上で取得 (D0F8H=1)" },
+    { key: 0x08, disp: 0x66, cat: "warp", badge: "↓", title: "下り階段 → 禁断の洞窟 B2F",
+      detail: "禁断の洞窟 B2F (16H/08H) チップ66H#1 下向きへ",
+      jump: { mapId: 0x16, key: 0x08, findChip: 0x66, findNth: 1, dir: 0x02, floor: 2, label: "禁断の洞窟 B2F 08H" } }
+  ],
+
+  0x16: [ // 禁断の洞窟 B2F
+    { key: 0x00, disp: 0x01, chest: ["バラリスの像", 4, 220, "D0E5H"] },
+    { key: 0x00, disp: 0x08, cat: "event", badge: "封", title: "呪いの封印扉", detail: "聖なる光 10個 (D0FEH==10) で開放／未満は会話 013CH 表示" },
+    { key: 0x01, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #6", detail: "精神力 66 以上で取得 (D0F9H=1)" },
+    { key: 0x02, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #7", detail: "精神力 66 以上で取得 (D0FAH=1)" },
+    { key: 0x03, disp: 0x08, preset: "halfDmg" },
+    { key: 0x04, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #8", detail: "精神力 66 以上で取得 (D0FBH=1)" },
+    { key: 0x06, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #9", detail: "精神力 66 以上で取得 (D0FCH=1)" },
+    { key: 0x06, disp: 0x66, cat: "warp", badge: "出", title: "脱出口（退避先へ帰還）",
+      detail: "退避先マップ（地上 00H/09H 等）へ 1 歩ずらし帰還",
+      jump: { mapId: 0x00, key: 0x09, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 0, label: "地上 09H" } },
+    { key: 0x07, disp: 0x02, chest: ["炎の剣", 0, 0, "D0E6H"] },
+    { key: 0x08, disp: 0x08, cat: "event", badge: "光", title: "聖なる光 #10", detail: "精神力 66 以上で取得 (D0FDH=1)" },
+    { key: 0x08, disp: 0x66, cat: "warp", badge: "↑", title: "上り階段 → 禁断の洞窟 B1F",
+      detail: "禁断の洞窟 B1F (15H/08H) チップ66H#1 上向きへ",
+      jump: { mapId: 0x15, key: 0x08, findChip: 0x66, findNth: 1, dir: 0x01, floor: 1, label: "禁断の洞窟 B1F 08H" } },
+    { key: [0x03, 0x05, 0x06], disp: [0x8D, 0x5B], cat: "info", badge: "隠", kind: "隠し通路",
+      title: ctx => ctx.b2fSecretOpen === false ? "隠し通路（壁扱いOFF中）" : "隠し通路（通り抜け可能な岩壁）",
+      detail: "生チップ FCH(→8DH) / FFH(→5BH) はイベント属性(40H)のため壁判定(bit5)がなく、見た目上は岩壁のまま通り抜けられる（03H南東⇔06H北東、05H中央）" }
+  ],
+
+  0x17: [ // 宇宙空間
+    { key: 0x00, disp: 0xBE, cat: "warp", badge: "入", title: "宇宙船 入口",
+      detail: "宇宙船 (18H/09H) チップB4H#1 下向きへ移動",
+      jump: { mapId: 0x18, key: 0x09, findChip: 0xB4, findNth: 1, dir: 0x02, label: "宇宙船 09H" } }
+  ],
+
+  0x18: [ // 宇宙船
+    { key: 0x00, disp: 0x02, chest: ["妖精のかぶと", 4, 200, "D0E7H"] },
+    { key: [0x01, 0x02], disp: 0x0D, cat: "warp", badge: "転", title: "転送ポッド扉 → 失われた宮殿 3F",
+      detail: "接触でポッド扉開放 → 進入で D0F1H=1・失われた宮殿 3F (1BH/05H) へ",
+      jump: { mapId: 0x1B, key: 0x05, findChip: 0x97, findNth: 1, dir: 0x02, floor: 3, label: "失われた宮殿 3F 05H" } },
+    { key: 0x03, disp: 0x01, chest: ["偉大な弓", 1, 10, "D0E8H"] },
+    { key: 0x05, disp: 0x0D, preset: "halfDmg" },
+    { key: 0x09, disp: 0xB4, cat: "warp", badge: "出", title: "宇宙船 出口",
+      detail: "宇宙空間 (17H/00H) チップBEH#1 下向きへ移動",
+      jump: { mapId: 0x17, key: 0x00, variantIdx: 0, findChip: 0xBE, findNth: 1, dir: 0x02, label: "宇宙空間 00H" } },
+    { key: 0x0A, disp: 0x0D, cat: "event", badge: "報", kind: "接触+足もと", title: "宇宙船の情報端末",
+      detail: "接触で合図音(09H)／この画面で足もと調査すると重要情報(6件)を表示" },
+    { key: 0x0B, disp: 0x0D, preset: "poison" },
+    { key: 0x0C, disp: 0x97, preset: "sticky" },
+    { key: 0x0D, disp: 0x01, chest: ["角笛", 5, 176, "D0E9H"] }
+  ],
+
+  0x19: [ // 失われた宮殿 1F
+    { key: 0x00, disp: 0x97, preset: "constLaser" },
+    { key: [0x01, 0x02], disp: 0x97, preset: "poison" },
+    { key: 0x03, disp: 0x97, preset: "halfDmg" },
+    { key: 0x04, disp: 0x02, chest: ["太陽のオイル", 0, 0, "D0EAH"] },
+    { key: 0x06, disp: 0x02, chest: ["+3体力回復剤", 0, 0, "D0EBH"] },
+    { key: 0x07, disp: 0x97, cat: "warp", badge: "出", title: "失われた宮殿 出口",
+      detail: "地上・浮上後 (00H/3FH) チップ4DH#1 下向きへ脱出",
+      jump: { mapId: 0x00, key: 0x3F, variantIdx: 1, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 0, label: "地上 3FH (浮上後)" } },
+    { key: 0x08, disp: 0xB4, cat: "warp", badge: "↑", title: "2F 転送機",
+      detail: "失われた宮殿 2F (1AH/08H) チップBEH#1 下向きへ移動",
+      jump: { mapId: 0x1A, key: 0x08, findChip: 0xBE, findNth: 1, dir: 0x02, floor: 2, label: "失われた宮殿 2F 08H" } }
+  ],
+
+  0x1A: [ // 失われた宮殿 2F
+    { key: 0x00, disp: 0x0D, pickup: ["宇宙服", "D0ECH", "宇宙空間での活動に必須（防御+40）"] },
+    { key: [0x01, 0x04, 0x07], disp: 0x34, staticOnly: true, cat: "info", badge: "砲", kind: "砲台",
+      title: ctx => ctx.palaceBarrierOff ? "レーザーバリア砲台（解除済）" : "レーザーバリア砲台",
+      detail: ctx => ctx.palaceBarrierOff
+        ? "スイッチ (2F 06H) により停止中 (D0F2H=1)"
+        : "実機処理 (4E53H) により、真下 3 マス (row+1..+3) へ接触判定(40H)を展開" },
+    { key: [0x01, 0x04, 0x07], dynKind: "palace_laser",
+      when: (ctx, p) => !(p.disp === 0x34 && ctx.staticAttr === 0x40),
+      cat: "trap", badge: "⚡", title: "レーザーバリア（照射中）",
+      detail: "実機処理 (4E53H) で動的に 40H 化された通路。未解除 (D0F2H=0) で踏むと現在Lifeが 1/4 に減少 (5D38H)／2F 06H スイッチで解除" },
+    { key: 0x02, disp: 0x97, preset: "constLaser" },
+    { key: 0x03, disp: 0x0D, preset: "poison" },
+    { key: 0x04, disp: 0xB4, when: ctx => ctx.dynKind !== "palace_laser",
+      cat: "warp", badge: "↑", title: "3F 転送機",
+      detail: "失われた宮殿 3F (1BH/04H) チップBEH#1 下向きへ移動",
+      jump: { mapId: 0x1B, key: 0x04, findChip: 0xBE, findNth: 1, dir: 0x02, floor: 3, label: "失われた宮殿 3F 04H" } },
+    { key: 0x05, disp: 0x97, preset: "halfDmg" },
+    { key: 0x06, disp: 0x97, cat: "event", badge: "SW", title: "レーザーバリア解除スイッチ",
+      detail: "接触で動力出力低下 → D0F2H=1（2F 01H/04H/07H のレーザーバリア解除）" },
+    { key: 0x08, disp: 0xBE, cat: "warp", badge: "↓", title: "1F 転送機",
+      detail: "失われた宮殿 1F (19H/08H) チップB4H#1 下向きへ移動",
+      jump: { mapId: 0x19, key: 0x08, findChip: 0xB4, findNth: 1, dir: 0x02, floor: 1, label: "失われた宮殿 1F 08H" } }
+  ],
+
+  0x1B: [ // 失われた宮殿 3F
+    { key: 0x00, disp: 0x0D, preset: "halfDmg" },
+    { key: 0x01, disp: 0x0D, preset: "poison" },
+    { key: 0x03, disp: 0x0D, preset: "sticky" },
+    { key: 0x04, disp: 0xBE, cat: "warp", badge: "↓", title: "2F 転送機",
+      detail: "失われた宮殿 2F (1AH/04H) チップB4H#1 下向きへ移動",
+      jump: { mapId: 0x1A, key: 0x04, findChip: 0xB4, findNth: 1, dir: 0x02, floor: 2, label: "失われた宮殿 2F 04H" } },
+    { key: 0x05, disp: 0x01, chest: ["宇宙コンパス", 6, 200, "D0EDH"] },
+    { key: 0x05, disp: 0x0D, nth: 1, when: ctx => ctx.lot === "late",
+      cat: "event", badge: "PC", kind: "接触+足もと", title: "宮殿コンピュータ（後期修正済）",
+      detail: "接触で効果音09H／足もと調査で起動 (D0F3H=1)。後期ROMは BIT 6 判定に修正され左端も正常起動（2回目以降は宇宙船座標ヒント）" },
+    { key: 0x05, disp: 0x0D, nth: 1, when: ctx => ctx.lot !== "late",
+      cat: "trap", badge: "バ", title: "前期バグ（暴走）：コンピュータ左端",
+      detail: "接触で効果音09H。前期ROMでは足もと調査時 BADCH(0D01H) 比較の不一致によりハング／暴走する（右4マスは正常起動）" },
+    { key: 0x05, disp: 0x0D, when: (ctx, p) => p.nth !== 1,
+      cat: "event", badge: "PC", kind: "接触+足もと", title: "宮殿コンピュータ",
+      detail: "接触で合図音(09H)／足もと調査で起動 (D0F3H=1)・2回目以降は宇宙船座標ヒントを表示" },
+    { key: 0x05, disp: 0x97, cat: "warp", badge: "転", title: "転送ポッド扉 → 宇宙船",
+      detail: "宇宙船側開放後 (D0F1H≠0) に扉開放 → 宇宙船 (18H/02H) チップ0DH#1 へ",
+      jump: { mapId: 0x18, key: 0x02, findChip: 0x0D, findNth: 1, dir: 0x02, floor: 0, label: "宇宙船 02H" } },
+    { key: 0x07, disp: 0x01, chest: ["薬草", 0, 0, "D0EEH"] },
+    { key: 0x07, disp: 0x34, preset: "sticky" },
+    { key: 0x08, disp: 0x0D, cat: "event", badge: "壁", title: "未起動時の遮断壁ギミック",
+      detail: "コンピュータ未起動 (D0F3H==0) で通路が壁に変化 (5E14H)" }
+  ],
+
+  0x1C: [ // 時のとびら B1F
+    { key: 0x00, disp: 0x14, cat: "warp", badge: "↓", title: "B2F 転送陣",
+      detail: "時のとびら B2F (1DH/00H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1D, key: 0x00, findChip: 0x14, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 00H" } },
+    { key: 0x01, disp: [0x03, 0x0D], preset: "poison" },
+    { key: 0x08, disp: 0x03, preset: "poison" },
+    { key: 0x02, disp: 0x02, chest: ["妖精の盾", 1, 208, "D0EFH"] },
+    { key: 0x04, disp: 0x03, cat: "info", badge: "入", title: "時のとびら 入口／脱出地点",
+      detail: "バラリスの像による着地地点。出口のお守りをこのエリアで使用して脱出" }
+  ],
+
+  0x1D: [ // 時のとびら B2F
+    { disp: 0x00, preset: "fallPit" },
+    { key: 0x00, disp: 0x14, cat: "warp", badge: "↑", title: "B1F 転送陣",
+      detail: "時のとびら B1F (1CH/00H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1C, key: 0x00, findChip: 0x14, findNth: 1, dir: 0x02, floor: 1, label: "時のとびら B1F 00H" } },
+    { key: 0x01, disp: 0x7E, preset: "sticky" },
+    { key: 0x04, disp: 0x03, preset: "poison" },
+    { key: 0x05, disp: 0x14, cat: "warp", badge: "↓", title: "B3F 転送陣",
+      detail: "時のとびら B3F (1EH/05H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1E, key: 0x05, findChip: 0x14, findNth: 1, dir: 0x02, floor: 3, label: "時のとびら B3F 05H" } },
+    { key: 0x07, disp: 0x03, cat: "info", badge: "着", title: "B4F からの戻しワープ着地先",
+      detail: "時のとびら B4F (1FH/07H) のワープ罠からの着地位置" }
+  ],
+
+  0x1E: [ // 時のとびら B3F
+    { disp: 0x00, preset: "fallPit" },
+    { key: 0x04, disp: 0x14, cat: "warp", badge: "↓", title: "B4F 転送陣",
+      detail: "時のとびら B4F (1FH/04H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1F, key: 0x04, findChip: 0x14, findNth: 1, dir: 0x02, floor: 4, label: "時のとびら B4F 04H" } },
+    { key: 0x05, disp: 0x14, cat: "warp", badge: "↑", title: "B2F 転送陣",
+      detail: "時のとびら B2F (1DH/05H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1D, key: 0x05, findChip: 0x14, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 05H" } },
+    { key: 0x06, disp: 0x03, cat: "event", badge: "妖", kind: "接触+足もと", title: "妖精のいる場所",
+      detail: "接触で合図音(09H)／足もと調査で妖精同行フラグ (D03FH=1) 取得" }
+  ],
+
+  0x1F: [ // 時のとびら B4F
+    { disp: 0x00, preset: "fallPit" },
+    { key: [0x00, 0x08], disp: 0x3A, preset: "halfDmg" },
+    { key: 0x03, disp: 0x14, cat: "warp", badge: "↓", title: "B5F 転送陣",
+      detail: "時のとびら B5F (20H/03H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x20, key: 0x03, findChip: 0x14, findNth: 1, dir: 0x02, floor: 5, label: "時のとびら B5F 03H" } },
+    { key: 0x04, disp: 0x14, cat: "warp", badge: "↑", title: "B3F 転送陣",
+      detail: "時のとびら B3F (1EH/04H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1E, key: 0x04, findChip: 0x14, findNth: 1, dir: 0x02, floor: 3, label: "時のとびら B3F 04H" } },
+    { key: [0x05, 0x06], disp: 0x03, preset: "sticky" },
+    { key: 0x07, disp: 0x02, chest: ["キャンプの道具", 4, 160, "D0F0H"] },
+    { key: 0x07, disp: 0x03, cat: "trap", badge: "ワ", title: "戻しワープ罠 → B2F",
+      detail: "時のとびら B2F (1DH/07H) チップ03H#1 下向きへ戻される",
+      jump: { mapId: 0x1D, key: 0x07, findChip: 0x03, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 07H" } }
+  ],
+
+  0x20: [ // 時のとびら B5F
+    { key: [0x01, 0x04, 0x06, 0x07], disp: 0x03, cat: "trap", badge: "餓", title: "飢餓回転床",
+      detail: "通過時に向き強制回転＋食事経過カウンタ (D0B3H) +10" },
+    { key: 0x02, disp: 0x03, preset: "poison" },
+    { key: 0x03, disp: 0x14, cat: "warp", badge: "↑", title: "B4F 転送陣",
+      detail: "時のとびら B4F (1FH/03H) チップ14H#1 下向きへ移動",
+      jump: { mapId: 0x1F, key: 0x03, findChip: 0x14, findNth: 1, dir: 0x02, floor: 4, label: "時のとびら B4F 03H" } },
+    { key: 0x08, disp: 0x03, cat: "event", badge: "★", title: "ガイザック戦 トリガ",
+      detail: "会話 0119H 表示後、妖精同行 (D03FH≠0) でガイザックの間 (21H/00H) へ移行",
+      jump: { mapId: 0x21, key: 0x00, fixedX: 13, fixedY: 20, floor: 0, label: "ガイザックの間 (21H)" } },
+    { key: 0x08, disp: 0x0D, cat: "event", badge: "話", title: "ガイザック前会話ポイント",
+      detail: "初回通過時に会話 0118H 表示 (DAD2H=1)" }
+  ],
+
+  0x21: [ // ガイザックの間
+    { key: 0x00, cat: "event", badge: "★", title: "ボス戦 特殊地形イベント",
+      detail: "ガイザック戦専用イベント 5160H（地形書換＋ダメージ：通常1 / 怪物3）" }
   ]
 };
 
+function matchField(cond, val) {
+  if (cond === undefined) return true;
+  return Array.isArray(cond) ? cond.includes(val) : cond === val;
+}
+
 const AnnotationResolver = {
+  matchesRule(rule, key, disp, nth, ctx) {
+    if (!matchField(rule.key, key)) return false;
+    if (!matchField(rule.disp, disp)) return false;
+    if (rule.nth !== undefined && rule.nth !== nth) return false;
+    if (rule.staticOnly && ctx.staticAttr !== 0x40) return false;
+    if (rule.dynKind !== undefined && ctx.dynKind !== rule.dynKind) return false;
+    if (rule.when && !rule.when(ctx, { key, disp, nth })) return false;
+    return true;
+  },
+
+  materializeRule(rule, nth, ctx) {
+    if (rule.multiChest) {
+      const row = rule.multiChest[nth - 1];
+      return row ? mkChest(row[0], row[1], row[2], row[3], row[4] || "") : null;
+    }
+    if (rule.chest) {
+      const c = rule.chest;
+      return mkChest(c[0], c[1] || 0, c[2] || 0, c[3] || "", c[4] || "");
+    }
+    if (rule.pickup) {
+      const p = rule.pickup;
+      return mkPickup(p[0], p[1] || "", p[2] || "");
+    }
+    const base = rule.preset ? ANNOT_PRESETS[rule.preset] : null;
+    const cat = rule.cat || (base && base.cat) || "info";
+    const badge = rule.badge ?? (base && base.badge) ?? (cat === "hole" ? "穴" : "");
+    const kind = rule.kind ?? (base && base.kind) ?? (cat === "info" ? "着地" : (cat === "chest" ? "足もと" : "接触"));
+    const rawTitle = rule.title ?? (base && base.title) ?? "";
+    const rawDetail = rule.detail ?? (base && base.detail) ?? "";
+    const title = (typeof rawTitle === "function") ? rawTitle(ctx) : rawTitle;
+    const detail = (typeof rawDetail === "function") ? rawDetail(ctx) : rawDetail;
+    const jump = rule.jump ?? (base && base.jump) ?? null;
+    return { category: cat, badge, kind, title, detail, jump };
+  },
+
   resolveCell(mapId, key, disp, nth, ctx = {}) {
+    const rules = MAP_ANNOT_DB[mapId];
+    if (!rules) return [];
     const out = [];
-    const mk = `${hex2(mapId)}:${hex2(key)}`;
-    const isLate = ctx.lot === "late";
-
-    // 複数宝箱テーブル (disp=01H) ※地下の街 05H 発見後は宝箱#1(nth=1)は無効
-    if (disp === 0x01 && MULTI_CHEST_TABLES[mk] && !(mapId === 0x03 && key === 0x05 && nth === 1 && ctx.undergroundHoleOpen)) {
-      const row = MULTI_CHEST_TABLES[mk][nth - 1];
-      if (row) out.push(mkChest(row[0], row[1], row[2], row[3], row[4] || ""));
+    for (const rule of rules) {
+      if (!this.matchesRule(rule, key, disp, nth, ctx)) continue;
+      const item = this.materializeRule(rule, nth, ctx);
+      if (item) out.push(item);
     }
-
-    // マップ別・エリア別 接触イベント＆足もと調査
-    switch (mapId) {
-      case 0x00: // 地上
-        if (key === 0x09 && disp === 0x4D)
-          out.push(mkWarp("入", "森の街 入口", "森の街 (02H/06H) X=14,Y=22 上向きへ移動（退避あり）",
-            { mapId: 0x02, key: 0x06, fixedX: 14, fixedY: 22, label: "森の街 06H" }));
-        else if (key === 0x0A && disp === 0x49)
-          out.push(mkWarp("ワ", "ワープ地点 → 地上 36H", "地上 (00H/36H) チップ49H#1 右向きへワープ",
-            { mapId: 0x00, key: 0x36, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 36H" }));
-        else if (key === 0x12 && disp === 0x49)
-          out.push(mkWarp("入", "地下の街 入口（墓地）", "上向き接触で階段出現 → 地下の街 (03H/01H) X=13,Y=5 下向きへ移動",
-            { mapId: 0x03, key: 0x01, fixedX: 13, fixedY: 5, label: "地下の街 01H" }));
-        else if (key === 0x13 && disp === 0x49)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x16 && disp === 0x00)
-          out.push(mkWarp("宇", "宇宙空間への穴", "接触で宇宙空間 (17H/01H) へ突入（座標ランダム・宇宙服必須）",
-            { mapId: 0x17, key: 0x01, variantIdx: 0, fixedX: 13, fixedY: 13, label: "宇宙空間 01H" }));
-        else if (key === 0x1D && disp === 0x6E)
-          out.push(mkWarp("扉", "不思議なとびら → 異次元", "次元のお守り使用中 (D091H≠0) で異次元 (01H/05H) へ／未使用時は同画面 49H#1 へ戻される",
-            { mapId: 0x01, key: 0x05, findChip: 0x6E, findNth: 1, dir: 0x02, label: "異次元 05H" }));
-        else if (key === 0x1D && disp === 0x49)
-          out.push(mkWarp("ワ", "ワープ地点 → 地上 0AH", "地上 (00H/0AH) チップ49H#1 下向きへワープ",
-            { mapId: 0x00, key: 0x0A, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 0AH" }));
-        else if (key === 0x20 && disp === 0x02)
-          out.push(mkChest("両替機", 0, 0, "D0C9H"));
-        else if (key === 0x29 && disp === 0x4D)
-          out.push(mkWarp("入", "ハーベルの塔 1F 入口", "ハーベルの塔 1F (07H/07H) チップ76H#1 上向きへ移動",
-            { mapId: 0x07, key: 0x07, findChip: 0x76, findNth: 1, dir: 0x01, floor: 1, label: "ハーベルの塔 1F" }));
-        else if (key === 0x31 && disp === 0x49)
-          out.push(mkEvent("油", "オイルの泉", "足もと調査で入手：5〜19時=オイル / 20〜4時=スーパーオイル", "足もと"));
-        else if (key === 0x33 && disp === 0x4D)
-          out.push(mkWarp("入", "水のお城 入口", "水のお城 (04H/07H) チップ37H#1 上向きへ移動",
-            { mapId: 0x04, key: 0x07, findChip: 0x37, findNth: 1, dir: 0x01, label: "水のお城 07H" }));
-        else if (key === 0x33 && disp === 0x49 && nth === 1)
-          out.push(mkInfo("着", "雲の石 落下着地地点", "天空のお城 (06H/01H) から雲の石使用で落下した際の着地位置"));
-        else if (key === 0x33 && disp === 0x49 && nth === 2)
-          out.push(mkEvent("橋", "水のお城前（暗証カード）", "暗証カード使用で水路に橋が架かる（未架設時は警告メッセージ）", "接触+道具"));
-        else if (key === 0x36 && disp === 0x49)
-          out.push(mkWarp("ワ", "ワープ地点 → 地上 1DH", "地上 (00H/1DH) チップ49H#1 右向きへワープ",
-            { mapId: 0x00, key: 0x1D, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 1DH" }));
-        else if (key === 0x3F && disp === 0x4D)
-          out.push(mkWarp("入", "失われた宮殿 1F 入口", "ジムの巻物で浮上後に出現 → 失われた宮殿 1F (19H/07H) チップ97H#1 上向きへ",
-            { mapId: 0x19, key: 0x07, findChip: 0x97, findNth: 1, dir: 0x01, floor: 1, label: "失われた宮殿 1F" }));
-        break;
-
-      case 0x01: // 異次元
-        if ((key === 0x05 && disp === 0x6E) || (key === 0x14 && disp === 0x4D))
-          out.push(mkWarp("ワ", "地上へ帰還ワープ", "地上 (00H/1DH) チップ6EH#1 下向きへ帰還",
-            { mapId: 0x00, key: 0x1D, findChip: 0x6E, findNth: 1, dir: 0x02, label: "地上 1DH" }));
-        else if (key === 0x09 && disp === 0x49)
-          out.push(mkEvent("扉", "時のとびら 入口（岩の跡）", "接触で合図音(09H)／足もとでヒント表示／20時以降にバラリスの像使用で時のとびら B1F (1CH/04H) へ",
-            "接触+足もと", { mapId: 0x1C, key: 0x04, findChip: 0x03, findNth: 1, dir: 0x02, floor: 1, label: "時のとびら B1F" }));
-        else if (key === 0x16 && disp === 0x4D)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        break;
-
-      case 0x02: // 森の街
-        if (key === 0x00 && disp === 0x0A)
-          out.push(mkWarp("封", "禁断の洞窟 入口（封印扉）", "聖水使用で封印解除 → 禁断の洞窟 B1F (15H/03H) チップ66H#1 下向きへ",
-            { mapId: 0x15, key: 0x03, findChip: 0x66, findNth: 1, dir: 0x02, floor: 1, label: "禁断の洞窟 B1F" }));
-        else if (key === 0x01 && disp === 0x4E)
-          out.push(mkShop("寺", "聖なる寺院", "レベルアップ施設（DAC1H=02H / 終日営業）"));
-        else if (key === 0x02 && disp === 0x4E)
-          out.push(mkShop("宿", "宿屋（森の街）", "宿泊 $1,000・体力/MP全快＆セーブ（DAC1H=04H / 終日営業）"));
-        else if (key === 0x03 && disp === 0x4E)
-          out.push(mkShop("銀", "銀行（クリア後:サウンドテスト）", "預金・引出（DAC1H=03H / 終日営業）"));
-        else if (key === 0x05 && disp === 0x4E)
-          out.push(mkShop("店", "ショップ（森の街・東）", "DAC1H=05H / 昼間のみ営業 (5:00–19:59)"));
-        else if (key === 0x06 && disp === 0x0A)
-          out.push(mkWarp("出", "森の街 出口", "退避先マップ（地上 00H/09H）へ 1 歩ずらしで帰還",
-            { mapId: 0x00, key: 0x09, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 09H" }));
-        else if (key === 0x07 && disp === 0x4E)
-          out.push(mkShop("店", "ショップ（森の街・南）", "DAC1H=06H / 昼間のみ営業 (5:00–19:59)"));
-        break;
-
-      case 0x03: // 地下の街
-        if (key === 0x00 && disp === 0x4E)
-          out.push(mkShop("宿", "宿屋（地下の街）", "宿泊 $1,000・体力/MP全快＆セーブ（DAC1H=07H / 終日営業）"));
-        else if (key === 0x01 && disp === 0x4E)
-          out.push(mkWarp("出", "地下の街 出口", "退避先マップ（地上 00H/12H）へ帰還",
-            { mapId: 0x00, key: 0x12, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 12H" }));
-        else if (key === 0x02 && disp === 0x4E)
-          out.push(mkShop("店", "Number 13", "ショップ（DAC1H=08H / 終日営業）"));
-        else if (key === 0x05 && disp === 0x01 && nth === 1) {
-          if (ctx.undergroundHoleOpen) {
-            out.push(mkWarp("入", "慰霊の洞窟 入口（有効・発見後）",
-              "宝箱#1の再調査により、入口イベントがデータ上の位置から1マス上 (X=5,Y=8) へずれて有効化（宝箱#1は無効）。踏むと慰霊の洞窟 (14H/0BH) チップ66H#1 下向きへ落下",
-              { mapId: 0x14, key: 0x0B, variantIdx: 0, findChip: 0x66, findNth: 1, dir: 0x02, floor: 1, label: "慰霊の洞窟 0BH" }));
-          } else {
-            out.push(mkEvent("穴", "洞窟入口ギミック（再調査）",
-              "宝箱 #1（スリング）取得後にもう一度このマスで「足もとを見る」を行うと、宝箱は無効になり慰霊の洞窟入口がこのマスで有効になる",
-              "足もと×2"));
-          }
-        } else if (key === 0x05 && disp === 0x37)
-          out.push(mkInfo("無", "洞窟入口（データ上の位置・無効）",
-            ctx.undergroundHoleOpen
-              ? "発見後もこのマスでは無効のまま（入口イベントは1マス上の X=5,Y=8 で有効）"
-              : "データ上の 40H 入口位置だが、発見前は判定が無効。真上 (X=5,Y=8) の宝箱#1再調査で1マス上の位置に入口が有効化される",
-            "無効40H"));
-        else if (key === 0x07 && disp === 0x4E)
-          out.push(mkShop("店", "ショップ（地下の街）", "DAC1H=09H / 昼間のみ営業 (5:00–19:59)"));
-        break;
-
-      case 0x04: // 水のお城
-        if (key === 0x00 && disp === 0x4E)
-          out.push(mkInfo("王", "玉座の間（イベントなし）", "接触ハンドラ 53D8H (RET)"));
-        else if (key === 0x06 && disp === 0x0A)
-          out.push(mkPickup("暗証カード", "D08DH", "水のお城前の橋架設に必要"));
-        else if (key === 0x07 && disp === 0x37)
-          out.push(mkWarp("出", "水のお城 出口", "地上 (00H/33H) チップ4DH#1 へ脱出",
-            { mapId: 0x00, key: 0x33, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 33H" }));
-        break;
-
-      case 0x05: // 幻想の街
-        if (key === 0x01 && disp === 0x4E)
-          out.push(mkShop("店", "ショップ（幻想の街・北）", "DAC1H=0AH / 終日営業"));
-        else if (key === 0x02 && disp === 0x4E)
-          out.push(mkShop("店", "ショップ（幻想の街・北東）", "DAC1H=0BH / 昼間のみ営業 (5:00–19:59)"));
-        else if (key === 0x06 && disp === 0x4E)
-          out.push(mkWarp("入", "別室・留置所 入口", "幻想の街 別室 (05H/0AH) チップ37H#1 上向きへ移動",
-            { mapId: 0x05, key: 0x0A, variantIdx: 1, findChip: 0x37, findNth: 1, dir: 0x01, label: "幻想の街 別室 0AH" }));
-        else if (key === 0x07 && disp === 0x0A)
-          out.push(mkWarp("出", "幻想の街 出口", "退避先マップ（異次元 01H/0CH 付近）へ帰還",
-            { mapId: 0x01, key: 0x0C, fixedX: 13, fixedY: 13, label: "異次元 0CH" }));
-        else if (key === 0x0A && disp === 0x37)
-          out.push(mkWarp("出", "別室・留置所 出口", "幻想の街 本編 (05H/06H) チップ4EH#1 下向きへ戻る",
-            { mapId: 0x05, key: 0x06, variantIdx: 0, findChip: 0x4E, findNth: 1, dir: 0x02, label: "幻想の街 本編 06H" }));
-        break;
-
-      case 0x06: // 天空のお城
-        if (key === 0x01 && disp === 0x3B)
-          out.push(mkEvent("落", "雲の切れ目（落下地点）", "雲の石使用中(D08EH≠0)で地上 (00H/33H) へ安全降下／未使用は即死落下（ソーマの杯無効）",
-            "接触", { mapId: 0x00, key: 0x33, findChip: 0x49, findNth: 1, dir: 0x02, label: "地上 33H (安全降下先)" }));
-        else if (key === 0x07 && disp === 0x0A)
-          out.push(mkWarp("出", "天空のお城 出口", "天空の街 (11H/06H) チップ4DH#1 下向きへ移動",
-            { mapId: 0x11, key: 0x06, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 198, label: "天空の街 06H" }));
-        break;
-
-      case 0x07: // ハーベルの塔 1F
-        if (key === 0x00 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 2F", "ハーベルの塔 2F (08H/00H) チップ6EH#1 上向きへ",
-            { mapId: 0x08, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 2, label: "ハーベルの塔 2F" }));
-        else if (key === 0x07 && disp === 0x76)
-          out.push(mkWarp("出", "ハーベルの塔 出口", "地上 (00H/29H) チップ4DH#1 下向きへ脱出",
-            { mapId: 0x00, key: 0x29, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 0, label: "地上 29H" }));
-        break;
-
-      case 0x08: // ハーベルの塔 2F
-        if (key === 0x00 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 1F", "ハーベルの塔 1F (07H/00H) チップ4DH#1 下向きへ",
-            { mapId: 0x07, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 1, label: "ハーベルの塔 1F" }));
-        else if (key === 0x02 && disp === 0x01)
-          out.push(mkChest("魔法のお守り", 0, 0, "D0D7H"));
-        else if (key === 0x03 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 3F", "ハーベルの塔 3F (09H/02H) チップ6EH#1 上向きへ",
-            { mapId: 0x09, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 3, label: "ハーベルの塔 3F" }));
-        else if (key === 0x04 && disp === 0x76)
-          out.push(mkEvent("EV", "エレベータ（2F）", "6FスイッチON (D094H=1) で開放。2〜6F・31〜190Fへ移動可能"));
-        break;
-
-      case 0x09: // ハーベルの塔 3F
-        if (key === 0x01 && disp === 0x76)
-          out.push(mkInfo("着", "落とし穴 落下着地地点", "6F (0CH/00H) の落とし穴から落下した際の着地位置"));
-        else if (key === 0x02 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 4F", "ハーベルの塔 4F (0AH/00H) チップ6EH#1 上向きへ",
-            { mapId: 0x0A, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 4, label: "ハーベルの塔 4F" }));
-        else if (key === 0x02 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 2F", "ハーベルの塔 2F (08H/03H) チップ4DH#1 下向きへ",
-            { mapId: 0x08, key: 0x03, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 2, label: "ハーベルの塔 2F" }));
-        else if (key === 0x03 && disp === 0x76)
-          out.push(mkEvent("EV", "エレベータ（3F）", "6FスイッチON (D094H=1) で開放。2〜6F・31〜190Fへ移動可能"));
-        break;
-
-      case 0x0A: // ハーベルの塔 4F
-        if (key === 0x00 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 3F", "ハーベルの塔 3F (09H/02H) チップ4DH#1 下向きへ",
-            { mapId: 0x09, key: 0x02, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 3, label: "ハーベルの塔 3F" }));
-        else if (key === 0x01 && disp === 0x76)
-          out.push(mkEvent("EV", "エレベータ（4F）", "6FスイッチON (D094H=1) で開放。2〜6F・31〜190Fへ移動可能"));
-        else if (key === 0x03 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 5F", "ハーベルの塔 5F (0BH/02H) チップ6EH#1 上向きへ",
-            { mapId: 0x0B, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 5, label: "ハーベルの塔 5F" }));
-        break;
-
-      case 0x0B: // ハーベルの塔 5F
-        if (key === 0x00 && disp === 0x01)
-          out.push(mkChest("おどレーター", 0, 0, "D0D8H"));
-        else if (key === 0x00 && disp === 0x76)
-          out.push(mkEvent("EV", "エレベータ（5F）", "6FスイッチON (D094H=1) で開放。2〜6F・31〜190Fへ移動可能"));
-        else if (key === 0x01 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 6F", "ハーベルの塔 6F (0CH/03H) チップ6EH#1 上向きへ",
-            { mapId: 0x0C, key: 0x03, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 6, label: "ハーベルの塔 6F" }));
-        else if (key === 0x02 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 4F", "ハーベルの塔 4F (0AH/03H) チップ4DH#1 下向きへ",
-            { mapId: 0x0A, key: 0x03, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 4, label: "ハーベルの塔 4F" }));
-        break;
-
-      case 0x0C: // ハーベルの塔 6F
-        if (key === 0x00 && disp === 0x76)
-          out.push(mkTrap("落", "落とし穴 → 3F", "現在Life 半減+1 (最低1) で 3F (09H/01H) へ落下",
-            { mapId: 0x09, key: 0x01, findChip: 0x76, findNth: 1, dir: 0x02, floor: 3, label: "ハーベルの塔 3F (落下先)" }));
-        else if (key === 0x01 && disp === 0x76)
-          out.push(mkEvent("SW", "エレベータ電源スイッチ", "選択で「はい」→ D094H=1（塔エレベータ稼働開始）"));
-        else if (key === 0x02 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 7F", "ハーベルの塔 7–30F (0DH/00H) チップ6EH#1 上向きへ",
-            { mapId: 0x0D, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 7, label: "ハーベルの塔 7–30F" }));
-        else if (key === 0x02 && disp === 0x76)
-          out.push(mkEvent("EV", "エレベータ（6F）", "6FスイッチON (D094H=1) で開放。2〜6F・31〜190Fへ移動可能"));
-        else if (key === 0x03 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 5F", "ハーベルの塔 5F (0BH/01H) チップ4DH#1 下向きへ",
-            { mapId: 0x0B, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 5, label: "ハーベルの塔 5F" }));
-        break;
-
-      case 0x0D: // ハーベルの塔 7-30F
-        if (disp === 0x1E)
-          out.push(mkHole("塔の外周（空）", "7–30F 周囲の空領域"));
-        else if (key === 0x00 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段（奇数→偶数階）", "0DH/01H チップ6EH#1 上向きへ",
-            { mapId: 0x0D, key: 0x01, findChip: 0x6E, findNth: 1, dir: 0x01, label: "7–30F 偶数階 (01H)" }));
-        else if (key === 0x00 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 6F / 下階", "7F時は 6F (0CH/02H) へ／9F以降は 0DH/01H へ",
-            { mapId: 0x0C, key: 0x02, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 6, label: "ハーベルの塔 6F" }));
-        else if (key === 0x01 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 31F / 上階", "30F時は 31F (0EH/00H) へ／それ以外は 0DH/00H へ",
-            { mapId: 0x0E, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 31, label: "ハーベルの塔 31–190F" }));
-        else if (key === 0x01 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段（偶数→奇数階）", "0DH/00H チップ4DH#1 下向きへ",
-            { mapId: 0x0D, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "7–30F 奇数階 (00H)" }));
-        break;
-
-      case 0x0E: // ハーベルの塔 31-190F
-        if (disp === 0x1E || disp === 0x41)
-          out.push(mkHole("即死落下（空・窓）", "踏むと即死落下 5149H（ソーマの杯無効）"));
-        else if (disp === 0x76)
-          out.push(mkEvent("EV", "エレベータ（31–190F）", "2〜6F・31〜190F へ移動可能（奇数階=00H / 偶数階=01H）"));
-        else if (key === 0x00 && disp === 0x4D) {
-          out.push(mkWarp("↑", "上り階段（奇数→偶数階）", "0EH/01H チップ6EH#1 上向きへ",
-            { mapId: 0x0E, key: 0x01, findChip: 0x6E, findNth: 1, dir: 0x01, label: "31–190F 偶数階 (01H)" }));
-          if (isLate) {
-            out.push(mkPickup("光の剣 / 銀製の剣（113F限定・後期仕様）", "D0DAH / D093H", "113F (D0C4H=71H) で階段マス足もとを調査：T&Eパック使用済(D093H≠0)で光の剣、未使用で銀製の剣"));
-          } else {
-            out.push(mkPickup("光の剣（113F限定・前期仕様）", "D0DAH", "113F (D0C4H=71H) でこの階段マス足もとを調査すると光の剣を入手"));
-          }
-        } else if (key === 0x00 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 30F / 下階", "31F時は 30F (0DH/01H) へ／それ以外は 0EH/01H へ",
-            { mapId: 0x0D, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 30, label: "ハーベルの塔 30F" }));
-        else if (key === 0x01 && disp === 0x4D) {
-          out.push(mkWarp("↑", "上り階段 → 191F / 上階", "190F時は 191F (0FH/00H) へ／それ以外は 0EH/00H へ",
-            { mapId: 0x0F, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 191, label: "ハーベルの塔 191–196F" }));
-          out.push(mkPickup("46F: T&Eパック / 176F: 雲の石", "D0D9H / D0DBH", "46F(2EH)または176F(B0H)で画面内の足もとを調査"));
-        } else if (key === 0x01 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段（偶数→奇数階）", "0EH/00H チップ4DH#1 下向きへ",
-            { mapId: 0x0E, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "31–190F 奇数階 (00H)" }));
-        break;
-
-      case 0x0F: // ハーベルの塔 191-196F
-        if (disp === 0x1E)
-          out.push(mkHole("塔の外周（空）", "191–196F 周囲の空領域"));
-        else if (key === 0x00 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段（奇数→偶数階）", "0FH/01H チップ6EH#1 上向きへ",
-            { mapId: 0x0F, key: 0x01, findChip: 0x6E, findNth: 1, dir: 0x01, label: "191–196F 偶数階 (01H)" }));
-        else if (key === 0x00 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 190F / 下階", "191F時は 190F (0EH/01H) へ／それ以外は 0FH/01H へ",
-            { mapId: 0x0E, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 190, label: "ハーベルの塔 190F" }));
-        else if (key === 0x01 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 197F / 上階", "196F時は 197F (10H/00H) へ／それ以外は 0FH/00H へ",
-            { mapId: 0x10, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 197, label: "ハーベルの塔 197F" }));
-        else if (key === 0x01 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段（偶数→奇数階）", "0FH/00H チップ4DH#1 下向きへ",
-            { mapId: 0x0F, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "191–196F 奇数階 (00H)" }));
-        break;
-
-      case 0x10: // ハーベルの塔 197F
-        if (disp === 0x1E || disp === 0x41)
-          out.push(mkHole("即死落下（空・窓）", "踏むと即死落下 5149H（ソーマの杯無効）"));
-        else if (disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 天空の街 (198F)", "天空の街 (11H/00H) チップ6EH#1 上向きへ",
-            { mapId: 0x11, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 198, label: "天空の街 00H" }));
-        else if (disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 196F", "ハーベルの塔 196F (0FH/01H) チップ4DH#1 下向きへ",
-            { mapId: 0x0F, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 196, label: "ハーベルの塔 196F" }));
-        break;
-
-      case 0x11: // 天空の街 (198F)
-        if (disp === 0x1E || disp === 0x41)
-          out.push(mkHole("雲の切れ目（即死落下）", "足元右下も1EH（窓41Hは無条件）で即死落下 5149H（ソーマの杯無効）"));
-        else if (key === 0x00 && disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 199F", "ハーベルの塔 199F (12H/00H) チップ6EH#1 上向きへ",
-            { mapId: 0x12, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 199, label: "ハーベルの塔 199F" }));
-        else if (key === 0x00 && disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 197F", "ハーベルの塔 197F (10H/00H) チップ4DH#1 下向きへ",
-            { mapId: 0x10, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 197, label: "ハーベルの塔 197F" }));
-        else if (key === 0x01 && disp === 0x4D)
-          out.push(mkShop("店", "ショップ（天空の街・北）", "DAC1H=0CH / 終日営業"));
-        else if (key === 0x03 && disp === 0x4D)
-          out.push(mkShop("魔", "魔道師の館", "魔法習得施設（DAC1H=0DH / 終日営業・僧侶/修道士出身は半額）"));
-        else if (key === 0x06 && disp === 0x4D)
-          out.push(mkWarp("入", "天空のお城 入口", "天空のお城 (06H/07H) チップ0AH#1 上向きへ移動",
-            { mapId: 0x06, key: 0x07, findChip: 0x0A, findNth: 1, dir: 0x01, floor: 0, label: "天空のお城 07H" }));
-        else if (key === 0x0A && disp === 0x4D)
-          out.push(mkShop("店", "ショップ（天空の街・南）", "DAC1H=0EH / 終日営業"));
-        break;
-
-      case 0x12: // ハーベルの塔 199F
-        if (disp === 0x1E || disp === 0x41)
-          out.push(mkHole("即死落下（空・窓）", "踏むと即死落下 5149H（ソーマの杯無効）"));
-        else if (disp === 0x4D)
-          out.push(mkWarp("↑", "上り階段 → 200F", "ハーベルの塔 200F (13H/00H) チップ6EH#1 上向きへ",
-            { mapId: 0x13, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 200, label: "ハーベルの塔 200F" }));
-        else if (disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 天空の街 (198F)", "天空の街 (11H/00H) チップ4DH#1 下向きへ",
-            { mapId: 0x11, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 198, label: "天空の街 00H" }));
-        break;
-
-      case 0x13: // ハーベルの塔 200F
-        if (disp === 0x1E)
-          out.push(mkHole("即死落下（雲の切れ目）", "足元右下も1EHで即死落下 5149H（ソーマの杯無効）"));
-        else if (disp === 0x6E)
-          out.push(mkWarp("↓", "下り階段 → 199F", "ハーベルの塔 199F (12H/00H) チップ4DH#1 下向きへ",
-            { mapId: 0x12, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 199, label: "ハーベルの塔 199F" }));
-        break;
-
-      case 0x14: // 慰霊の洞窟
-        if (key === 0x00 && disp === 0x01)
-          out.push(mkChest("ドラゴンの牙", 1, 200, "D0DCH"));
-        else if (key === 0x00 && disp === 0x1E)
-          out.push(mkEvent("竜", "マッドドラゴン戦 トリガ", "未撃破 (D08CH==0) でマッドドラゴン戦 (14H/0CH) へ移行", "接触",
-            { mapId: 0x14, key: 0x0C, variantIdx: 1, fixedX: 13, fixedY: 20, label: "マッドドラゴン部屋 (0CH)" }));
-        else if ((key === 0x01 || key === 0x05) && disp === 0x08)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x02 && disp === 0x02)
-          out.push(mkChest("完全体力回復剤", 0, 0, "D0DDH"));
-        else if (key === 0x04 && disp === 0x02)
-          out.push(mkChest("熱田神宮のお守り", 1, 50, "D0DEH"));
-        else if (key === 0x06 && disp === 0x08)
-          out.push(mkTrap("罠", "トリモチ罠", "移動不能 (D0ACH=1 / 方向入力20回で脱出)"));
-        else if (key === 0x07 && disp === 0x02)
-          out.push(mkChest("魔法のヨロイ", 2, 150, "D0DFH"));
-        else if (key === 0x07 && disp === 0x08)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x08 && disp === 0x02)
-          out.push(mkChest("食料", 0, 0, "D0E0H"));
-        else if (key === 0x08 && disp === 0x08)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x09 && disp === 0x08)
-          out.push(mkPickup("次元のお守り", "D0E1H", "古代文字の南3・西5の足もと（異次元への扉を開く）"));
-        else if (key === 0x09 && disp === 0x1E)
-          out.push(mkEvent("文", "古代文字の石碑", "接触で会話 0139H（「古代文字が読めない」）表示"));
-        else if (key === 0x0A && disp === 0x02)
-          out.push(mkChest("銀製のヨロイ", 3, 150, "D0E2H"));
-        else if (key === 0x0B && disp === 0x66)
-          out.push(mkWarp("出", "慰霊の洞窟 出口", "地下の街 (03H/05H) チップ01H#1 上向きへ帰還",
-            { mapId: 0x03, key: 0x05, findChip: 0x01, findNth: 1, dir: 0x01, floor: 0, label: "地下の街 05H" }));
-        else if (key === 0x0B && disp === 0x08)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        break;
-
-      case 0x15: // 禁断の洞窟 B1F
-        if (key === 0x00 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #1", "精神力 66 以上で取得 (D0F4H=1)。全10個でB2F呪い解除"));
-        else if (key === 0x01 && disp === 0x02)
-          out.push(mkChest("漬物の石", 1, 200, "D0E3H"));
-        else if (key === 0x01 && disp === 0x08)
-          out.push(mkEvent("話", "聖なる光のヒント", "精神力 66 未満で会話 013EH（10の聖なる光のヒント）表示"));
-        else if (key === 0x03 && disp === 0x66)
-          out.push(mkWarp("出", "禁断の洞窟 出口", "森の街 (02H/00H) チップ0AH#1 下向きへ帰還",
-            { mapId: 0x02, key: 0x00, findChip: 0x0A, findNth: 1, dir: 0x02, floor: 0, label: "森の街 00H" }));
-        else if (key === 0x04 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #2", "精神力 66 以上で取得 (D0F5H=1)"));
-        else if (key === 0x05 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #3", "精神力 66 以上で取得 (D0F6H=1)"));
-        else if (key === 0x05 && disp === 0x1E)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x06 && disp === 0x02)
-          out.push(mkChest("妖精のヨロイ", 0, 0, "D0E4H"));
-        else if (key === 0x07 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #4", "精神力 66 以上で取得 (D0F7H=1)"));
-        else if (key === 0x08 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #5", "精神力 66 以上で取得 (D0F8H=1)"));
-        else if (key === 0x08 && disp === 0x66)
-          out.push(mkWarp("↓", "下り階段 → 禁断の洞窟 B2F", "禁断の洞窟 B2F (16H/08H) チップ66H#1 下向きへ",
-            { mapId: 0x16, key: 0x08, findChip: 0x66, findNth: 1, dir: 0x02, floor: 2, label: "禁断の洞窟 B2F 08H" }));
-        break;
-
-      case 0x16: // 禁断の洞窟 B2F
-        if (key === 0x00 && disp === 0x01)
-          out.push(mkChest("バラリスの像", 4, 220, "D0E5H"));
-        else if (key === 0x00 && disp === 0x08)
-          out.push(mkEvent("封", "呪いの封印扉", "聖なる光 10個 (D0FEH==10) で開放／未満は会話 013CH 表示"));
-        else if (key === 0x01 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #6", "精神力 66 以上で取得 (D0F9H=1)"));
-        else if (key === 0x02 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #7", "精神力 66 以上で取得 (D0FAH=1)"));
-        else if (key === 0x03 && disp === 0x08)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x04 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #8", "精神力 66 以上で取得 (D0FBH=1)"));
-        else if (key === 0x06 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #9", "精神力 66 以上で取得 (D0FCH=1)"));
-        else if (key === 0x06 && disp === 0x66)
-          out.push(mkWarp("出", "脱出口（退避先へ帰還）", "退避先マップ（地上 00H/09H 等）へ 1 歩ずらし帰還",
-            { mapId: 0x00, key: 0x09, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 0, label: "地上 09H" }));
-        else if (key === 0x07 && disp === 0x02)
-          out.push(mkChest("炎の剣", 0, 0, "D0E6H"));
-        else if (key === 0x08 && disp === 0x08)
-          out.push(mkEvent("光", "聖なる光 #10", "精神力 66 以上で取得 (D0FDH=1)"));
-        else if (key === 0x08 && disp === 0x66)
-          out.push(mkWarp("↑", "上り階段 → 禁断の洞窟 B1F", "禁断の洞窟 B1F (15H/08H) チップ66H#1 上向きへ",
-            { mapId: 0x15, key: 0x08, findChip: 0x66, findNth: 1, dir: 0x01, floor: 1, label: "禁断の洞窟 B1F 08H" }));
-        else if ((key === 0x03 || key === 0x05 || key === 0x06) && (disp === 0x8D || disp === 0x5B))
-          out.push(mkInfo("隠",
-            ctx.b2fSecretOpen === false ? "隠し通路（壁扱いOFF中）" : "隠し通路（通り抜け可能な岩壁）",
-            "生チップ FCH(→8DH) / FFH(→5BH) はイベント属性(40H)のため壁判定(bit5)がなく、見た目上は岩壁のまま通り抜けられる（03H南東⇔06H北東、05H中央）",
-            "隠し通路"));
-        break;
-
-      case 0x17: // 宇宙空間
-        if (key === 0x00 && disp === 0xBE)
-          out.push(mkWarp("入", "宇宙船 入口", "宇宙船 (18H/09H) チップB4H#1 下向きへ移動",
-            { mapId: 0x18, key: 0x09, findChip: 0xB4, findNth: 1, dir: 0x02, label: "宇宙船 09H" }));
-        break;
-
-      case 0x18: // 宇宙船
-        if (key === 0x00 && disp === 0x02)
-          out.push(mkChest("妖精のかぶと", 4, 200, "D0E7H"));
-        else if ((key === 0x01 || key === 0x02) && disp === 0x0D)
-          out.push(mkWarp("転", "転送ポッド扉 → 失われた宮殿 3F", "接触でポッド扉開放 → 進入で D0F1H=1・失われた宮殿 3F (1BH/05H) へ",
-            { mapId: 0x1B, key: 0x05, findChip: 0x97, findNth: 1, dir: 0x02, floor: 3, label: "失われた宮殿 3F 05H" }));
-        else if (key === 0x03 && disp === 0x01)
-          out.push(mkChest("偉大な弓", 1, 10, "D0E8H"));
-        else if (key === 0x05 && disp === 0x0D)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x09 && disp === 0xB4)
-          out.push(mkWarp("出", "宇宙船 出口", "宇宙空間 (17H/00H) チップBEH#1 下向きへ移動",
-            { mapId: 0x17, key: 0x00, variantIdx: 0, findChip: 0xBE, findNth: 1, dir: 0x02, label: "宇宙空間 00H" }));
-        else if (key === 0x0A && disp === 0x0D)
-          out.push(mkEvent("報", "宇宙船の情報端末", "接触で合図音(09H)／この画面で足もと調査すると重要情報(6件)を表示", "接触+足もと"));
-        else if (key === 0x0B && disp === 0x0D)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x0C && disp === 0x97)
-          out.push(mkTrap("罠", "トリモチ罠", "移動不能 (D0ACH=1 / 方向入力20回で脱出)"));
-        else if (key === 0x0D && disp === 0x01)
-          out.push(mkChest("角笛", 5, 176, "D0E9H"));
-        break;
-
-      case 0x19: // 失われた宮殿 1F
-        if (key === 0x00 && disp === 0x97)
-          out.push(mkTrap("⚡", "常時レーザー床（解除不可）", "2F 06H スイッチ(D0F2H)では消えない固定トラップ。踏むと現在Lifeが 1/4 に減少 (5D38H)"));
-        else if ((key === 0x01 || key === 0x02) && disp === 0x97)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x03 && disp === 0x97)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x04 && disp === 0x02)
-          out.push(mkChest("太陽のオイル", 0, 0, "D0EAH"));
-        else if (key === 0x06 && disp === 0x02)
-          out.push(mkChest("+3体力回復剤", 0, 0, "D0EBH"));
-        else if (key === 0x07 && disp === 0x97)
-          out.push(mkWarp("出", "失われた宮殿 出口", "地上・浮上後 (00H/3FH) チップ4DH#1 下向きへ脱出",
-            { mapId: 0x00, key: 0x3F, variantIdx: 1, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 0, label: "地上 3FH (浮上後)" }));
-        else if (key === 0x08 && disp === 0xB4)
-          out.push(mkWarp("↑", "2F 転送機", "失われた宮殿 2F (1AH/08H) チップBEH#1 下向きへ移動",
-            { mapId: 0x1A, key: 0x08, findChip: 0xBE, findNth: 1, dir: 0x02, floor: 2, label: "失われた宮殿 2F 08H" }));
-        break;
-
-      case 0x1A: // 失われた宮殿 2F
-        if (key === 0x00 && disp === 0x0D)
-          out.push(mkPickup("宇宙服", "D0ECH", "宇宙空間での活動に必須（防御+40）"));
-        else if ((key === 0x01 || key === 0x04 || key === 0x07) && disp === 0x34 && ctx.staticAttr === 0x40)
-          out.push(mkInfo("砲",
-            ctx.palaceBarrierOff ? "レーザーバリア砲台（解除済）" : "レーザーバリア砲台",
-            ctx.palaceBarrierOff
-              ? "スイッチ (2F 06H) により停止中 (D0F2H=1)"
-              : "実機処理 (4E53H) により、真下 3 マス (row+1..+3) へ接触判定(40H)を展開",
-            "砲台"));
-        else if ((key === 0x01 || key === 0x04 || key === 0x07) && ctx.dynKind === "palace_laser")
-          out.push(mkTrap("⚡", "レーザーバリア（照射中）", "実機処理 (4E53H) で動的に 40H 化された通路。未解除 (D0F2H=0) で踏むと現在Lifeが 1/4 に減少 (5D38H)／2F 06H スイッチで解除"));
-        else if (key === 0x02 && disp === 0x97)
-          out.push(mkTrap("⚡", "常時レーザー床（解除不可）", "2F 06H スイッチ(D0F2H)では消えない固定トラップ。踏むと現在Lifeが 1/4 に減少 (5D38H)"));
-        else if (key === 0x03 && disp === 0x0D)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x04 && disp === 0xB4)
-          out.push(mkWarp("↑", "3F 転送機", "失われた宮殿 3F (1BH/04H) チップBEH#1 下向きへ移動",
-            { mapId: 0x1B, key: 0x04, findChip: 0xBE, findNth: 1, dir: 0x02, floor: 3, label: "失われた宮殿 3F 04H" }));
-        else if (key === 0x05 && disp === 0x97)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x06 && disp === 0x97)
-          out.push(mkEvent("SW", "レーザーバリア解除スイッチ", "接触で動力出力低下 → D0F2H=1（2F 01H/04H/07H のレーザーバリア解除）"));
-        else if (key === 0x08 && disp === 0xBE)
-          out.push(mkWarp("↓", "1F 転送機", "失われた宮殿 1F (19H/08H) チップB4H#1 下向きへ移動",
-            { mapId: 0x19, key: 0x08, findChip: 0xB4, findNth: 1, dir: 0x02, floor: 1, label: "失われた宮殿 1F 08H" }));
-        break;
-
-      case 0x1B: // 失われた宮殿 3F
-        if (key === 0x00 && disp === 0x0D)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x01 && disp === 0x0D)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x03 && disp === 0x0D)
-          out.push(mkTrap("罠", "トリモチ罠", "移動不能 (D0ACH=1 / 方向入力20回で脱出)"));
-        else if (key === 0x04 && disp === 0xBE)
-          out.push(mkWarp("↓", "2F 転送機", "失われた宮殿 2F (1AH/04H) チップB4H#1 下向きへ移動",
-            { mapId: 0x1A, key: 0x04, findChip: 0xB4, findNth: 1, dir: 0x02, floor: 2, label: "失われた宮殿 2F 04H" }));
-        else if (key === 0x05 && disp === 0x01)
-          out.push(mkChest("宇宙コンパス", 6, 200, "D0EDH"));
-        else if (key === 0x05 && disp === 0x0D) {
-          if (nth === 1) {
-            if (isLate) {
-              out.push(mkEvent("PC", "宮殿コンピュータ（後期修正済）", "接触で効果音09H／足もと調査で起動 (D0F3H=1)。後期ROMは BIT 6 判定に修正され左端も正常起動（2回目以降は宇宙船座標ヒント）", "接触+足もと"));
-            } else {
-              out.push(mkTrap("バ", "前期バグ（暴走）：コンピュータ左端", "接触で効果音09H。前期ROMでは足もと調査時 BADCH(0D01H) 比較の不一致によりハング／暴走する（右4マスは正常起動）"));
-            }
-          } else {
-            out.push(mkEvent("PC", "宮殿コンピュータ", "接触で合図音(09H)／足もと調査で起動 (D0F3H=1)・2回目以降は宇宙船座標ヒントを表示", "接触+足もと"));
-          }
-        } else if (key === 0x05 && disp === 0x97)
-          out.push(mkWarp("転", "転送ポッド扉 → 宇宙船", "宇宙船側開放後 (D0F1H≠0) に扉開放 → 宇宙船 (18H/02H) チップ0DH#1 へ",
-            { mapId: 0x18, key: 0x02, findChip: 0x0D, findNth: 1, dir: 0x02, floor: 0, label: "宇宙船 02H" }));
-        else if (key === 0x07 && disp === 0x01)
-          out.push(mkChest("薬草", 0, 0, "D0EEH"));
-        else if (key === 0x07 && disp === 0x34)
-          out.push(mkTrap("罠", "トリモチ罠", "移動不能 (D0ACH=1 / 方向入力20回で脱出)"));
-        else if (key === 0x08 && disp === 0x0D)
-          out.push(mkEvent("壁", "未起動時の遮断壁ギミック", "コンピュータ未起動 (D0F3H==0) で通路が壁に変化 (5E14H)"));
-        break;
-
-      case 0x1C: // 時のとびら B1F
-        if (key === 0x00 && disp === 0x14)
-          out.push(mkWarp("↓", "B2F 転送陣", "時のとびら B2F (1DH/00H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1D, key: 0x00, findChip: 0x14, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 00H" }));
-        else if ((key === 0x01 && (disp === 0x03 || disp === 0x0D)) || (key === 0x08 && disp === 0x03))
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x02 && disp === 0x02)
-          out.push(mkChest("妖精の盾", 1, 208, "D0EFH"));
-        else if (key === 0x04 && disp === 0x03)
-          out.push(mkInfo("入", "時のとびら 入口／脱出地点", "バラリスの像による着地地点。出口のお守りをこのエリアで使用して脱出"));
-        break;
-
-      case 0x1D: // 時のとびら B2F
-        if (disp === 0x00)
-          out.push(mkHole("落下穴（即死）", "足元左右とも00Hで即死落下 5149H（ソーマの杯無効）"));
-        else if (key === 0x00 && disp === 0x14)
-          out.push(mkWarp("↑", "B1F 転送陣", "時のとびら B1F (1CH/00H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1C, key: 0x00, findChip: 0x14, findNth: 1, dir: 0x02, floor: 1, label: "時のとびら B1F 00H" }));
-        else if (key === 0x01 && disp === 0x7E)
-          out.push(mkTrap("罠", "トリモチ罠", "移動不能 (D0ACH=1 / 方向入力20回で脱出)"));
-        else if (key === 0x04 && disp === 0x03)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x05 && disp === 0x14)
-          out.push(mkWarp("↓", "B3F 転送陣", "時のとびら B3F (1EH/05H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1E, key: 0x05, findChip: 0x14, findNth: 1, dir: 0x02, floor: 3, label: "時のとびら B3F 05H" }));
-        else if (key === 0x07 && disp === 0x03)
-          out.push(mkInfo("着", "B4F からの戻しワープ着地先", "時のとびら B4F (1FH/07H) のワープ罠からの着地位置"));
-        break;
-
-      case 0x1E: // 時のとびら B3F
-        if (disp === 0x00)
-          out.push(mkHole("落下穴（即死）", "足元左右とも00Hで即死落下 5149H（ソーマの杯無効）"));
-        else if (key === 0x04 && disp === 0x14)
-          out.push(mkWarp("↓", "B4F 転送陣", "時のとびら B4F (1FH/04H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1F, key: 0x04, findChip: 0x14, findNth: 1, dir: 0x02, floor: 4, label: "時のとびら B4F 04H" }));
-        else if (key === 0x05 && disp === 0x14)
-          out.push(mkWarp("↑", "B2F 転送陣", "時のとびら B2F (1DH/05H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1D, key: 0x05, findChip: 0x14, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 05H" }));
-        else if (key === 0x06 && disp === 0x03)
-          out.push(mkEvent("妖", "妖精のいる場所", "接触で合図音(09H)／足もと調査で妖精同行フラグ (D03FH=1) 取得", "接触+足もと"));
-        break;
-
-      case 0x1F: // 時のとびら B4F
-        if (disp === 0x00)
-          out.push(mkHole("落下穴（即死）", "足元左右とも00Hで即死落下 5149H（ソーマの杯無効）"));
-        else if ((key === 0x00 || key === 0x08) && disp === 0x3A)
-          out.push(mkTrap("痛", "ダメージ床", "踏むと現在Lifeが半減 (5B8CH)"));
-        else if (key === 0x03 && disp === 0x14)
-          out.push(mkWarp("↓", "B5F 転送陣", "時のとびら B5F (20H/03H) チップ14H#1 下向きへ移動",
-            { mapId: 0x20, key: 0x03, findChip: 0x14, findNth: 1, dir: 0x02, floor: 5, label: "時のとびら B5F 03H" }));
-        else if (key === 0x04 && disp === 0x14)
-          out.push(mkWarp("↑", "B3F 転送陣", "時のとびら B3F (1EH/04H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1E, key: 0x04, findChip: 0x14, findNth: 1, dir: 0x02, floor: 3, label: "時のとびら B3F 04H" }));
-        else if ((key === 0x05 || key === 0x06) && disp === 0x03)
-          out.push(mkTrap("罠", "トリモチ罠", "移動不能 (D0ACH=1 / 方向入力20回で脱出)"));
-        else if (key === 0x07 && disp === 0x02)
-          out.push(mkChest("キャンプの道具", 4, 160, "D0F0H"));
-        else if (key === 0x07 && disp === 0x03)
-          out.push(mkTrap("ワ", "戻しワープ罠 → B2F", "時のとびら B2F (1DH/07H) チップ03H#1 下向きへ戻される",
-            { mapId: 0x1D, key: 0x07, findChip: 0x03, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 07H" }));
-        break;
-
-      case 0x20: // 時のとびら B5F
-        if ((key === 0x01 || key === 0x04 || key === 0x06 || key === 0x07) && disp === 0x03)
-          out.push(mkTrap("餓", "飢餓回転床", "通過時に向き強制回転＋食事経過カウンタ (D0B3H) +10"));
-        else if (key === 0x02 && disp === 0x03)
-          out.push(mkTrap("毒", "毒針トラップ", "踏むと毒状態 (D0ABH=1) になる"));
-        else if (key === 0x03 && disp === 0x14)
-          out.push(mkWarp("↑", "B4F 転送陣", "時のとびら B4F (1FH/03H) チップ14H#1 下向きへ移動",
-            { mapId: 0x1F, key: 0x03, findChip: 0x14, findNth: 1, dir: 0x02, floor: 4, label: "時のとびら B4F 03H" }));
-        else if (key === 0x08 && disp === 0x03)
-          out.push(mkEvent("★", "ガイザック戦 トリガ", "会話 0119H 表示後、妖精同行 (D03FH≠0) でガイザックの間 (21H/00H) へ移行", "接触",
-            { mapId: 0x21, key: 0x00, fixedX: 13, fixedY: 20, floor: 0, label: "ガイザックの間 (21H)" }));
-        else if (key === 0x08 && disp === 0x0D)
-          out.push(mkEvent("話", "ガイザック前会話ポイント", "初回通過時に会話 0118H 表示 (DAD2H=1)"));
-        break;
-
-      case 0x21: // ガイザックの間
-        if (key === 0x00)
-          out.push(mkEvent("★", "ボス戦 特殊地形イベント", "ガイザック戦専用イベント 5160H（地形書換＋ダメージ：通常1 / 怪物3）"));
-        break;
-    }
-
     return out;
   },
 
@@ -3162,7 +3079,7 @@ function getValidKeys(variant) {
 function getMapStartPosition(mapId, vIdx = 0) {
   const variant = getVariant(mapId, vIdx);
   const valid = getValidKeys(variant);
-  let spec = MAP_START_POS[mapId];
+  let spec = getMapDef(mapId).startPos;
   if (spec && variant.id && spec[variant.id]) {
     spec = spec[variant.id];
   }
@@ -5007,12 +4924,6 @@ function initUI() {
     state.ovCursor = !state.ovCursor;
     syncControls();
     updateCellCursors({ restartBlink: true });
-  });
-  $("selMsx1Pal").addEventListener("change", e => {
-    state.msx1PalMode = e.target.value;
-    if (state.tilesetCache) state.tilesetCache.setMsx1PaletteMode(state.msx1PalMode);
-    syncAndRender();
-    e.target.blur();
   });
   $("selMsx1Pal").addEventListener("change", e => {
     state.msx1PalMode = e.target.value;
