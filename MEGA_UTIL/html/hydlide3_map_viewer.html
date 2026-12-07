@@ -6038,9 +6038,15 @@ function initUI() {
     return { dx, dy, dist };
   };
 
+  const OUT_DRAG_MAX_DIST = 180;
+  const OUT_DRAG_MAX_MS = 900;
+  const OUT_DRAG_MIN_MS = 250;
+
   const calcOutDragInterval = dist => {
-    const clamped = Math.max(0, Math.min(120, dist));
-    return Math.round(450 - (clamped / 120) * 390);
+    const clamped = Math.max(0, Math.min(OUT_DRAG_MAX_DIST, dist));
+    return Math.round(
+      OUT_DRAG_MAX_MS - (clamped / OUT_DRAG_MAX_DIST) * (OUT_DRAG_MAX_MS - OUT_DRAG_MIN_MS)
+    );
   };
 
   const processOutDrag = () => {
