@@ -71,8 +71,8 @@
   }
   .shell{
     min-width:340px;
-    margin:4px auto;
-    padding:0 6px 10px;
+    margin:2px auto 0;
+    padding:0 6px 2px;
   }
 
   /* 上部ツールバー */
@@ -140,7 +140,7 @@
   .win{
     background:var(--win-bg);
     border:2px solid var(--border);
-    padding:7px 9px;
+    padding:6px 8px;
     margin-bottom:7px;
   }
   .win:last-child{margin-bottom:0}
@@ -165,12 +165,33 @@
   .win-title-ctrl{
     display:inline-flex;
     align-items:center;
-    gap:5px;
+    gap:4px;
+    flex-wrap:wrap;
   }
   .win-title-ctrl .seg button{
     font-size:10.5px;
     padding:1px 5px;
     line-height:1.25;
+  }
+  .mini-sel{
+    height:20px;
+    font-size:10.5px;
+    padding:0 3px;
+  }
+  .chk-inline{
+    display:inline-flex;
+    align-items:center;
+    gap:2px;
+    font-size:10.5px;
+    font-weight:400;
+    color:var(--text);
+    cursor:pointer;
+    user-select:none;
+    white-space:nowrap;
+  }
+  .chk-inline input{
+    margin:0;
+    cursor:pointer;
   }
 
   /* ボタン・入力 */
@@ -260,31 +281,60 @@
   .seg button:first-child{margin-left:0}
   .seg button.active{position:relative; z-index:1}
 
+  .pal-mode-bdg{
+    display:inline-block;
+    width:78px;
+    text-align:center;
+    color:var(--muted);
+    border-color:var(--border-row);
+  }
+  .pal-mode-bdg.is-fixed{
+    color:var(--accent);
+    border-color:var(--border-soft);
+  }
   .special-bar{
-    display:inline-flex;
+    display:flex;
     align-items:center;
     gap:6px;
-    flex-wrap:wrap;
-    padding:2px 8px;
-    margin:0;
+    flex-wrap:nowrap;
+    height:26px;
+    padding:0 8px;
+    margin-top:5px;
     background:var(--win-dark);
-    border:none;
+    border:1px solid var(--border-row);
+    overflow-x:auto;
+    overflow-y:hidden;
   }
   .special-bar .ctrl-lbl{color:var(--amber)}
+  .special-bar.is-empty .ctrl-lbl{color:var(--muted)}
+  .special-bar .ctrl-grp{flex-wrap:nowrap}
+  .special-none{
+    font-size:11px;
+    color:var(--muted);
+    opacity:.75;
+    white-space:nowrap;
+  }
 
   /* メインペイン（横幅に応じてサイド2列 / 1列 / stacked 切替） */
   .main-grid{
     display:grid;
-    grid-template-columns:minmax(0, 1fr) 292px;
+    grid-template-columns:minmax(0, 1fr) 336px;
     gap:8px;
     align-items:start;
   }
   .main-grid.wide-side{
-    grid-template-columns:minmax(0, 1fr) 580px;
+    grid-template-columns:minmax(0, 1fr) 636px;
   }
   .main-grid.stacked{
     grid-template-columns:1fr;
   }
+  .map-col{
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    min-width:0;
+  }
+  .map-col .win{margin-bottom:0}
 
   /* キャンバス領域 */
   .canvas-win{
@@ -298,11 +348,21 @@
     display:flex;
     justify-content:space-between;
     align-items:center;
-    gap:6px;
-    flex-wrap:wrap;
+    gap:8px;
+    flex-wrap:nowrap;
     font-size:11.5px;
     padding-bottom:4px;
     border-bottom:1px solid var(--border-soft);
+  }
+  #canvasTitle{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #canvasDim{
+    flex-shrink:0;
+    white-space:nowrap;
   }
   .viewport{
     background:var(--canvas-bg);
@@ -388,6 +448,9 @@
     align-items:start;
   }
   .main-grid.wide-side .side-col{
+    grid-template-columns:292px minmax(0, 1fr);
+  }
+  .main-grid.stacked-2col .side-col{
     grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);
   }
   .side-subcol{
@@ -400,11 +463,12 @@
 
   .kv-tbl{
     width:100%;
+    table-layout:fixed;
     border-collapse:collapse;
     font-size:11.5px;
   }
   .kv-tbl td{
-    padding:2px 3px;
+    padding:1px 3px;
     border-bottom:1px solid var(--border-row);
     vertical-align:top;
   }
@@ -412,12 +476,19 @@
   .kv-tbl td.k{
     color:var(--muted);
     white-space:nowrap;
-    width:7.2em;
+    width:7.4em;
   }
   .kv-tbl td.v{
     color:var(--text);
     font-weight:700;
-    word-break:break-word;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .kv-tbl td.v.v-scroll{
+    white-space:normal;
+    overflow:visible;
+    text-overflow:clip;
   }
   .kv-tbl td.v.green{color:var(--val)}
   .kv-tbl td.v.cyan{color:var(--accent)}
@@ -432,8 +503,8 @@
     margin-bottom:6px;
   }
   #chipPreview{
-    width:64px;
-    height:64px;
+    width:48px;
+    height:48px;
     border:2px solid var(--border);
     background:#000;
     image-rendering:pixelated;
@@ -447,16 +518,24 @@
     flex-direction:column;
     gap:3px;
   }
+  .cell-head-line{
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
 
   /* パレット＆チップセット一覧 */
   .pal-grid{
     display:grid;
     grid-template-columns:repeat(8, 1fr);
     gap:3px;
-    margin-bottom:6px;
+    margin-bottom:5px;
+  }
+  .pal-grid.pal-16{
+    grid-template-columns:repeat(16, 1fr);
   }
   .swatch{
-    height:20px;
+    height:18px;
     border:1px solid var(--border-soft);
     display:flex;
     align-items:center;
@@ -468,12 +547,14 @@
     user-select:none;
   }
   .tileset-wrap{
-    box-sizing:content-box;
-    width:256px;
+    box-sizing:border-box;
+    width:fit-content;
+    max-width:100%;
+    margin:0 auto;
     background:var(--canvas-bg);
     border:1px solid var(--border);
     padding:4px;
-    overflow:visible;
+    overflow-x:auto;
   }
   #tilesetCanvas{
     display:block;
@@ -481,14 +562,37 @@
     image-rendering:crisp-edges;
     cursor:pointer;
   }
-  .tileset-bar{
-    display:flex;
-    justify-content:space-between;
+  #winTileset .win-title{
+    flex-wrap:nowrap;
+    height:24px;
+    overflow:hidden;
+  }
+  #winTileset .win-title > span:first-child{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #winTileset .win-title-ctrl{
+    flex-wrap:nowrap;
+    flex-shrink:0;
+  }
+  .hl-badge{
+    display:inline-flex;
     align-items:center;
-    gap:6px;
-    font-size:11px;
-    margin-top:4px;
-    color:var(--accent);
+    height:18px;
+    font-size:10px;
+    padding:0 5px;
+    line-height:1;
+  }
+  button.mini.hl-clear-btn{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    height:18px;
+    font-size:10px;
+    padding:0 5px;
+    line-height:1;
   }
 
   /* ナビ方向ボタン */
@@ -503,29 +607,39 @@
   }
 
   .statusline{
-    padding:5px 2px 2px;
+    padding:3px 2px 0;
     font-size:11px;
+    line-height:1.3;
     display:flex;
-    justify-content:space-between;
-    gap:8px;
-    min-height:22px;
     align-items:center;
-    flex-wrap:wrap;
+    min-height:18px;
   }
-  .statusline .msg{color:var(--accent)}
+  .statusline .msg{
+    color:var(--accent);
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
   .statusline .msg.err{color:var(--danger); font-weight:700}
   .statusline .msg.ok{color:var(--val)}
-  .statusline .meta{color:var(--muted); font-size:10.5px}
 
   /* Step 3: 注釈・NPC・出現敵パネル */
   .annot-box{
-    margin-top:6px;
-    padding:5px 6px;
+    margin-top:5px;
+    padding:4px 6px;
     background:var(--win-dark);
     border:1px solid var(--border-soft);
     display:flex;
     flex-direction:column;
-    gap:5px;
+    gap:4px;
+    height:76px;
+    overflow-y:auto;
+  }
+  .annot-empty{
+    color:var(--muted);
+    font-size:10.5px;
+    opacity:.75;
   }
   .annot-item{
     border-left:3px solid var(--accent);
@@ -571,27 +685,62 @@
     color:var(--accent);
     border-color:var(--accent);
   }
+  .annot-tabs{
+    display:grid;
+    grid-template-columns:repeat(5, minmax(0, 1fr));
+    margin-bottom:5px;
+  }
+  .annot-tabs button{
+    margin-left:-1px;
+    padding:2px 2px;
+    font-size:10px;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+    min-width:0;
+    overflow:hidden;
+    line-height:1.25;
+  }
+  .annot-tabs button:first-child{margin-left:0}
+  .annot-tabs button.active{position:relative; z-index:1}
+  .annot-tabs button.zero:not(.active){opacity:.55}
+  .annot-tabs .tab-cnt{
+    font-size:9px;
+    font-weight:400;
+    color:var(--muted);
+  }
+  .annot-tabs button.active .tab-cnt{color:var(--val)}
   .annot-list{
+    position:relative;
     display:flex;
     flex-direction:column;
     gap:3px;
-    max-height:240px;
-    overflow:auto;
+    height:260px;
+    overflow-y:auto;
     padding-right:2px;
-  }
-  .main-grid.wide-side .annot-list{
-    max-height:420px;
   }
   .annot-row{
     display:flex;
     align-items:center;
     justify-content:space-between;
-    gap:5px;
-    padding:3px 5px;
+    gap:4px;
+    padding:2px 4px;
     background:var(--win-dark);
     border:1px solid var(--border-row);
+    border-left:3px solid var(--border-row);
     cursor:pointer;
     font-size:11px;
+    flex-shrink:0;
+  }
+  .annot-row.cur-area{
+    border-left-color:var(--accent);
+    background:var(--win-sub);
+  }
+  .annot-row.cur-cell{
+    border-color:var(--val);
+    border-left-color:var(--val);
+    background:var(--win-sel);
   }
   .annot-row:hover{
     background:var(--win-hover);
@@ -600,7 +749,7 @@
   .annot-row-main{
     display:flex;
     align-items:center;
-    gap:5px;
+    gap:4px;
     min-width:0;
     flex:1;
   }
@@ -608,10 +757,10 @@
     display:inline-flex;
     align-items:center;
     justify-content:center;
-    width:17px;
-    height:17px;
+    width:16px;
+    height:16px;
     flex-shrink:0;
-    font-size:10px;
+    font-size:9.5px;
     font-weight:700;
     color:#fff;
     border:1px solid rgba(255,255,255,0.75);
@@ -624,19 +773,33 @@
   }
   .annot-row-pos{
     color:var(--muted);
-    font-size:10px;
+    font-size:9.5px;
+    font-family:monospace;
     white-space:nowrap;
     flex-shrink:0;
   }
+  .annot-row button.mini{
+    padding:1px 4px;
+    font-size:10px;
+    line-height:1.2;
+    flex-shrink:0;
+  }
   .annot-subhead{
+    position:sticky;
+    top:0;
+    z-index:2;
+    background:var(--win-bg);
     font-size:10.5px;
     color:var(--accent);
     font-weight:700;
-    margin:4px 0 2px;
+    padding:2px 2px 3px;
+    margin:2px 0 1px;
+    border-bottom:1px solid var(--border-soft);
     display:flex;
     justify-content:space-between;
     align-items:center;
     gap:6px;
+    flex-shrink:0;
   }
   .annot-area-id{
     color:var(--muted);
@@ -645,11 +808,17 @@
     white-space:nowrap;
   }
   .annot-subhead:first-child{margin-top:0}
+  .enemy-box{
+    height:76px;
+    overflow-y:auto;
+    padding-right:2px;
+  }
   .enemy-chips{
     display:flex;
     flex-direction:column;
-    gap:2px;
+    gap:1px;
     font-size:10.5px;
+    line-height:1.3;
     font-weight:400;
   }
   .enemy-line{
@@ -678,7 +847,7 @@
       <button id="btnJumpBack" disabled title="直前のジャンプ元マップ・エリアへ戻る（Backspaceキーでも実行可）">◀ 戻る</button>
       <button id="btnStartPos" disabled title="デフォルト開始地点（地上 マップ00H / エリア09H / X=17, Y=10 / 階数0）へ移動">開始地点へ</button>
       <button id="btnPng" class="primary" disabled title="現在表示中のマップをPNG画像として保存">PNG保存</button>
-      <button id="btnTheme" title="画面の配色を切り替え">色:実機</button>
+      <button id="btnTheme" style="min-width:58px" title="画面の配色を切り替え">色:実機</button>
     </div>
   </div>
 
@@ -749,7 +918,7 @@
             <button data-time="dusk">朝夕</button>
             <button data-time="night">夜</button>
           </div>
-          <span class="bdg hidden" id="fixedPalBadge" title="実機では時間帯に関わらず昼パレット固定のマップです（ビューアーでは朝夕・夜の試視も可能です）">実機:昼固定</span>
+          <span class="bdg pal-mode-bdg" id="fixedPalBadge" title="実機でも時刻に応じて昼・朝夕・夜のパレットが変化するマップです">時刻で変化</span>
         </div>
 
         <div class="ctrl-grp">
@@ -782,115 +951,135 @@
           </select>
         </div>
 
-        <!-- 特殊変化・サブマップ切替バー（該当マップ選択時に2行目横へ表示） -->
-        <div id="specialBar" class="special-bar hidden">
-          <span class="ctrl-lbl" id="specialLabel">特殊切替</span>
-          <div class="ctrl-grp" id="specialControls"></div>
-        </div>
+      </div>
+
+      <!-- 特殊変化・サブマップ切替バー（操作パネル高さを一定に保つため常時1行固定） -->
+      <div id="specialBar" class="special-bar is-empty">
+        <span class="ctrl-lbl" id="specialLabel">特殊切替</span>
+        <div class="ctrl-grp" id="specialControls"><span class="special-none">なし</span></div>
       </div>
     </div>
 
     <!-- メイン2ペイン -->
     <div class="main-grid">
-      <!-- 左：マップキャンバス -->
-      <div class="win canvas-win">
-        <div class="canvas-head">
-          <span id="canvasTitle" style="color:var(--accent); font-weight:700">---</span>
-          <span id="canvasDim" style="color:var(--muted)">---</span>
-        </div>
-        <div class="viewport" id="viewport">
-          <div class="map-stage" id="mapStage">
-            <canvas id="mapCanvas"></canvas>
-            <div class="area-cursor" id="areaSelected">
-              <div class="area-cursor-badge" id="areaSelectedBadge"></div>
+      <!-- 左：マップキャンバス（中・狭幅時は直下にパレット＆チップセットを配置） -->
+      <div class="map-col" id="mapCol">
+        <div class="win canvas-win">
+          <div class="canvas-head">
+            <span id="canvasTitle" style="color:var(--accent); font-weight:700">---</span>
+            <span id="canvasDim" style="color:var(--muted)">---</span>
+          </div>
+          <div class="viewport" id="viewport">
+            <div class="map-stage" id="mapStage">
+              <canvas id="mapCanvas"></canvas>
+              <div class="area-cursor" id="areaSelected">
+                <div class="area-cursor-badge" id="areaSelectedBadge"></div>
+              </div>
+              <div class="cell-cursor hover" id="cursorHover"></div>
+              <div class="cell-cursor selected blink" id="cursorSelected"></div>
             </div>
-            <div class="cell-cursor hover" id="cursorHover"></div>
-            <div class="cell-cursor selected blink" id="cursorSelected"></div>
           </div>
         </div>
       </div>
 
       <!-- 右：サイドパネル -->
       <div class="side-col">
-        <div class="side-subcol">
-        <!-- 選択セル情報 -->
-        <div class="win">
-          <div class="win-title">
-            <span>セル情報</span>
-            <span class="sub" id="cellLockState">選択固定中</span>
+        <div class="side-subcol" id="sideSubcol1">
+          <!-- 選択セル情報 -->
+          <div class="win" id="winCellInfo">
+            <div class="win-title">
+              <span>セル情報</span>
+              <span class="sub" id="cellLockState">選択固定中</span>
+            </div>
+            <div class="cell-head">
+              <canvas id="chipPreview" width="16" height="16"></canvas>
+              <div class="cell-head-txt">
+                <div class="cell-head-line" style="font-weight:700; color:var(--accent)" id="ci_chipMain">---</div>
+                <div id="ci_attrBadge"><span class="bdg">---</span></div>
+                <div class="cell-head-line" style="font-size:10.5px; color:var(--muted)" id="ci_convNote">クリックでセル固定 / 再クリックで更新</div>
+              </div>
+            </div>
+            <table class="kv-tbl">
+              <tr><td class="k">エリア番号</td><td class="v cyan" id="ci_key">---</td></tr>
+              <tr><td class="k">実機座標(X,Y)</td><td class="v green" id="ci_gameXY">---</td></tr>
+              <tr><td class="k">セル(col,row)</td><td class="v" id="ci_cellCR">---</td></tr>
+              <tr><td class="k">生チップ番号</td><td class="v" id="ci_raw">---</td></tr>
+              <tr><td class="k">表示チップ</td><td class="v" id="ci_disp">---</td></tr>
+              <tr><td class="k">配置ROM位置</td><td class="v" id="ci_romOff">---</td></tr>
+            </table>
+            <div id="ci_annotBox" class="annot-box"><div class="annot-empty">注釈・NPCなし</div></div>
           </div>
-          <div class="cell-head">
-            <canvas id="chipPreview" width="16" height="16"></canvas>
-            <div class="cell-head-txt">
-              <div style="font-weight:700; color:var(--accent)" id="ci_chipMain">---</div>
-              <div id="ci_attrBadge"><span class="bdg">---</span></div>
-              <div style="font-size:10.5px; color:var(--muted)" id="ci_convNote">クリックでセル固定 / 再クリックで更新</div>
+
+          <!-- マップ情報 -->
+          <div class="win" id="winMapInfo">
+            <div class="win-title">
+              <span>マップ情報</span>
+              <span class="sub" id="mi_floorTxt">階数: 0</span>
+            </div>
+            <table class="kv-tbl">
+              <tr><td class="k">マップ</td><td class="v cyan" id="mi_name">---</td></tr>
+              <tr><td class="k">現在エリア</td><td class="v green" id="mi_area">---</td></tr>
+              <tr><td class="k">レイアウト</td><td class="v" id="mi_layout">---</td></tr>
+              <tr><td class="k">所在ベース</td><td class="v" id="mi_base">---</td></tr>
+              <tr><td class="k">GFXバンク</td><td class="v" id="mi_gfx">---</td></tr>
+              <tr><td class="k">パレット</td><td class="v" id="mi_pal">---</td></tr>
+              <tr><td class="k">出現敵/NPC</td><td class="v v-scroll"><div id="mi_enemies" class="enemy-box">---</div></td></tr>
+            </table>
+          </div>
+
+          <!-- パレット＆チップセット（広幅時はマップ情報の下、中・狭幅時はマップビューの下へ動的移動） -->
+          <div class="win" id="winTileset">
+            <div class="win-title">
+              <span>パレット &amp; チップセット</span>
+              <span class="win-title-ctrl">
+                <span class="bdg warn hl-badge hidden" id="hlChipBadge"></span>
+                <button id="btnClearHl" class="mini warn hl-clear-btn hidden" title="固定中のチップ強調を解除">強調解除</button>
+                <span class="sub" id="tilesetSub">200チップ (00H–C7H)</span>
+                <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時の16色パレットを切り替えます" style="height:18px; font-size:10.5px; padding:0 3px;">
+                  <option value="tms9918">TMS9918</option>
+                  <option value="v9938">V9938</option>
+                  <option value="pal_repro">PAL再現</option>
+                </select>
+              </span>
+            </div>
+            <div class="pal-grid" id="palGrid"></div>
+            <div class="tileset-wrap" id="tilesetWrap">
+              <canvas id="tilesetCanvas" title="ドラッグ中: 一時強調 / Ctrl+クリック: 個別複数選択 / Shift+クリック: 連続範囲選択"></canvas>
             </div>
           </div>
-          <table class="kv-tbl">
-            <tr><td class="k">エリア番号</td><td class="v cyan" id="ci_key">---</td></tr>
-            <tr><td class="k">実機座標(X,Y)</td><td class="v green" id="ci_gameXY">---</td></tr>
-            <tr><td class="k">セル(col,row)</td><td class="v" id="ci_cellCR">---</td></tr>
-            <tr><td class="k">生チップ番号</td><td class="v" id="ci_raw">---</td></tr>
-            <tr><td class="k">表示チップ</td><td class="v" id="ci_disp">---</td></tr>
-            <tr><td class="k">配置ROM位置</td><td class="v" id="ci_romOff">---</td></tr>
-          </table>
-          <div id="ci_annotBox" class="annot-box hidden"></div>
         </div>
 
-        <!-- マップ情報 -->
-        <div class="win">
-          <div class="win-title">
-            <span>マップ情報</span>
-            <span class="sub" id="mi_floorTxt">階数: 0</span>
-          </div>
-          <table class="kv-tbl">
-            <tr><td class="k">マップ</td><td class="v cyan" id="mi_name">---</td></tr>
-            <tr><td class="k">現在エリア</td><td class="v green" id="mi_area">---</td></tr>
-            <tr><td class="k">レイアウト</td><td class="v" id="mi_layout">---</td></tr>
-            <tr><td class="k">所在ベース</td><td class="v" id="mi_base">---</td></tr>
-            <tr><td class="k">GFXバンク</td><td class="v" id="mi_gfx">---</td></tr>
-            <tr><td class="k">パレット</td><td class="v" id="mi_pal">---</td></tr>
-            <tr><td class="k">出現敵/NPC</td><td class="v" id="mi_enemies">---</td></tr>
-          </table>
-        </div>
-        </div>
-
-        <div class="side-subcol">
-        <!-- エリア注釈・NPC一覧 -->
-        <div class="win">
-          <div class="win-title">
-            <span>エリア注釈・NPC</span>
-            <span class="win-title-ctrl">
-              <span class="seg">
-                <button id="btnEventPrev" class="mini" disabled title="前のイベント・宝箱・仕掛けへ (Shift+E)">◀</button>
-                <button id="btnEventNext" class="mini" disabled title="次のイベント・宝箱・仕掛けへ (E)">▶</button>
+        <div class="side-subcol" id="sideSubcol2">
+          <!-- 注釈・NPC一覧 -->
+          <div class="win" id="winAnnot">
+            <div class="win-title">
+              <span>注釈・NPC</span>
+              <span class="win-title-ctrl">
+                <select id="selAnnotScope" class="mini-sel" title="注釈・NPC一覧の表示範囲（マップ全体 / 現在エリア）">
+                  <option value="map">マップ</option>
+                  <option value="area">エリア</option>
+                </select>
+                <label class="chk-inline" title="ONのときは表示モード切替でマップ／エリア範囲を自動変更しません">
+                  <input type="checkbox" id="chkAnnotLock">固定
+                </label>
+                <label class="chk-inline" title="ONのときは表示時間帯（昼/朝夕/夜）に合わせてNPCを表示します（OFFで昼基準表示）">
+                  <input type="checkbox" id="chkAnnotTime" checked>時間
+                </label>
+                <span class="seg">
+                  <button id="btnEventPrev" class="mini" disabled title="前のイベント・宝箱・仕掛けへ (Shift+E)">◀</button>
+                  <button id="btnEventNext" class="mini" disabled title="次のイベント・宝箱・仕掛けへ (E)">▶</button>
+                </span>
               </span>
-            </span>
+            </div>
+            <div class="annot-tabs" id="annotTabs">
+              <button data-tab="all" class="active">すべて</button>
+              <button data-tab="item">アイテム</button>
+              <button data-tab="event">イベント</button>
+              <button data-tab="npc">NPC</button>
+              <button data-tab="trap">トラップ</button>
+            </div>
+            <div id="areaAnnotList" class="annot-list"></div>
           </div>
-          <div id="areaAnnotList" class="annot-list"></div>
-        </div>
-
-        <!-- パレット＆チップセット -->
-        <div class="win">
-          <div class="win-title">
-            <span>パレット &amp; チップセット</span>
-            <span class="sub" id="tilesetSub">200チップ (00H–C7H)</span>
-            <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時の16色パレットを切り替えます" style="height:20px; font-size:11px; padding:0 4px;">
-              <option value="tms9918">TMS9918</option>
-              <option value="v9938">V9938</option>
-              <option value="pal_repro">PAL再現</option>
-            </select>
-          </div>
-          <div class="pal-grid" id="palGrid"></div>
-          <div class="tileset-wrap">
-            <canvas id="tilesetCanvas"></canvas>
-          </div>
-          <div class="tileset-bar">
-            <span id="hlChipTxt">チップクリックでマップ上を強調</span>
-            <button id="btnClearHl" class="mini hidden">解除</button>
-          </div>
-        </div>
         </div>
       </div>
     </div>
@@ -899,7 +1088,6 @@
   <!-- ステータスライン -->
   <div class="statusline">
     <span class="msg" id="statusMsg">512KB の .rom ファイルを開いてください。</span>
-    <span class="meta" id="statusMeta">1セル = 16×16px (MSX1:2×2 / MSX2:1×2)</span>
   </div>
 </div>
 
@@ -3373,7 +3561,20 @@ const state = {
   mapHasEventsCache: new Map(),
   jumpHistory: [],
 
-  highlightChip: null, // 0..199 or null
+  annotScope: "map",     // "map" | "area"
+  annotLock: false,      // 範囲固定チェック（ユーザー操作のみ）
+  annotTimeSync: true,   // 時間チェック（ON:表示時間帯連動 / OFF:昼基準）
+  annotTab: "all",       // "all" | "item" | "event" | "npc" | "trap"
+  lastAnnotRenderSig: "",
+  lastAnnotScopeSig: "",
+
+  tilesetCols: 0,
+  tilesetRows: 0,
+  palCols: 8,
+
+  pinnedChips: new Set(),  // Ctrl/Shiftによる固定複数強調チップ集合
+  dragHighlightChip: null, // 左ドラッグ中のみの一時強調チップ (0..199 or null)
+  chipAnchor: null,        // Shift連続選択の開始位置チップ
 
   selectedCell: { key: DEFAULT_START.key, col: DEFAULT_START.x - 3, row: DEFAULT_START.y - 3 },
   hoverCell: null,
@@ -3654,6 +3855,45 @@ let lastBaseCanvas = null;
 let lastBaseKey = "";
 let scrollPrevCanvas = null;
 let scrollNextCanvas = null;
+let hlSnapshotCanvas = null;
+
+function drawChipHighlightsOnSnapshot(chips) {
+  const canvas = $("mapCanvas");
+  const geo = state.renderGeo;
+  if (!canvas || !hlSnapshotCanvas || !geo || canvas.width !== hlSnapshotCanvas.width || canvas.height !== hlSnapshotCanvas.height) {
+    return;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(hlSnapshotCanvas, 0, 0);
+  if (chips === null || chips === undefined) return;
+  const isSet = (chips instanceof Set);
+  if (isSet && chips.size === 0) return;
+
+  for (const pl of geo.placements) {
+    const scr = (geo.screenMap && geo.screenMap.get(pl.key)) || loadScreenWithState(state.mapId, pl.key);
+    const ox = pl.cellX * 16;
+    const oy = pl.cellY * 16;
+    const cm = pl.cellMask;
+    for (let r = 0; r < 22; r++) {
+      const dy = oy + r * 16;
+      const rowOff = r * 22;
+      for (let c = 0; c < 22; c++) {
+        const idx = rowOff + c;
+        if (cm && !cm[idx]) continue;
+        const d = scr.effDisp[idx];
+        if (isSet ? chips.has(d) : (d === chips)) {
+          const dx = ox + c * 16;
+          ctx.fillStyle = "rgba(255,48,255,0.34)";
+          ctx.fillRect(dx, dy, 16, 16);
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(dx + 1, dy + 1, 14, 14);
+        }
+      }
+    }
+  }
+}
 
 function getBaseCanvasStateKey() {
   return `${state.fileName}:${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.msx1PalMode}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}:${state.viewMode}:${state.fullLoop ? 1 : 0}`;
@@ -3823,7 +4063,8 @@ function renderMap(opts = {}) {
   }
 
   // 壁(20H) / イベント(40H) / チップ強調 オーバーレイ
-  if (state.ovWall || state.ovEvent || state.highlightChip !== null) {
+  const hasPinnedChips = !opts.skipPinnedChips && state.pinnedChips.size > 0;
+  if (state.ovWall || state.ovEvent || hasPinnedChips) {
     for (const pl of geo.placements) {
       const scr = screenMap.get(pl.key);
       const ox = pl.cellX * 16;
@@ -3851,7 +4092,7 @@ function renderMap(opts = {}) {
             ctx.lineWidth = 1.5;
             ctx.strokeRect(dx + 1, dy + 1, 14, 14);
           }
-          if (state.highlightChip !== null && scr.effDisp[idx] === state.highlightChip) {
+          if (hasPinnedChips && state.pinnedChips.has(scr.effDisp[idx])) {
             ctx.fillStyle = "rgba(255,48,255,0.34)";
             ctx.fillRect(dx, dy, 16, 16);
             ctx.strokeStyle = "#ffffff";
@@ -4151,21 +4392,72 @@ function updateCellCursors(opts = {}) {
   }
 }
 
+function computeTilesetGrid() {
+  const winTs = $("winTileset");
+  const isInSide1 = !!(winTs && winTs.parentElement && winTs.parentElement.id === "sideSubcol1");
+  if (isInSide1) {
+    return { cols: 16, rows: 13, palCols: 8 };
+  }
+  const winW = (winTs && winTs.clientWidth > 0) ? winTs.clientWidth : 292;
+  // .win 左右(border4+pad18=22) + .tileset-wrap 左右(border2+pad8=10) = 32px
+  const availW = Math.max(256, winW - 32);
+  const maxCols = Math.max(16, Math.min(200, Math.floor(availW / 16)));
+  const rows = Math.ceil(200 / maxCols);
+  const cols = Math.ceil(200 / rows);
+  const palCols = (availW >= 320) ? 16 : 8;
+  return { cols, rows, palCols };
+}
+
+function updateTilesetLayout() {
+  const next = computeTilesetGrid();
+  const changed = (
+    state.tilesetCols !== next.cols ||
+    state.tilesetRows !== next.rows ||
+    state.palCols !== next.palCols
+  );
+  state.tilesetCols = next.cols;
+  state.tilesetRows = next.rows;
+  state.palCols = next.palCols;
+  const pg = $("palGrid");
+  if (pg) pg.classList.toggle("pal-16", next.palCols === 16);
+  if (changed && state.rom) {
+    renderPaletteAndTileset();
+  }
+  return changed;
+}
+
 function updateResponsiveLayout() {
   const grid = document.querySelector(".main-grid");
-  if (!grid) return;
-  const gridW = grid.clientWidth;
-  if (gridW <= 0) return;
+  if (!grid) return false;
+  // 縦スクロールバーの一時出現で判定がぶれないよう、CSSメディアクエリと同じ window.innerWidth 基準で判定
+  // （.shell 左右padding 12px + .outer-frame 左右border/padding 22px = 34px）
+  const gridW = Math.max(0, window.innerWidth - 34);
+  if (gridW <= 0) return false;
   // fitは等倍1画面(352px)、他の倍率は倍率を掛けた1画面幅を2ペイン維持の閾値とする
   const baseScale = (state.zoom === "fit" || state.zoom === "fit-w") ? 1 : (Number(state.zoom) || 1);
   const reqMapW = Math.round(352 * baseScale);
-  const singleSideThreshold = reqMapW + 44 + 8 + 292;
-  // マップ側に十分な表示幅(最低560px以上)を確保した上でサイド2列(580px)が入る場合は2列化
-  const wideSideThreshold = Math.max(reqMapW, 560) + 44 + 8 + 580;
+  const singleSideW = 336;
+  const wideSideW = 636;
+  const singleSideThreshold = reqMapW + 44 + 8 + singleSideW;
+  // マップ側に十分な表示幅(最低560px以上)を確保した上でサイド2列(636px)が入る場合は2列化
+  const wideSideThreshold = Math.max(reqMapW, 560) + 44 + 8 + wideSideW;
   const isStacked = gridW < singleSideThreshold;
   const isWideSide = !isStacked && (gridW >= wideSideThreshold);
+  const isStackedTwoCol = isStacked && (gridW >= wideSideW);
   grid.classList.toggle("stacked", isStacked);
   grid.classList.toggle("wide-side", isWideSide);
+  grid.classList.toggle("stacked-2col", isStackedTwoCol);
+
+  // パレット＆チップセットを広幅時はマップ情報の下、中・狭幅時はマップビューの下へ移動
+  const winTs = $("winTileset");
+  const targetParent = isWideSide ? $("sideSubcol1") : $("mapCol");
+  let moved = false;
+  if (winTs && targetParent && winTs.parentElement !== targetParent) {
+    targetParent.appendChild(winTs);
+    moved = true;
+  }
+  const tsChanged = updateTilesetLayout();
+  return moved || tsChanged;
 }
 
 function syncViewportHeight() {
@@ -4178,17 +4470,92 @@ function syncViewportHeight() {
   }
 
   const isStacked = mainGridEl.classList.contains("stacked");
+  const isWideSide = mainGridEl.classList.contains("wide-side");
+  const isStackedTwoCol = mainGridEl.classList.contains("stacked-2col");
   const canvasRect = canvasWinEl.getBoundingClientRect();
   const mainGridRect = mainGridEl.getBoundingClientRect();
   const shellRect = shellEl.getBoundingClientRect();
 
-  const canvasTop = canvasRect.top + window.scrollY;
-  const belowMainGrid = Math.max(0, shellRect.bottom - mainGridRect.bottom);
-  const clientAvailH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
+  const canvasTop = Math.ceil(canvasRect.top + window.scrollY);
+  const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - mainGridRect.bottom));
+  const fullFitH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
+  const edgeFitH = Math.floor(window.innerHeight - canvasTop - 2);
+
+  const MIN_ANNOT_LIST_H = 124; // サブ見出し＋リスト最低4行分
+  const MIN_CELL_ANNOT_H = 76;  // セル情報注釈枠の基本高
+  const winAnnot = $("winAnnot");
+  const annotList = $("areaAnnotList");
+  const winCell = $("winCellInfo");
+  const winMap = $("winMapInfo");
+  const winTs = $("winTileset");
+  const cellAnnotBox = $("ci_annotBox");
+
+  // 横2列以外では計測前にセル情報注釈枠を基本高へ戻す
+  if (!isWideSide && cellAnnotBox && cellAnnotBox.style.height !== "") {
+    cellAnnotBox.style.height = "";
+  }
+
+  let annotChromeH = 74;
+  if (winAnnot && annotList) {
+    const rawChromeH = winAnnot.offsetHeight - annotList.offsetHeight;
+    if (rawChromeH > 20) annotChromeH = rawChromeH;
+  }
+
+  // 1. サイド側（セル情報注釈枠・注釈NPC含む）の高さをクライアント領域へ合わせる
+  let sideActualH = 0;
+  if (!isStacked) {
+    if (isWideSide) {
+      let sub1H = 0;
+      if (winCell && winMap && winTs && cellAnnotBox) {
+        const cellChromeH = winCell.offsetHeight - cellAnnotBox.offsetHeight;
+        const otherSub1H = winMap.offsetHeight + winTs.offsetHeight + 14; // gap 7px × 2
+        const sub1MinH = cellChromeH + MIN_CELL_ANNOT_H + otherSub1H;
+        const targetCellAnnotH = Math.max(MIN_CELL_ANNOT_H, fullFitH - cellChromeH - otherSub1H);
+        const cellAnnotPx = targetCellAnnotH + "px";
+        if (cellAnnotBox.style.height !== cellAnnotPx) {
+          cellAnnotBox.style.height = cellAnnotPx;
+        }
+        sub1H = (sub1MinH > fullFitH) ? sub1MinH : fullFitH;
+      } else {
+        const sub1 = $("sideSubcol1");
+        sub1H = sub1 ? sub1.offsetHeight : 0;
+      }
+      const colAvailH = (sub1H > fullFitH) ? Math.min(sub1H, edgeFitH) : fullFitH;
+      if (annotList) {
+        const listPx = Math.max(MIN_ANNOT_LIST_H, colAvailH - annotChromeH) + "px";
+        if (annotList.style.height !== listPx) annotList.style.height = listPx;
+      }
+      sideActualH = Math.max(sub1H, (winAnnot ? winAnnot.offsetHeight : 0));
+    } else {
+      const aboveH = (winCell ? winCell.offsetHeight : 0) + 7 + (winMap ? winMap.offsetHeight : 0) + 7;
+      const targetListH = Math.max(MIN_ANNOT_LIST_H, fullFitH - aboveH - annotChromeH);
+      if (annotList) {
+        const listPx = targetListH + "px";
+        if (annotList.style.height !== listPx) annotList.style.height = listPx;
+      }
+      sideActualH = aboveH + annotChromeH + targetListH;
+    }
+  } else if (annotList) {
+    let targetListH = 220;
+    if (isStackedTwoCol) {
+      const sub1 = $("sideSubcol1");
+      const sub1H = (sub1 && sub1.offsetHeight > 0) ? sub1.offsetHeight : 520;
+      targetListH = Math.max(MIN_ANNOT_LIST_H, sub1H - annotChromeH);
+    }
+    const listPx = targetListH + "px";
+    if (annotList.style.height !== listPx) annotList.style.height = listPx;
+  }
+
+  // 2. 左列（マップビュー＋直下チップセット）も外枠下辺・ステータス込みでクライアント領域へ合わせる
+  const leftAvailH = isStacked
+    ? edgeFitH
+    : (sideActualH > fullFitH ? Math.min(sideActualH, edgeFitH) : fullFitH);
+  const tsUnderMap = !!(winTs && winTs.parentElement && winTs.parentElement.id === "mapCol");
+  const tsReserveH = (tsUnderMap && winTs.offsetHeight > 0) ? (winTs.offsetHeight + 7) : 0;
 
   const targetH = isStacked
-    ? Math.max(280, Math.min(600, clientAvailH))
-    : Math.max(280, clientAvailH);
+    ? Math.max(260, Math.min(540, leftAvailH - tsReserveH))
+    : Math.max(260, leftAvailH - tsReserveH);
 
   const nextPx = targetH + "px";
   if (canvasWinEl.style.height !== nextPx) {
@@ -4199,8 +4566,9 @@ function syncViewportHeight() {
 }
 
 function applyCanvasZoom() {
-  updateResponsiveLayout();
+  const layoutChanged = updateResponsiveLayout();
   syncViewportHeight();
+  if (layoutChanged) syncViewportHeight();
   const canvas = $("mapCanvas");
   const vp = $("viewport");
   if (!canvas.width || !canvas.height) return;
@@ -4246,6 +4614,7 @@ function updateHeaderDim(geo) {
     $("canvasTitle").textContent = `${hex2(def.id)}H ${def.name} [${variant.label}]${originTxt} / 選択: ${hex2(state.curKey)}H${posTxt}`;
     $("canvasDim").textContent = `${modeTxt} ${geo.totalCols}×${geo.totalRows}セル (${geo.totalCols * 16}×${geo.totalRows * 16}px)`;
   }
+  $("canvasTitle").title = $("canvasTitle").textContent;
 }
 
 // グローバルセル座標 (gc, gr) -> { key, col, row, gx, gy, isLoop }
@@ -4339,9 +4708,18 @@ function renderCellInfo() {
   pCtx.clearRect(0, 0, 16, 16);
   pCtx.drawImage(atlas, (disp % 32) * 16, Math.floor(disp / 32) * 16, 16, 16, 0, 0, 16, 16);
 
-  $("ci_chipMain").textContent = (disp !== staticDisp)
-    ? `表示チップ ${hex2(disp)}H (元 ${hex2(staticDisp)}H)`
-    : `表示チップ ${hex2(disp)}H (${disp})`;
+  const setTxt = (id, t) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = t;
+    el.title = t;
+  };
+  setTxt(
+    "ci_chipMain",
+    (disp !== staticDisp)
+      ? `表示チップ ${hex2(disp)}H (元 ${hex2(staticDisp)}H)`
+      : `表示チップ ${hex2(disp)}H (${disp})`
+  );
   const ab = $("ci_attrBadge");
   let convTxt = "通常地形 (変換なし)";
   if (effAttr === 0x20) {
@@ -4370,21 +4748,21 @@ function renderCellInfo() {
       convTxt = `動的変化により通行可（元属性 ${hex2(attr)}H / 元チップ ${hex2(staticDisp)}H）`;
     }
   }
-  $("ci_convNote").textContent = convTxt;
+  setTxt("ci_convNote", convTxt);
 
   const variant = getVariant();
   const pos = getAreaGridPos(target.key, variant);
   const posTxt = pos ? ` [X=${pos.gx}, Y=${pos.gy}]` : "";
   const loopTxt = target.isLoop ? " [ループ側]" : "";
   const kNote = variant.keyLabels && variant.keyLabels[target.key] ? ` (${variant.keyLabels[target.key]})` : "";
-  $("ci_key").textContent = `${hex2(target.key)}H (${target.key})${posTxt}${loopTxt}${kNote}`;
+  setTxt("ci_key", `${hex2(target.key)}H (${target.key})${posTxt}${loopTxt}${kNote}`);
   const gx = target.col + 3;
   const gy = target.row + 3;
-  $("ci_gameXY").textContent = `X=${gx} (${hex2(gx)}H), Y=${gy} (${hex2(gy)}H)`;
-  $("ci_cellCR").textContent = `col=${target.col}, row=${target.row} [idx:${idx}]`;
-  $("ci_raw").textContent = `${hex2(raw)}H (${raw})`;
-  $("ci_disp").textContent = `${hex2(disp)}H (${disp})`;
-  $("ci_romOff").textContent = `Bank ${scr.loc.realBank} (${hex2(scr.loc.realBank)}H) +${scr.loc.bankOff.toString(16).toUpperCase().padStart(4, "0")}H (ROM ${hex5(scr.loc.romOff)}H)`;
+  setTxt("ci_gameXY", `X=${gx} (${hex2(gx)}H), Y=${gy} (${hex2(gy)}H)`);
+  setTxt("ci_cellCR", `col=${target.col}, row=${target.row} [idx:${idx}]`);
+  setTxt("ci_raw", `${hex2(raw)}H (${raw})`);
+  setTxt("ci_disp", `${hex2(disp)}H (${disp})`);
+  setTxt("ci_romOff", `Bank ${scr.loc.realBank} (${hex2(scr.loc.realBank)}H) +${scr.loc.bankOff.toString(16).toUpperCase().padStart(4, "0")}H (ROM ${hex5(scr.loc.romOff)}H)`);
   renderCellAnnotations(target, scr);
 }
 function executeJump(jump) {
@@ -4465,6 +4843,7 @@ function focusCellOnMap(key, col, row, plMeta = null) {
     updateHeaderDim(state.renderGeo);
     updateCellCursors({ restartBlink: true });
     renderCellInfo();
+    updateAnnotRowHighlights(true);
     scrollToSelectedScreen();
     return;
   }
@@ -4646,8 +5025,9 @@ function renderCellAnnotations(target, scr) {
   const box = $("ci_annotBox");
   if (!box) return;
   box.innerHTML = "";
+  box.scrollTop = 0;
   if (!state.rom || !target) {
-    box.classList.add("hidden");
+    box.innerHTML = `<div class="annot-empty">注釈・NPCなし</div>`;
     return;
   }
 
@@ -4663,11 +5043,9 @@ function renderCellAnnotations(target, scr) {
   );
 
   if (dispAnnots.length === 0 && hitNpcs.length === 0) {
-    box.classList.add("hidden");
+    box.innerHTML = `<div class="annot-empty">注釈・NPCなし</div>`;
     return;
   }
-
-  box.classList.remove("hidden");
 
   for (const a of dispAnnots) {
     const item = document.createElement("div");
@@ -4711,14 +5089,78 @@ function renderCellAnnotations(target, scr) {
   }
 }
 
-function renderAreaAnnotationList() {
+function classifyAnnotTab(annot) {
+  if (!annot) return "event";
+  if (annot.category === "chest" || annot.badge === "油") return "item";
+  if (annot.category === "trap" || annot.category === "hole" || annot.badge === "隠") return "trap";
+  return "event";
+}
+
+function syncAnnotScopeForViewMode() {
+  if (state.annotLock) return;
+  state.annotScope = (state.viewMode === "single") ? "area" : "map";
+}
+
+function scrollAnnotListToTarget(box) {
+  if (!box) return;
+  const subhead = box.querySelector(".annot-subhead");
+  const stickyH = subhead ? (subhead.offsetHeight + 2) : 0;
+  const viewTop = box.scrollTop + stickyH;
+  const viewBot = box.scrollTop + box.clientHeight;
+  const isVisible = el => {
+    const top = el.offsetTop;
+    const bot = top + el.offsetHeight;
+    return top >= viewTop && bot <= viewBot;
+  };
+
+  // 1. 選択セルに一致する行があれば優先して可視範囲へ入れる
+  const cellRow = box.querySelector(".annot-row.cur-cell");
+  if (cellRow) {
+    if (isVisible(cellRow)) return;
+    const top = cellRow.offsetTop;
+    const bot = top + cellRow.offsetHeight;
+    if (top < viewTop) {
+      box.scrollTop = Math.max(0, top - stickyH);
+    } else {
+      box.scrollTop = Math.max(0, bot - box.clientHeight + 4);
+    }
+    return;
+  }
+
+  // 2. 選択エリアに属する行がある場合、1行も可視範囲になければ先頭行へ合わせる
+  const areaRows = box.querySelectorAll(".annot-row.cur-area");
+  if (areaRows.length === 0) return;
+  for (const r of areaRows) {
+    if (isVisible(r)) return;
+  }
+  box.scrollTop = Math.max(0, areaRows[0].offsetTop - stickyH);
+}
+
+function updateAnnotRowHighlights(autoScroll = false) {
+  const box = $("areaAnnotList");
+  if (!box) return;
+  const sel = state.selectedCell;
+  const isMapScope = (state.annotScope === "map");
+  box.querySelectorAll(".annot-row[data-key]").forEach(row => {
+    const rk = Number(row.dataset.key);
+    const sameArea = (rk === state.curKey);
+    row.classList.toggle("cur-area", isMapScope && sameArea);
+    let sameCell = false;
+    if (sel && sel.key === rk && row.dataset.col !== "" && row.dataset.row !== "") {
+      const rc = Number(row.dataset.col);
+      const rr = Number(row.dataset.row);
+      const span = Number(row.dataset.span) || 1;
+      sameCell = (sel.col >= rc && sel.col < rc + span && sel.row >= rr && sel.row < rr + span);
+    }
+    row.classList.toggle("cur-cell", sameCell);
+  });
+  if (autoScroll) scrollAnnotListToTarget(box);
+}
+
+function renderAreaAnnotationList(resetScroll = false) {
   const box = $("areaAnnotList");
   if (!box || !state.rom) return;
-  box.innerHTML = "";
 
-  const key = state.curKey;
-  const areaLbl = `エリア ${hex2(key)}H`;
-  let areaShown = false;
   const lot = state.profile ? state.profile.lot : "early";
   const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}`;
   let hasEvents = state.mapHasEventsCache.get(evCk);
@@ -4729,160 +5171,258 @@ function renderAreaAnnotationList() {
   $("btnEventPrev").disabled = !hasEvents;
   $("btnEventNext").disabled = !hasEvents;
 
-  const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(key))
-    || loadScreenWithState(state.mapId, key);
-  const annotData = getScreenAnnotationsCached(state.mapId, key, scr);
-  const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, key, state.timeKey);
+  const isMapScope = (state.annotScope === "map");
+  const npcTimeKey = state.annotTimeSync ? state.timeKey : "day";
+  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}`;
+  if (!resetScroll && renderSig === state.lastAnnotRenderSig) {
+    updateAnnotRowHighlights(true);
+    return;
+  }
 
-  let totalRows = 0;
+  const scopeSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${state.annotTab}`;
+  const shouldResetTop = resetScroll || (scopeSig !== state.lastAnnotScopeSig);
+  const prevScrollTop = box.scrollTop;
+  state.lastAnnotRenderSig = renderSig;
+  state.lastAnnotScopeSig = scopeSig;
 
-  // 1. 注釈クラスタ一覧（hole は末尾に1件まとめ）
-  const normalClusters = annotData.clusters.filter(c => c.annot.category !== "hole");
-  const holeClusters = annotData.clusters.filter(c => c.annot.category === "hole");
-  const areaWideList = annotData.areaWide || [];
+  const targetKeys = isMapScope ? getValidKeys(getVariant()) : [state.curKey];
+  const scopeLbl = isMapScope ? `マップ ${hex2(state.mapId)}H` : `エリア ${hex2(state.curKey)}H`;
 
-  if (normalClusters.length > 0 || areaWideList.length > 0 || holeClusters.length > 0) {
-    const h = document.createElement("div");
-    h.className = "annot-subhead";
-    h.innerHTML = `<span>イベント・宝箱・仕掛け</span><span class="annot-area-id">${areaLbl}</span>`;
-    areaShown = true;
-    box.appendChild(h);
+  const annotItems = [];
+  const npcItems = [];
+  let hasAnyNpcMap = false;
+  let nightClosedCount = 0;
+
+  for (const k of targetKeys) {
+    const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(k))
+      || loadScreenWithState(state.mapId, k);
+    const annotData = getScreenAnnotationsCached(state.mapId, k, scr);
+    const areaPrefix = isMapScope ? `A=${hex2(k)}H,` : "";
+
+    const normalClusters = annotData.clusters.filter(c => c.annot.category !== "hole");
+    const holeClusters = annotData.clusters.filter(c => c.annot.category === "hole");
+    const areaWideList = annotData.areaWide || [];
 
     for (const cl of normalClusters) {
       for (const a of cl.allAnnotsAtRep) {
         const st = ANNOT_CAT_STYLE[a.category] || ANNOT_CAT_STYLE.info;
-        const row = document.createElement("div");
-        row.className = "annot-row";
-        row.title = `${a.title}\n${a.detail}`;
         const cntTxt = cl.members.length > 1 ? ` (${cl.members.length}マス)` : "";
-        row.innerHTML = `
-          <div class="annot-row-main">
-            <span class="annot-row-badge" style="background:${st.badgeBg}">${a.badge}</span>
-            <span class="annot-row-text">${a.title}${cntTxt}</span>
-          </div>
-          <span class="annot-row-pos">X=${cl.repCol + 3},Y=${cl.repRow + 3}</span>
-        `;
-        row.addEventListener("click", () => focusCellOnMap(key, cl.repCol, cl.repRow));
-        if (a.jump) {
-          const jb = document.createElement("button");
-          jb.className = "mini";
-          jb.textContent = "→";
-          jb.title = `${a.jump.label} へジャンプ`;
-          jb.addEventListener("click", ev => {
-            ev.stopPropagation();
-            executeJump(a.jump);
-          });
-          row.appendChild(jb);
-        }
-        box.appendChild(row);
-        totalRows++;
+        annotItems.push({
+          tab: classifyAnnotTab(a),
+          key: k,
+          col: cl.repCol,
+          row: cl.repRow,
+          span: 1,
+          badge: a.badge,
+          badgeBg: st.badgeBg,
+          text: `${a.title}${cntTxt}`,
+          tooltip: `${a.title}\n${a.detail}`,
+          posText: `${areaPrefix}X=${cl.repCol + 3},Y=${cl.repRow + 3}`,
+          jump: a.jump || null
+        });
       }
     }
 
     for (const a of areaWideList) {
       const st = ANNOT_CAT_STYLE[a.category] || ANNOT_CAT_STYLE.info;
-      const row = document.createElement("div");
-      row.className = "annot-row";
-      row.title = `${a.title}\n${a.detail}`;
-      row.innerHTML = `
-        <div class="annot-row-main">
-          <span class="annot-row-badge" style="background:${st.badgeBg}">${a.badge}</span>
-          <span class="annot-row-text">${a.title}</span>
-        </div>
-        <span class="annot-row-pos">階全域</span>
-      `;
-      row.addEventListener("click", () => {
-        let repIdx = -1, bestD = Infinity;
-        for (let i = 0; i < 484; i++) {
-          if (scr.effAttr[i] === 0x00) {
-            const d = Math.hypot((i % 22) - 10.5, Math.floor(i / 22) - 10.5);
-            if (d < bestD) { bestD = d; repIdx = i; }
-          }
+      let repCol = 10, repRow = 10, bestD = Infinity;
+      for (let i = 0; i < 484; i++) {
+        if (scr.effAttr[i] === 0x00) {
+          const d = Math.hypot((i % 22) - 10.5, Math.floor(i / 22) - 10.5);
+          if (d < bestD) { bestD = d; repCol = i % 22; repRow = Math.floor(i / 22); }
         }
-        if (repIdx >= 0) focusCellOnMap(key, repIdx % 22, Math.floor(repIdx / 22));
+      }
+      annotItems.push({
+        tab: classifyAnnotTab(a),
+        key: k,
+        col: repCol,
+        row: repRow,
+        span: 1,
+        badge: a.badge,
+        badgeBg: st.badgeBg,
+        text: a.title,
+        tooltip: `${a.title}\n${a.detail}`,
+        posText: `${areaPrefix}階全域`,
+        jump: a.jump || null
       });
-      box.appendChild(row);
-      totalRows++;
     }
 
     if (holeClusters.length > 0) {
       const holeCells = holeClusters.reduce((s, c) => s + c.members.length, 0);
       const first = holeClusters[0];
       const st = ANNOT_CAT_STYLE.hole;
-      const row = document.createElement("div");
-      row.className = "annot-row";
-      row.title = first.annot.detail;
-      row.innerHTML = `
-        <div class="annot-row-main">
-          <span class="annot-row-badge" style="background:${st.badgeBg}">穴</span>
-          <span class="annot-row-text">${first.annot.title} (計${holeCells}マス)</span>
-        </div>
-      `;
-      row.addEventListener("click", () => focusCellOnMap(key, first.repCol, first.repRow));
-      box.appendChild(row);
-      totalRows++;
+      annotItems.push({
+        tab: "trap",
+        key: k,
+        col: first.repCol,
+        row: first.repRow,
+        span: 1,
+        badge: "穴",
+        badgeBg: st.badgeBg,
+        text: `${first.annot.title} (計${holeCells}マス)`,
+        tooltip: first.annot.detail,
+        posText: `${areaPrefix}X=${first.repCol + 3},Y=${first.repRow + 3}`,
+        jump: null
+      });
+    }
+
+    const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, k, npcTimeKey);
+    if (npcInfo.isFixedMap) {
+      hasAnyNpcMap = true;
+      if (npcInfo.isNightClosed) {
+        nightClosedCount++;
+      } else {
+        for (const npc of npcInfo.fixed) {
+          const dInfo = DIR_INFO[npc.dir] || { arrow: "" };
+          const spNote = npc.special ? `\n★${npc.special.title}: ${npc.special.detail}` : "";
+          const bg = npc.hostile ? "#a82018" : (npc.special ? "#9a6c00" : (npc.stationary ? "#006899" : "#5e35b1"));
+          const badgeTxt = npc.special ? "★" : npc.shortTag;
+          const spSuffix = npc.special ? ` ★${npc.special.shortNote}` : "";
+          npcItems.push({
+            tab: "npc",
+            key: k,
+            col: npc.col,
+            row: npc.row,
+            span: 2,
+            badge: badgeTxt,
+            badgeBg: bg,
+            text: `${npc.jp}${dInfo.arrow}${npc.hostile ? " [敵対]" : (npc.stationary ? " [静止]" : " [歩行]")}${spSuffix}`,
+            tooltip: `${npc.jp} (${npc.en}) / HP:${npc.hp}` + (npc.note ? `\n${npc.note}` : "") + spNote,
+            posText: `${areaPrefix}X=${npc.x},Y=${npc.y}`,
+            jump: null
+          });
+        }
+        if (npcInfo.random.length > 0) {
+          const rCounts = new Map();
+          for (const r of npcInfo.random) {
+            rCounts.set(r.jp, (rCounts.get(r.jp) || 0) + 1);
+          }
+          const summary = Array.from(rCounts.entries()).map(([nm, cnt]) => `${nm}×${cnt}`).join(", ");
+          npcItems.push({
+            tab: "npc",
+            key: k,
+            col: 10,
+            row: 10,
+            span: 0,
+            badge: "歩",
+            badgeBg: "#5e35b1",
+            text: `ランダム: ${summary}`,
+            tooltip: `エリア ${hex2(k)}H ランダム歩行NPC: ${summary}`,
+            posText: isMapScope ? `A=${hex2(k)}H` : "ランダム",
+            jump: null
+          });
+        }
+      }
     }
   }
 
-  // 2. 固定NPC・ランダムNPC
-  if (npcInfo.isFixedMap) {
+  // タブ件数とアクティブ状態を更新
+  const tabCounts = { all: 0, item: 0, event: 0, npc: npcItems.length, trap: 0 };
+  for (const it of annotItems) {
+    tabCounts[it.tab] = (tabCounts[it.tab] || 0) + 1;
+  }
+  tabCounts.all = tabCounts.item + tabCounts.event + tabCounts.npc + tabCounts.trap;
+
+  const TAB_LABELS = { all: "すべて", item: "アイテム", event: "イベント", npc: "NPC", trap: "トラップ" };
+  document.querySelectorAll("#annotTabs button").forEach(btn => {
+    const t = btn.dataset.tab;
+    const c = tabCounts[t] || 0;
+    btn.innerHTML = `${TAB_LABELS[t]}<span class="tab-cnt">${c}</span>`;
+    btn.classList.toggle("active", t === state.annotTab);
+    btn.classList.toggle("zero", c === 0);
+  });
+
+  // DOM 構築
+  box.innerHTML = "";
+  const appendSubhead = (title, showScope) => {
     const h = document.createElement("div");
     h.className = "annot-subhead";
-    h.innerHTML = areaShown
-      ? `<span>住民・NPC配置</span>`
-      : `<span>住民・NPC配置</span><span class="annot-area-id">${areaLbl}</span>`;
-    areaShown = true;
+    h.innerHTML = showScope
+      ? `<span>${title}</span><span class="annot-area-id">${scopeLbl}</span>`
+      : `<span>${title}</span>`;
     box.appendChild(h);
+  };
 
-    if (npcInfo.isNightClosed) {
-      const note = document.createElement("div");
-      note.className = "note";
-      note.textContent = "夜間（20:00–4:59）のため住民は不在です（昼/朝夕へ切替で表示）";
-      box.appendChild(note);
-      totalRows++;
-    } else {
-      for (const npc of npcInfo.fixed) {
-        const dInfo = DIR_INFO[npc.dir] || { arrow: "" };
-        const row = document.createElement("div");
-        row.className = "annot-row";
-        const spNote = npc.special ? `\n★${npc.special.title}: ${npc.special.detail}` : "";
-        row.title = `${npc.jp} (${npc.en}) / HP:${npc.hp}` + (npc.note ? `\n${npc.note}` : "") + spNote;
-        const bg = npc.hostile ? "#a82018" : (npc.special ? "#9a6c00" : (npc.stationary ? "#006899" : "#5e35b1"));
-        const badgeTxt = npc.special ? `★` : npc.shortTag;
-        const spSuffix = npc.special ? ` ★${npc.special.shortNote}` : "";
-        row.innerHTML = `
-          <div class="annot-row-main">
-            <span class="annot-row-badge" style="background:${bg}">${badgeTxt}</span>
-            <span class="annot-row-text">${npc.jp}${dInfo.arrow}${npc.hostile ? " [敵対]" : (npc.stationary ? " [静止]" : " [歩行]")}${spSuffix}</span>
-          </div>
-          <span class="annot-row-pos">X=${npc.x},Y=${npc.y}</span>
-        `;
-        row.addEventListener("click", () => focusCellOnMap(key, npc.col, npc.row));
-        box.appendChild(row);
-        totalRows++;
-      }
+  const appendRow = item => {
+    const row = document.createElement("div");
+    row.className = "annot-row";
+    row.dataset.key = String(item.key);
+    row.dataset.col = (item.span > 0) ? String(item.col) : "";
+    row.dataset.row = (item.span > 0) ? String(item.row) : "";
+    row.dataset.span = String(item.span);
+    row.title = item.tooltip;
+    row.innerHTML = `
+      <div class="annot-row-main">
+        <span class="annot-row-badge" style="background:${item.badgeBg}">${item.badge}</span>
+        <span class="annot-row-text">${item.text}</span>
+      </div>
+      <span class="annot-row-pos">${item.posText}</span>
+    `;
+    row.addEventListener("click", () => focusCellOnMap(item.key, item.col, item.row));
+    if (item.jump) {
+      const jb = document.createElement("button");
+      jb.className = "mini";
+      jb.textContent = "→";
+      jb.title = `${item.jump.label} へジャンプ`;
+      jb.addEventListener("click", ev => {
+        ev.stopPropagation();
+        executeJump(item.jump);
+      });
+      row.appendChild(jb);
+    }
+    box.appendChild(row);
+  };
 
-      if (npcInfo.random.length > 0) {
-        const counts = new Map();
-        for (const r of npcInfo.random) {
-          counts.set(r.jp, (counts.get(r.jp) || 0) + 1);
-        }
-        const summary = Array.from(counts.entries()).map(([k, v]) => `${k}×${v}`).join(", ");
+  let shownRows = 0;
+  const tab = state.annotTab;
+
+  if (tab === "all") {
+    if (annotItems.length > 0) {
+      appendSubhead("イベント・宝箱・仕掛け", true);
+      for (const it of annotItems) { appendRow(it); shownRows++; }
+    }
+    if (hasAnyNpcMap && (npcItems.length > 0 || nightClosedCount > 0)) {
+      appendSubhead("住民・NPC配置", true);
+      if (nightClosedCount > 0) {
         const note = document.createElement("div");
         note.className = "note";
-        note.textContent = `ランダム歩行NPC: ${summary}`;
+        note.textContent = (npcItems.length > 0)
+          ? "夜間（20:00–4:59）のため他エリアの住民は不在です（「時間」OFFで昼基準表示）"
+          : "夜間（20:00–4:59）のため住民は不在です（「時間」OFFまたは昼/朝夕へ切替で表示）";
         box.appendChild(note);
-        totalRows++;
+        shownRows++;
       }
+      for (const it of npcItems) { appendRow(it); shownRows++; }
     }
+  } else if (tab === "npc") {
+    appendSubhead("住民・NPC配置", true);
+    if (hasAnyNpcMap && nightClosedCount > 0) {
+      const note = document.createElement("div");
+      note.className = "note";
+      note.textContent = (npcItems.length > 0)
+        ? "夜間（20:00–4:59）のため他エリアの住民は不在です（「時間」OFFで昼基準表示）"
+        : "夜間（20:00–4:59）のため住民は不在です（「時間」OFFまたは昼/朝夕へ切替で表示）";
+      box.appendChild(note);
+      shownRows++;
+    }
+    for (const it of npcItems) { appendRow(it); shownRows++; }
+  } else {
+    const filtered = annotItems.filter(it => it.tab === tab);
+    appendSubhead(TAB_LABELS[tab], true);
+    for (const it of filtered) { appendRow(it); shownRows++; }
   }
 
-  if (totalRows === 0) {
+  if (shownRows === 0) {
     const empty = document.createElement("div");
     empty.className = "note";
-    empty.textContent = `${areaLbl} には固定注釈・固定NPCはありません。`;
+    empty.textContent = (tab === "all")
+      ? `${scopeLbl} には固定注釈・固定NPCはありません。`
+      : `${scopeLbl} に該当する「${TAB_LABELS[tab]}」はありません。`;
     box.appendChild(empty);
   }
+
+  box.scrollTop = shouldResetTop ? 0 : prevScrollTop;
+  updateAnnotRowHighlights(true);
 }
 
 
@@ -4896,11 +5436,17 @@ function renderMapInfo() {
   const fixedDay = isFixedDayPaletteMap(state.mapId);
   const timeNames = { day: "昼", dusk: "朝夕", night: "夜" };
 
+  const setTxt = (id, t) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = t;
+    el.title = t;
+  };
   const pos = getAreaGridPos(state.curKey, variant);
   const posTxt = pos ? ` / 位置 (X=${pos.gx}, Y=${pos.gy})` : "";
   $("mi_floorTxt").textContent = `階数: ${state.floor}`;
-  $("mi_name").textContent = `${hex2(def.id)}H (${def.id}) ${def.name}` + (def.dark ? " [暗闇]" : "");
-  $("mi_area").textContent = `${hex2(state.curKey)}H (${state.curKey})${posTxt}`;
+  setTxt("mi_name", `${hex2(def.id)}H (${def.id}) ${def.name}` + (def.dark ? " [暗闇]" : ""));
+  setTxt("mi_area", `${hex2(state.curKey)}H (${state.curKey})${posTxt}`);
   const cnt = getValidKeys(variant).length;
   const isLoopOn = (canUseLoopMap() && state.viewMode === "full" && state.fullLoop);
   let originKeyHex = "";
@@ -4916,18 +5462,29 @@ function renderMapInfo() {
     const multiCnt = geo.placements.length - geo.uniqScreenCount;
     const multiTxt = multiCnt > 0 ? ` (含有${geo.uniqScreenCount}種+重複展開${multiCnt}枠)` : ` (${geo.placements.length}画面)`;
     const compTxt = geo.compCount > 1 ? ` / 閉空間:${geo.compCount}個` : "";
-    $("mi_layout").textContent = `展開 ${geo.cols}×${geo.rows}${multiTxt}${compTxt} [元:${variant.cols}×${variant.rows}]`;
+    setTxt("mi_layout", `展開 ${geo.cols}×${geo.rows}${multiTxt}${compTxt} [元:${variant.cols}×${variant.rows}]`);
   } else {
-    $("mi_layout").textContent = isLoopOn
-      ? `${variant.cols}×${variant.rows} (${cnt}画面${dupTxt} / 左上:${originKeyHex}H) / ${variant.overlap === 2 ? "2セル重複" : "疑似ループ"}`
-      : `${variant.cols}×${variant.rows} (${cnt}画面) / ${variant.overlap === 2 ? "2セル重複" : "独立"}`;
+    setTxt(
+      "mi_layout",
+      isLoopOn
+        ? `${variant.cols}×${variant.rows} (${cnt}画面${dupTxt} / 左上:${originKeyHex}H) / ${variant.overlap === 2 ? "2セル重複" : "疑似ループ"}`
+        : `${variant.cols}×${variant.rows} (${cnt}画面) / ${variant.overlap === 2 ? "2セル重複" : "独立"}`
+    );
   }
-  $("mi_base").textContent = `8000H[${hex2(def.id)}] = ${hex2(loc.locBase)}H`;
-  $("mi_gfx").textContent = (gfxInfo.bankSpan === 2)
-    ? `Bank ${gfxBank}–${gfxBank + 1} (${hex2(gfxBank)}H–${hex2(gfxBank + 1)}H / 16KB)`
-    : `Bank ${gfxBank} (${hex2(gfxBank)}H / 8KB)`;
-  $("mi_pal").textContent = `${timeNames[state.timeKey]}` + (fixedDay ? "（実機は昼固定）" : "（時刻で変化）");
-  $("fixedPalBadge").classList.toggle("hidden", !fixedDay);
+  setTxt("mi_base", `8000H[${hex2(def.id)}] = ${hex2(loc.locBase)}H`);
+  setTxt(
+    "mi_gfx",
+    (gfxInfo.bankSpan === 2)
+      ? `Bank ${gfxBank}–${gfxBank + 1} (${hex2(gfxBank)}H–${hex2(gfxBank + 1)}H / 16KB)`
+      : `Bank ${gfxBank} (${hex2(gfxBank)}H / 8KB)`
+  );
+  setTxt("mi_pal", `${timeNames[state.timeKey]}` + (fixedDay ? "（実機は昼固定）" : "（時刻で変化）"));
+  const fpb = $("fixedPalBadge");
+  fpb.textContent = fixedDay ? "実機:昼固定" : "時刻で変化";
+  fpb.classList.toggle("is-fixed", fixedDay);
+  fpb.title = fixedDay
+    ? "実機では時間帯に関わらず昼パレット固定のマップです（ビューアーでは朝夕・夜の試視も可能です）"
+    : "実機でも時刻に応じて昼・朝夕・夜のパレットが変化するマップです";
 
   // 出現敵/NPC一覧（ROM直読み）
   const emBox = $("mi_enemies");
@@ -4982,8 +5539,8 @@ function renderPaletteAndTileset() {
     pg.appendChild(d);
   }
 
-  // 200チップ一覧 (16列 × 13行, 1セル16px)
-  const cols = 16;
+  // 200チップ一覧（配置先の利用可能幅に応じた cols × rows、1セル16px）
+  const cols = state.tilesetCols || 16;
   const rows = Math.ceil(200 / cols);
   const cvs = $("tilesetCanvas");
   cvs.width = cols * 16;
@@ -5000,23 +5557,57 @@ function renderPaletteAndTileset() {
     ctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, dx, dy, 16, 16);
   }
 
-  if (state.highlightChip !== null) {
-    const hx = (state.highlightChip % cols) * 16;
-    const hy = Math.floor(state.highlightChip / cols) * 16;
+  for (const chip of state.pinnedChips) {
+    const hx = (chip % cols) * 16;
+    const hy = Math.floor(chip / cols) * 16;
     ctx.strokeStyle = "#ff40ff";
     ctx.lineWidth = 2;
     ctx.strokeRect(hx + 1, hy + 1, 14, 14);
-    $("hlChipTxt").textContent = `強調中: チップ ${hex2(state.highlightChip)}H (${state.highlightChip})`;
-    $("btnClearHl").classList.remove("hidden");
-  } else {
-    $("hlChipTxt").textContent = "チップクリックでマップ上を強調";
-    $("btnClearHl").classList.add("hidden");
   }
+  if (state.dragHighlightChip !== null) {
+    const hx = (state.dragHighlightChip % cols) * 16;
+    const hy = Math.floor(state.dragHighlightChip / cols) * 16;
+    ctx.strokeStyle = "#ff40ff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hx + 1, hy + 1, 14, 14);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(hx + 2.5, hy + 2.5, 11, 11);
+  }
+  updateTilesetHeaderBadge();
 }
 
 /* ============================================================================
  * 7. UI同期・ナビゲーション・特殊切替バー
  * ============================================================================ */
+
+function formatKeyOptionLabel(k, variant) {
+  const pos = getAreaGridPos(k, variant);
+  const posTxt = pos ? ` [${pos.gx},${pos.gy}]` : "";
+  const lbl = variant.keyLabels && variant.keyLabels[k] ? ` : ${variant.keyLabels[k]}` : "";
+  return `${hex2(k)}H (${k})${posTxt}${lbl}`;
+}
+
+function fixKeySelectWidth() {
+  const sel = $("selKey");
+  if (!sel) return;
+  const probe = document.createElement("select");
+  probe.style.cssText = "position:fixed; left:-9999px; top:-9999px; visibility:hidden; pointer-events:none; min-width:210px;";
+  for (const def of MAP_DEFS) {
+    for (const variant of def.variants) {
+      for (const k of getValidKeys(variant)) {
+        const o = document.createElement("option");
+        o.textContent = formatKeyOptionLabel(k, variant);
+        probe.appendChild(o);
+      }
+    }
+  }
+  document.body.appendChild(probe);
+  const maxW = Math.max(210, Math.ceil(probe.getBoundingClientRect().width));
+  probe.remove();
+  sel.style.width = maxW + "px";
+  sel.style.maxWidth = "100%";
+}
 
 function rebuildKeySelect() {
   const variant = getVariant();
@@ -5026,16 +5617,57 @@ function rebuildKeySelect() {
   for (const k of valid) {
     const o = document.createElement("option");
     o.value = k;
-    const pos = getAreaGridPos(k, variant);
-    const posTxt = pos ? ` [${pos.gx},${pos.gy}]` : "";
-    const lbl = variant.keyLabels && variant.keyLabels[k] ? ` : ${variant.keyLabels[k]}` : "";
-    o.textContent = `${hex2(k)}H (${k})${posTxt}${lbl}`;
+    o.textContent = formatKeyOptionLabel(k, variant);
     sel.appendChild(o);
   }
   if (!valid.includes(state.curKey)) {
     state.curKey = valid[0];
   }
   sel.value = String(state.curKey);
+}
+
+function setMapVariant(idx) {
+  const def = getMapDef();
+  if (!def || def.variants.length <= 1) return false;
+  const nextIdx = ((idx % def.variants.length) + def.variants.length) % def.variants.length;
+  if (state.variantIdx === nextIdx) return false;
+  const prevKey = state.curKey;
+  state.variantIdx = nextIdx;
+  // 地上の 3EH ⇔ 3FH 同期切替
+  if (def.id === 0x00) {
+    if (nextIdx === 1 && prevKey === 0x3E) state.curKey = 0x3F;
+    else if (nextIdx === 0 && prevKey === 0x3F) state.curKey = 0x3E;
+  }
+  const valid = getValidKeys(getVariant());
+  if (def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) {
+    state.selectedCell.key = state.curKey;
+  } else if (!valid.includes(state.curKey) || !state.selectedCell || !valid.includes(state.selectedCell.key)) {
+    const stPos = getMapStartPosition(def.id, state.variantIdx);
+    state.curKey = stPos.key;
+    state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
+  }
+  syncAndRender();
+  scrollToSelectedScreen(true);
+  return true;
+}
+
+function cycleMapVariant(dir = 1) {
+  const def = getMapDef();
+  if (!def || def.variants.length <= 1) return false;
+  return setMapVariant(state.variantIdx + dir);
+}
+
+function toggleMapGimmick() {
+  const id = state.mapId;
+  if (id === 0x02) state.forestHolyWaterUsed = !state.forestHolyWaterUsed;
+  else if (id === 0x03) state.undergroundHoleOpen = !state.undergroundHoleOpen;
+  else if (id === 0x0E) state.towerEvOpen = !state.towerEvOpen;
+  else if (id === 0x16) state.b2fDoorOpen = !state.b2fDoorOpen;
+  else if (id === 0x1A) state.palaceBarrierOff = !state.palaceBarrierOff;
+  else if (id === 0x1B) state.palacePodOpen = !state.palacePodOpen;
+  else return false;
+  syncAndRender();
+  return true;
 }
 
 function rebuildSpecialBar() {
@@ -5053,25 +5685,27 @@ function rebuildSpecialBar() {
   const hasPalacePod = (def.id === 0x1B);
 
   if (!hasVariants && !hasPalaceLaser && !hasCaveOpen && !hasForestHolyWater && !hasTowerEvOpen && !hasB2fDoor && !hasPalacePod) {
-    bar.classList.add("hidden");
+    bar.classList.add("is-empty");
+    $("specialLabel").textContent = "特殊切替";
+    box.innerHTML = `<span class="special-none">なし</span>`;
     return;
   }
 
-  bar.classList.remove("hidden");
+  bar.classList.remove("is-empty");
   if (hasPalaceLaser) {
-    $("specialLabel").textContent = "レーザー状態";
+    $("specialLabel").textContent = "レーザー状態 [G]";
   } else if (hasCaveOpen) {
-    $("specialLabel").textContent = "05H洞窟入口";
+    $("specialLabel").textContent = "05H洞窟入口 [G]";
   } else if (hasForestHolyWater) {
-    $("specialLabel").textContent = "00H洞窟入口";
+    $("specialLabel").textContent = "00H洞窟入口 [G]";
   } else if (hasB2fDoor) {
-    $("specialLabel").textContent = "00H封印扉";
+    $("specialLabel").textContent = "00H封印扉 [G]";
   } else if (hasPalacePod) {
-    $("specialLabel").textContent = "05H転送ポッド扉";
+    $("specialLabel").textContent = "05H転送ポッド扉 [G]";
   } else if (def.id >= 0x0D && def.id <= 0x0F) {
-    $("specialLabel").textContent = "奇数階/偶数階";
+    $("specialLabel").textContent = "奇数階/偶数階 [S]";
   } else {
-    $("specialLabel").textContent = (def.id === 0x00) ? "地上変化" : "サブマップ / 切替";
+    $("specialLabel").textContent = (def.id === 0x00) ? "地上変化 [S]" : "サブマップ / 切替 [S]";
   }
 
   if (hasVariants) {
@@ -5081,26 +5715,8 @@ function rebuildSpecialBar() {
       const b = document.createElement("button");
       b.className = "mini" + (idx === state.variantIdx ? " active" : "");
       b.textContent = v.label;
-      b.addEventListener("click", () => {
-        if (state.variantIdx === idx) return;
-        const prevKey = state.curKey;
-        state.variantIdx = idx;
-        // 地上の 3EH ⇔ 3FH 同期切替
-        if (def.id === 0x00) {
-          if (idx === 1 && prevKey === 0x3E) state.curKey = 0x3F;
-          else if (idx === 0 && prevKey === 0x3F) state.curKey = 0x3E;
-        }
-        const valid = getValidKeys(getVariant());
-        if (def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) {
-          state.selectedCell.key = state.curKey;
-        } else if (!valid.includes(state.curKey) || !state.selectedCell || !valid.includes(state.selectedCell.key)) {
-          const stPos = getMapStartPosition(def.id, state.variantIdx);
-          state.curKey = stPos.key;
-          state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
-        }
-        syncAndRender();
-        scrollToSelectedScreen(true);
-      });
+      b.title = "S / Shift+S キーでも切替可能";
+      b.addEventListener("click", () => setMapVariant(idx));
       seg.appendChild(b);
     });
     box.appendChild(seg);
@@ -5168,6 +5784,11 @@ function rebuildSpecialBar() {
   }
 
   if (hasTowerEvOpen) {
+    const lbl = document.createElement("span");
+    lbl.className = "ctrl-lbl";
+    lbl.style.marginLeft = "6px";
+    lbl.textContent = "EV扉 [G]";
+    box.appendChild(lbl);
     const seg = document.createElement("div");
     seg.className = "seg";
     [
@@ -5572,6 +6193,7 @@ function moveSelectedCell(dx, dy) {
       }
       updateCellCursors({ restartBlink: true });
       renderCellInfo();
+      updateAnnotRowHighlights(true);
       ensureSelectedCellVisible();
       return;
     }
@@ -5684,6 +6306,7 @@ function moveSelectedCell(dx, dy) {
   }
   updateCellCursors({ restartBlink: true });
   renderCellInfo();
+  updateAnnotRowHighlights(true);
   ensureSelectedCellVisible();
 }
 
@@ -5730,7 +6353,10 @@ function selectMap(mapId, opts = {}) {
     row: (opts.row !== undefined) ? opts.row : stPos.row
   };
   state.hoverCell = null;
-  state.highlightChip = null;
+  state.pinnedChips.clear();
+  state.dragHighlightChip = null;
+  state.chipAnchor = null;
+  hlSnapshotCanvas = null;
 
   $("selMap").value = String(state.mapId);
   $("btnMapPrev").disabled = (state.mapId === 0);
@@ -5759,6 +6385,7 @@ function toggleSingleViewMode() {
       state.prevMultiZoom = null;
     }
   }
+  syncAnnotScopeForViewMode();
   syncAndRender();
   if (state.viewMode !== "single") {
     scrollToSelectedScreen(true);
@@ -5798,14 +6425,15 @@ function syncControls() {
   $("btnOvAnnot").classList.toggle("active", state.ovAnnot);
   $("btnOvNpc").classList.toggle("active", state.ovNpc);
   $("btnJumpBack").disabled = (!state.rom || state.jumpHistory.length === 0);
-  const isMsx1 = !!(state.profile && state.profile.version === "MSX1");
-  $("selMsx1Pal").classList.toggle("hidden", !isMsx1);
-  $("tilesetSub").classList.toggle("hidden", isMsx1);
+  updateTilesetHeaderBadge();
   $("selMsx1Pal").value = state.msx1PalMode;
   if (state.tilesetCache) state.tilesetCache.setMsx1PaletteMode(state.msx1PalMode);
   $("selRegionMask").value = state.regionMaskMode;
   $("selRegionMask").disabled = (state.viewMode !== "unfold" || !canUseUnfoldMap());
   $("selSight").value = String(state.sightMode);
+  $("selAnnotScope").value = state.annotScope;
+  $("chkAnnotLock").checked = state.annotLock;
+  $("chkAnnotTime").checked = state.annotTimeSync;
 
   document.querySelectorAll("#timeSeg button").forEach(b => {
     b.classList.toggle("active", b.dataset.time === state.timeKey);
@@ -5848,9 +6476,37 @@ function initTheme() {
   applyTheme(t);
 }
 
+function updateTilesetHeaderBadge() {
+  const isMsx1 = !!(state.profile && state.profile.version === "MSX1");
+  const dragChip = state.dragHighlightChip;
+  const pinnedCnt = state.pinnedChips.size;
+  const bdg = $("hlChipBadge");
+  const clrBtn = $("btnClearHl");
+
+  if (bdg) {
+    bdg.classList.toggle("hidden", dragChip === null);
+    if (dragChip !== null) {
+      bdg.textContent = isMsx1
+        ? `強調:${hex2(dragChip)}H`
+        : `強調: ${hex2(dragChip)}H (${dragChip})`;
+    }
+  }
+  if (clrBtn) {
+    const showClr = (dragChip === null && pinnedCnt > 0);
+    clrBtn.classList.toggle("hidden", !showClr);
+    if (showClr) {
+      const list = Array.from(state.pinnedChips).sort((a, b) => a - b).map(c => `${hex2(c)}H`).join(", ");
+      clrBtn.title = `固定強調中 (${pinnedCnt}件): ${list}\nクリックで解除`;
+    }
+  }
+  $("selMsx1Pal").classList.toggle("hidden", !isMsx1);
+  $("tilesetSub").classList.toggle("hidden", isMsx1 || dragChip !== null || pinnedCnt > 0);
+}
+
 function setStatus(text, type = "") {
   const el = $("statusMsg");
   el.textContent = text;
+  el.title = text;
   el.className = "msg" + (type ? (" " + type) : "");
 }
 
@@ -5929,6 +6585,12 @@ function openRomFile(file) {
       state.annotCache = new Map();
       state.unfoldCache = new Map();
       state.mapHasEventsCache = new Map();
+      state.lastAnnotRenderSig = "";
+      state.tilesetCols = 0;
+      state.pinnedChips.clear();
+      state.dragHighlightChip = null;
+      state.chipAnchor = null;
+      hlSnapshotCanvas = null;
       if (!wasLoaded) state.jumpHistory = [];
       state.fileName = file.name;
 
@@ -5958,6 +6620,10 @@ function openRomFile(file) {
         state.timeKey = "day";
         state.regionMaskMode = "dungeon";
         state.sightMode = 0;
+        state.annotScope = "map";
+        state.annotLock = false;
+        state.annotTimeSync = true;
+        state.annotTab = "all";
         goDefaultStart();
         setStatus(`ROMを読み込みました: ${file.name} [${profile.label}] — 開始地点 (00H/09H, X=17, Y=10)`, "ok");
       }
@@ -5983,6 +6649,7 @@ function initUI() {
     o.textContent = `${hex2(def.id)}H: ${def.name}` + (def.tag ? ` [${def.tag}]` : "");
     selMap.appendChild(o);
   });
+  fixKeySelectWidth();
 
   // 上部ボタン
   $("btnTheme").addEventListener("click", () => {
@@ -6008,6 +6675,7 @@ function initUI() {
     state.prevMultiZoom = (state.zoom === "0.5") ? "0.5" : null;
     state.viewMode = "single";
     if (state.zoom === "0.5") state.zoom = "2";
+    syncAnnotScopeForViewMode();
     syncAndRender();
   });
   $("btnModeFull").addEventListener("click", () => {
@@ -6018,6 +6686,7 @@ function initUI() {
     const v = getVariant();
     if (v.cols >= 5) state.zoom = "fit";
     else if (v.cols >= 3 && state.zoom === "2") state.zoom = "1";
+    syncAnnotScopeForViewMode();
     syncAndRender();
     scrollToSelectedScreen();
   });
@@ -6029,6 +6698,7 @@ function initUI() {
     const uGeo = getUnfoldedGeometryCached();
     if (uGeo && (uGeo.cols >= 5 || uGeo.rows >= 5)) state.zoom = "fit";
     else if (state.zoom === "2") state.zoom = "1";
+    syncAnnotScopeForViewMode();
     syncAndRender();
     scrollToSelectedScreen();
   });
@@ -6150,6 +6820,7 @@ function initUI() {
       updateCellCursors({ restartBlink: !isCanvasDragging });
     }
     renderCellInfo();
+    updateAnnotRowHighlights(true);
   };
 
   let dragPointer = null;
@@ -6464,26 +7135,171 @@ function initUI() {
   mapCanvas.addEventListener("dblclick", e => {
     const hit = hitTestCell(e.clientX, e.clientY);
     if (!hit) return;
-    state.curKey = hit.key;
-    state.selectedCell = { key: hit.key, col: hit.col, row: hit.row, gx: hit.gx, gy: hit.gy, isLoop: hit.isLoop };
+    selectCellFromHit(hit);
+    const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(hit.key))
+      || loadScreenWithState(state.mapId, hit.key);
+    const annotData = getScreenAnnotationsCached(state.mapId, hit.key, scr);
+    const idx = hit.row * 22 + hit.col;
+    const annots = annotData.byCell.get(idx) || [];
+    const jumpAnnot = annots.find(a => a && a.jump);
+    if (jumpAnnot) {
+      executeJump(jumpAnnot.jump);
+      return;
+    }
+    if (annots.length > 0 || (scr.effAttr[idx] & 0x40) !== 0) {
+      return;
+    }
     toggleSingleViewMode();
   });
 
-  // チップセット一覧クリックでチップ強調
+  // チップセット一覧操作（通常ドラッグ: 一時強調 / Ctrl+押下・ドラッグ: チップ毎に反転 / Shift+押下・ドラッグ: 連続範囲選択）
   const tsCanvas = $("tilesetCanvas");
-  tsCanvas.addEventListener("click", e => {
-    if (!state.rom) return;
+  let tsDragMode = null; // null | "preview" | "shift" | "ctrl"
+  let tsLastChip = null;
+  let tsShiftAnchor = 0;
+  let tsShiftBase = null;
+
+  const hitTestTilesetChip = (clientX, clientY) => {
     const rect = tsCanvas.getBoundingClientRect();
-    const px = (e.clientX - rect.left) * (tsCanvas.width / rect.width);
-    const py = (e.clientY - rect.top) * (tsCanvas.height / rect.height);
-    const chip = Math.floor(py / 16) * 16 + Math.floor(px / 16);
-    if (chip < 0 || chip >= 200) return;
-    state.highlightChip = (state.highlightChip === chip) ? null : chip;
-    renderMap();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) {
+      return null;
+    }
+    const px = (clientX - rect.left) * (tsCanvas.width / rect.width);
+    const py = (clientY - rect.top) * (tsCanvas.height / rect.height);
+    const cols = state.tilesetCols || 16;
+    const col = Math.floor(px / 16);
+    const row = Math.floor(py / 16);
+    if (col < 0 || col >= cols || row < 0) return null;
+    const chip = row * cols + col;
+    return (chip >= 0 && chip < 200) ? chip : null;
+  };
+
+  const captureCleanMapSnapshot = () => {
+    if (state.pinnedChips.size > 0) {
+      renderMap({ skipPinnedChips: true });
+    }
+    const mc = $("mapCanvas");
+    if (!hlSnapshotCanvas) hlSnapshotCanvas = document.createElement("canvas");
+    if (hlSnapshotCanvas.width !== mc.width || hlSnapshotCanvas.height !== mc.height) {
+      hlSnapshotCanvas.width = mc.width;
+      hlSnapshotCanvas.height = mc.height;
+    }
+    hlSnapshotCanvas.getContext("2d").drawImage(mc, 0, 0);
+  };
+
+  const endTilesetDrag = () => {
+    if (!tsDragMode) return;
+    const mode = tsDragMode;
+    tsDragMode = null;
+    tsLastChip = null;
+    tsShiftBase = null;
+    if (mode === "preview") {
+      state.dragHighlightChip = null;
+      if (hlSnapshotCanvas) {
+        drawChipHighlightsOnSnapshot(null);
+      }
+    }
+    hlSnapshotCanvas = null;
+    if (state.rom) renderPaletteAndTileset();
+  };
+
+  tsCanvas.addEventListener("mousedown", e => {
+    if (!state.rom || e.button !== 0 || scrollAnim) return;
+    const chip = hitTestTilesetChip(e.clientX, e.clientY);
+    if (chip === null) return;
+    e.preventDefault();
+
+    const isCtrl = e.ctrlKey || e.metaKey;
+    const isShift = e.shiftKey;
+
+    if (isShift) {
+      // Shift+押下・ドラッグ: アンカーから現在セルまでの連続範囲をリアルタイム伸縮（Ctrl併用時は既存選択に追加）
+      tsShiftAnchor = (state.chipAnchor !== null) ? state.chipAnchor : chip;
+      if (state.chipAnchor === null) state.chipAnchor = chip;
+      tsShiftBase = isCtrl ? new Set(state.pinnedChips) : new Set();
+      captureCleanMapSnapshot();
+      tsDragMode = "shift";
+      tsLastChip = chip;
+      state.pinnedChips = new Set(tsShiftBase);
+      const lo = Math.min(tsShiftAnchor, chip);
+      const hi = Math.max(tsShiftAnchor, chip);
+      for (let c = lo; c <= hi; c++) state.pinnedChips.add(c);
+      drawChipHighlightsOnSnapshot(state.pinnedChips);
+      renderPaletteAndTileset();
+      return;
+    }
+
+    if (isCtrl) {
+      // Ctrl+押下・ドラッグ: 押下時および別セルへ移動するたびにそのチップの状態を反転
+      captureCleanMapSnapshot();
+      tsDragMode = "ctrl";
+      tsLastChip = chip;
+      if (state.pinnedChips.has(chip)) state.pinnedChips.delete(chip);
+      else state.pinnedChips.add(chip);
+      state.chipAnchor = chip;
+      drawChipHighlightsOnSnapshot(state.pinnedChips);
+      renderPaletteAndTileset();
+      return;
+    }
+
+    // 修飾キーなし: 左押下・ドラッグ中のみ一時強調（固定選択があれば解除してから退避）
+    if (state.pinnedChips.size > 0) {
+      state.pinnedChips.clear();
+      renderMap();
+    }
+    captureCleanMapSnapshot();
+    tsDragMode = "preview";
+    tsLastChip = chip;
+    state.chipAnchor = chip;
+    state.dragHighlightChip = chip;
+    drawChipHighlightsOnSnapshot(chip);
     renderPaletteAndTileset();
   });
+
+  window.addEventListener("mousemove", e => {
+    if (!tsDragMode) return;
+    if (e.buttons !== undefined && !(e.buttons & 1)) {
+      endTilesetDrag();
+      return;
+    }
+    const chip = hitTestTilesetChip(e.clientX, e.clientY);
+    if (tsDragMode === "preview") {
+      if (chip === state.dragHighlightChip) return;
+      state.dragHighlightChip = chip;
+      if (chip !== null) state.chipAnchor = chip;
+      drawChipHighlightsOnSnapshot(chip);
+      renderPaletteAndTileset();
+      return;
+    }
+    if (chip === null || chip === tsLastChip) return;
+    tsLastChip = chip;
+
+    if (tsDragMode === "shift") {
+      state.pinnedChips = new Set(tsShiftBase);
+      const lo = Math.min(tsShiftAnchor, chip);
+      const hi = Math.max(tsShiftAnchor, chip);
+      for (let c = lo; c <= hi; c++) state.pinnedChips.add(c);
+      drawChipHighlightsOnSnapshot(state.pinnedChips);
+      renderPaletteAndTileset();
+      return;
+    }
+
+    if (tsDragMode === "ctrl") {
+      if (state.pinnedChips.has(chip)) state.pinnedChips.delete(chip);
+      else state.pinnedChips.add(chip);
+      state.chipAnchor = chip;
+      drawChipHighlightsOnSnapshot(state.pinnedChips);
+      renderPaletteAndTileset();
+    }
+  });
+  window.addEventListener("mouseup", endTilesetDrag);
+  window.addEventListener("blur", endTilesetDrag);
+
   $("btnClearHl").addEventListener("click", () => {
-    state.highlightChip = null;
+    state.pinnedChips.clear();
+    state.dragHighlightChip = null;
+    hlSnapshotCanvas = null;
     renderMap();
     renderPaletteAndTileset();
   });
@@ -6495,15 +7311,45 @@ function initUI() {
     e.currentTarget.blur();
     cycleEventTarget(1);
   });
+  $("selAnnotScope").addEventListener("change", e => {
+    state.annotScope = e.target.value;
+    state.lastAnnotRenderSig = "";
+    renderAreaAnnotationList(true);
+    e.target.blur();
+  });
+  $("chkAnnotLock").addEventListener("change", e => {
+    state.annotLock = e.target.checked;
+    if (!state.annotLock) syncAnnotScopeForViewMode();
+    syncControls();
+    state.lastAnnotRenderSig = "";
+    renderAreaAnnotationList(true);
+    e.target.blur();
+  });
+  $("chkAnnotTime").addEventListener("change", e => {
+    state.annotTimeSync = e.target.checked;
+    state.lastAnnotRenderSig = "";
+    renderAreaAnnotationList(false);
+    e.target.blur();
+  });
+  document.querySelectorAll("#annotTabs button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const nextTab = btn.dataset.tab;
+      if (state.annotTab === nextTab) return;
+      state.annotTab = nextTab;
+      state.lastAnnotRenderSig = "";
+      renderAreaAnnotationList(true);
+      btn.blur();
+    });
+  });
 
   window.addEventListener("resize", () => {
     if (!state.rom) return;
-    updateResponsiveLayout();
+    const tsChanged = updateResponsiveLayout();
     const hChanged = syncViewportHeight();
-    if (hChanged || state.zoom === "fit" || state.zoom === "fit-w") applyCanvasZoom();
+    if (tsChanged || hChanged || state.zoom === "fit" || state.zoom === "fit-w") applyCanvasZoom();
   });
 
-  // キーボード操作（カーソル:1セル / Shift・Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
+  // キーボード操作（カーソル:1セル / Shift・Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
     if (e.key === "Control" || e.key === "Shift") {
@@ -6564,6 +7410,16 @@ function initUI() {
     if (e.key === "e" || e.key === "E") {
       e.preventDefault();
       cycleEventTarget(e.shiftKey ? -1 : 1);
+      return;
+    }
+    if (e.key === "s" || e.key === "S") {
+      e.preventDefault();
+      if (!e.repeat) cycleMapVariant(e.shiftKey ? -1 : 1);
+      return;
+    }
+    if (e.key === "g" || e.key === "G") {
+      e.preventDefault();
+      if (!e.repeat) toggleMapGimmick();
       return;
     }
     if ((e.key === " " || e.code === "Space") && !e.shiftKey) {
