@@ -1332,6 +1332,21 @@ function isDungeonMap(mapId) {
   return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].dungeon);
 }
 
+function isTowerEvScreen(mapId, key) {
+  return (
+    (mapId === 0x08 && key === 0x04) ||
+    (mapId === 0x09 && key === 0x03) ||
+    (mapId === 0x0A && key === 0x01) ||
+    (mapId === 0x0B && key === 0x00) ||
+    (mapId === 0x0C && key === 0x02) ||
+    (mapId === 0x0E)
+  );
+}
+
+function hasTowerEvMap(mapId) {
+  return (mapId >= 0x08 && mapId <= 0x0C) || mapId === 0x0E;
+}
+
 const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
 const hex5 = n => n.toString(16).toUpperCase().padStart(5, "0");
 const $ = id => document.getElementById(id);
@@ -1694,11 +1709,42 @@ const MapDataLoader = {
       }
     }
 
-    // 実機バンク13 518EH: ハーベルの塔(0EH) エレベータ扉開放時 (D094H!=0 で 76H 接触後)、
+    // 実機バンク13 56AAH: 地上(00H/33H) 暗証カード使用時、
+    // BADCH(4902H) で 2番目の disp=49H(attr=40H) の位置 (c, r) の bit6 を消し、
+    // その上 2列×3行 (c, r-3)..(c+1, r-1) の壁(bit5)を解除してチップ 64H(橋)へ書換
+    if (mapId === 0x00 && key === 0x33 && opts.waterCastleBridge) {
+      let hit49 = 0;
+      outerWaterBridge:
+      for (let r = 0; r < 22; r++) {
+        for (let c = 0; c < 22; c++) {
+          const i = r * 22 + c;
+          if (attr[i] === 0x40 && disp[i] === 0x49) {
+            hit49++;
+            if (hit49 === 2) {
+              effAttr[i] &= ~0x40;
+              for (let dr = 1; dr <= 3; dr++) {
+                const rr = r - dr;
+                if (rr < 0) continue;
+                for (let dc = 0; dc <= 1; dc++) {
+                  const cc = c + dc;
+                  if (cc >= 22) continue;
+                  const ti = rr * 22 + cc;
+                  effDisp[ti] = 0x64;
+                  effAttr[ti] &= ~0x20;
+                }
+              }
+              break outerWaterBridge;
+            }
+          }
+        }
+      }
+    }
+
+    // 実機バンク13 518EH: ハーベルの塔(2F–6F, 31–190F) エレベータ扉開放時 (D094H!=0 で 76H 接触後)、
     // 76H(attr=40H) の位置 (c, r) の bit6 を消し、
     // (c, r-2)..(c+1, r-1) の 2×2 を [4DH,4EH / 57H,58H] に書換、
     // (c, r-2) に bit6(40H) を設定・(c, r-1)..(c+1, r-1) の壁(bit5)を解除
-    if (mapId === 0x0E && opts.towerEvOpen) {
+    if (isTowerEvScreen(mapId, key) && opts.towerEvOpen) {
       outerTowerEv:
       for (let r = 2; r < 22; r++) {
         for (let c = 0; c < 21; c++) {
@@ -1738,6 +1784,33 @@ const MapDataLoader = {
             effDisp[bl] = 0x08; effAttr[bl] &= ~0x20;
             effDisp[br] = 0x08; effAttr[br] &= ~0x20;
             break outerB2fDoor;
+          }
+        }
+      }
+    }
+
+    // 実機バンク13 5CD4H+5CECH: 宇宙船(18H/01H,02H) 転送ポッド扉開放後、
+    // disp=0DH(attr=40H) の位置 (c, r) の bit6 を消し、
+    // 上 2×2 (c, r-2)..(c+1, r-1) を 0DH へ書換・(c, r-1) の壁(bit5)を解除、
+    // さらに 3 マス上 (c, r-3) の壁(bit5)を解除し bit6(40H) を設定
+    if (mapId === 0x18 && (key === 0x01 || key === 0x02) && opts.spaceshipPodOpen) {
+      for (let r = 3; r < 22; r++) {
+        for (let c = 0; c < 21; c++) {
+          const i = r * 22 + c;
+          if (attr[i] === 0x40 && disp[i] === 0x0D) {
+            if (c > 0 && attr[i - 1] === 0x40 && disp[i - 1] === 0x0D) continue;
+            effAttr[i] &= ~0x40;
+            const tl = (r - 2) * 22 + c;
+            const tr = tl + 1;
+            const bl = (r - 1) * 22 + c;
+            const br = bl + 1;
+            effDisp[tl] = 0x0D;
+            effDisp[tr] = 0x0D;
+            effDisp[bl] = 0x0D; effAttr[bl] &= ~0x20;
+            effDisp[br] = 0x0D;
+            const podIdx = (r - 3) * 22 + c;
+            effAttr[podIdx] = (effAttr[podIdx] | 0x40) & ~0x20;
+            dynKind[podIdx] = "spaceship_pod_warp";
           }
         }
       }
@@ -1944,16 +2017,19 @@ const NpcAndEnemyLoader = {
     return { sec, ids, entries };
   },
 
-  getScreenNpcs(rom, profile, mapId, key, timeKey) {
+  getScreenNpcs(rom, profile, mapId, key, timeKey, opts = {}) {
     const isFixedMap = (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
     if (!isFixedMap) {
       return { isFixedMap: false, isNightClosed: false, fixed: [], random: [] };
     }
     const { ids } = this.getMapEnemySlots(rom, profile, mapId);
 
-    // 夜間分岐 (02H-05H は夜間不在、ただし 04H/08H 宝物庫のみ夜間衛兵1体)
+    // 夜間分岐 (02H-05H は夜間不在、ただし 04H/08H 宝物庫のみ D08CH<2 時に夜間衛兵1体)
     if (mapId < 0x06 && timeKey === "night") {
       if (mapId === 0x04 && key === 0x08) {
+        if (opts.castleVaultOpen) {
+          return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+        }
         const slot = rom[profile.nightGuardTable];
         const posId = rom[profile.nightGuardTable + 1];
         const mid = ids[slot];
@@ -2006,10 +2082,16 @@ const NpcAndEnemyLoader = {
         random.push({ k, slot, eventId, special, ...info });
       } else {
         const pOff = profile.npcPosTable + posId * 4;
-        const x = rom[pOff], y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        let x = rom[pOff];
+        const y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
         let note = "";
         if (mapId === 0x04 && key === 0x08 && k === 0) {
-          note = "ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=22) 移動";
+          if (opts.castleVaultOpen) {
+            x += 3;
+            note = "ドラゴンの牙を渡した後 (D08CH>=2) の配置（初期位置から右へ+3移動・宝物庫通行可）";
+          } else {
+            note = `ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=${x + 3}) 移動・夜間不在`;
+          }
         } else if (flg & 0x80) {
           note = "敵対NPC（留置所の囚人・攻撃あり）";
         }
@@ -2127,8 +2209,12 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x04, key: 0x07, findChip: 0x37, findNth: 1, dir: 0x01, label: "水のお城 07H" } },
     { key: 0x33, disp: 0x49, nth: 1, cat: "info", badge: "着", title: "雲の石 落下着地地点",
       detail: "天空のお城 (06H/01H) から雲の石使用で落下した際の着地位置" },
-    { key: 0x33, disp: 0x49, nth: 2, cat: "event", badge: "橋", kind: "接触+道具", title: "水のお城前（暗証カード）",
-      detail: "暗証カード使用で水路に橋が架かる（未架設時は警告メッセージ）" },
+    { key: 0x33, disp: 0x49, nth: 2, staticOnly: true, when: ctx => !ctx.waterCastleBridge,
+      cat: "event", badge: "橋", kind: "接触+道具", title: "水のお城前（暗証カード）",
+      detail: "暗証カード使用で水路に橋が架かる（未架設時は警告メッセージ／特殊切替「橋架設後」で開通確認可）" },
+    { key: 0x33, anchorDisp: 0x49, anchorNth: 2, dx: 0, dy: -2, when: ctx => !!ctx.waterCastleBridge,
+      cat: "info", badge: "橋", kind: "架設済", title: "水のお城前の橋（架設後）",
+      detail: "暗証カード使用 (56AAH) により 49H#2 のイベント判定が消え、上 2×3 マスが壁解除＋橋チップ(64H)へ変化して通行可能" },
     { key: 0x36, disp: 0x49, cat: "warp", badge: "ワ", title: "ワープ地点 → 地上 1DH",
       detail: "地上 (00H/1DH) チップ49H#1 右向きへワープ",
       jump: { mapId: 0x00, key: 0x1D, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 1DH" } },
@@ -2280,7 +2366,9 @@ const MAP_ANNOT_DB = {
     { key: 0x03, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 3F",
       detail: "ハーベルの塔 3F (09H/02H) チップ6EH#1 上向きへ",
       jump: { mapId: 0x09, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 3, label: "ハーベルの塔 3F" } },
-    { key: 0x04, disp: 0x76, preset: "towerEv", title: "エレベータ（2F）" }
+    { key: 0x04, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（2F）" },
+    { key: 0x04, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（2F・開放中）",
+      detail: "2〜6F・31〜190F へ移動可能" }
   ],
 
   0x09: [ // ハーベルの塔 3F
@@ -2292,14 +2380,18 @@ const MAP_ANNOT_DB = {
     { key: 0x02, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 2F",
       detail: "ハーベルの塔 2F (08H/03H) チップ4DH#1 下向きへ",
       jump: { mapId: 0x08, key: 0x03, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 2, label: "ハーベルの塔 2F" } },
-    { key: 0x03, disp: 0x76, preset: "towerEv", title: "エレベータ（3F）" }
+    { key: 0x03, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（3F）" },
+    { key: 0x03, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（3F・開放中）",
+      detail: "2〜6F・31〜190F へ移動可能" }
   ],
 
   0x0A: [ // ハーベルの塔 4F
     { key: 0x00, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 3F",
       detail: "ハーベルの塔 3F (09H/02H) チップ4DH#1 下向きへ",
       jump: { mapId: 0x09, key: 0x02, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 3, label: "ハーベルの塔 3F" } },
-    { key: 0x01, disp: 0x76, preset: "towerEv", title: "エレベータ（4F）" },
+    { key: 0x01, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（4F）" },
+    { key: 0x01, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（4F・開放中）",
+      detail: "2〜6F・31〜190F へ移動可能" },
     { key: 0x03, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 5F",
       detail: "ハーベルの塔 5F (0BH/02H) チップ6EH#1 上向きへ",
       jump: { mapId: 0x0B, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 5, label: "ハーベルの塔 5F" } }
@@ -2307,7 +2399,9 @@ const MAP_ANNOT_DB = {
 
   0x0B: [ // ハーベルの塔 5F
     { key: 0x00, disp: 0x01, chest: ["おどレーター", 0, 0, "D0D8H"] },
-    { key: 0x00, disp: 0x76, preset: "towerEv", title: "エレベータ（5F）" },
+    { key: 0x00, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（5F）" },
+    { key: 0x00, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（5F・開放中）",
+      detail: "2〜6F・31〜190F へ移動可能" },
     { key: 0x01, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 6F",
       detail: "ハーベルの塔 6F (0CH/03H) チップ6EH#1 上向きへ",
       jump: { mapId: 0x0C, key: 0x03, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 6, label: "ハーベルの塔 6F" } },
@@ -2325,7 +2419,9 @@ const MAP_ANNOT_DB = {
     { key: 0x02, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 7F",
       detail: "ハーベルの塔 7–30F (0DH/00H) チップ6EH#1 上向きへ",
       jump: { mapId: 0x0D, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 7, label: "ハーベルの塔 7–30F" } },
-    { key: 0x02, disp: 0x76, preset: "towerEv", title: "エレベータ（6F）" },
+    { key: 0x02, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（6F）" },
+    { key: 0x02, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（6F・開放中）",
+      detail: "2〜6F・31〜190F へ移動可能" },
     { key: 0x03, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 5F",
       detail: "ハーベルの塔 5F (0BH/01H) チップ4DH#1 下向きへ",
       jump: { mapId: 0x0B, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 5, label: "ハーベルの塔 5F" } }
@@ -2516,8 +2612,16 @@ const MAP_ANNOT_DB = {
 
   0x18: [ // 宇宙船
     { key: 0x00, disp: 0x02, chest: ["妖精のかぶと", 4, 200, "D0E7H"] },
-    { key: [0x01, 0x02], disp: 0x0D, cat: "warp", badge: "転", title: "転送ポッド扉 → 失われた宮殿 3F",
-      detail: "接触でポッド扉開放 → 進入で D0F1H=1・失われた宮殿 3F (1BH/05H) へ",
+    { key: [0x01, 0x02], disp: 0x0D, staticOnly: true, when: ctx => !ctx.spaceshipPodOpen,
+      cat: "warp", badge: "扉", title: "転送ポッド扉（閉鎖中）",
+      detail: "接触でポッド扉開放 (5CECH) → 奥の転送ポッド進入で D0F1H=1・失われた宮殿 3F (1BH/05H) へ（特殊切替「扉: 開放後」で開通確認可）",
+      jump: { mapId: 0x1B, key: 0x05, findChip: 0x97, findNth: 1, dir: 0x02, floor: 3, label: "失われた宮殿 3F 05H" } },
+    { key: [0x01, 0x02], anchorDisp: 0x0D, dx: 0, dy: -1, when: ctx => !!ctx.spaceshipPodOpen,
+      cat: "info", badge: "開", kind: "開放済", title: "転送ポッド扉（開放後）",
+      detail: "扉(0DH)に触れると 5CECH+5D0BH により 2×2 が 0DH に書き換わって開通し、3 マス上のポッドへ進入可能" },
+    { key: [0x01, 0x02], dynKind: "spaceship_pod_warp",
+      cat: "warp", badge: "転", title: "転送ポッド → 失われた宮殿 3F",
+      detail: "ポッド扉開放 (5CECH) により有効化された転送判定 (40H) → D0F1H=1・失われた宮殿 3F (1BH/05H) チップ97H#1 へ",
       jump: { mapId: 0x1B, key: 0x05, findChip: 0x97, findNth: 1, dir: 0x02, floor: 3, label: "失われた宮殿 3F 05H" } },
     { key: 0x03, disp: 0x01, chest: ["偉大な弓", 1, 10, "D0E8H"] },
     { key: 0x05, disp: 0x0D, preset: "halfDmg" },
@@ -2773,8 +2877,11 @@ const AnnotationResolver = {
         if (rule.when && !rule.when(opts, { key, disp: rule.anchorDisp, nth: 0 })) continue;
         const item = this.materializeRule(rule, 0, opts);
         if (!item) continue;
+        let hitCnt = 0;
         for (let i = 0; i < 484; i++) {
           if (scr.attr[i] === 0x40 && scr.disp[i] === rule.anchorDisp) {
+            hitCnt++;
+            if (rule.anchorNth !== undefined && hitCnt !== rule.anchorNth) continue;
             const tc = (i % 22) + (rule.dx || 0);
             const tr = Math.floor(i / 22) + (rule.dy || 0);
             if (tc >= 0 && tc < 22 && tr >= 0 && tr < 22) {
@@ -2893,13 +3000,30 @@ const AnnotationResolver = {
 
 function getLoadOpts() {
   return {
+    waterCastleBridge: state.waterCastleBridge,
+    castleVaultOpen: state.castleVaultOpen,
     palaceBarrierOff: state.palaceBarrierOff,
     undergroundHoleOpen: state.undergroundHoleOpen,
     forestHolyWaterUsed: state.forestHolyWaterUsed,
     towerEvOpen: state.towerEvOpen,
     b2fDoorOpen: state.b2fDoorOpen,
+    spaceshipPodOpen: state.spaceshipPodOpen,
     palacePodOpen: state.palacePodOpen
   };
+}
+
+function getGimmickFlagsKey() {
+  return [
+    state.waterCastleBridge ? 1 : 0,
+    state.castleVaultOpen ? 1 : 0,
+    state.palaceBarrierOff ? 1 : 0,
+    state.undergroundHoleOpen ? 1 : 0,
+    state.forestHolyWaterUsed ? 1 : 0,
+    state.towerEvOpen ? 1 : 0,
+    state.b2fDoorOpen ? 1 : 0,
+    state.spaceshipPodOpen ? 1 : 0,
+    state.palacePodOpen ? 1 : 0
+  ].join("");
 }
 
 function loadScreenWithState(mapId, key) {
@@ -2908,7 +3032,7 @@ function loadScreenWithState(mapId, key) {
 
 function getScreenAnnotationsCached(mapId, key, scr) {
   const lot = state.profile ? state.profile.lot : "early";
-  const ck = `${mapId}:${key}:${lot}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}`;
+  const ck = `${mapId}:${key}:${lot}:${getGimmickFlagsKey()}`;
   if (state.annotCache.has(ck)) return state.annotCache.get(ck);
   const s = scr || loadScreenWithState(mapId, key);
   const data = AnnotationResolver.buildScreenAnnotations(mapId, key, s, { lot, ...getLoadOpts() });
@@ -3550,11 +3674,14 @@ const state = {
   ovCursor: true,
   ovAnnot: true,
   ovNpc: true,
+  waterCastleBridge: false,
+  castleVaultOpen: false,
   palaceBarrierOff: false,
   undergroundHoleOpen: false,
   forestHolyWaterUsed: false,
   towerEvOpen: false,
   b2fDoorOpen: false,
+  spaceshipPodOpen: false,
   palacePodOpen: false,
   annotCache: new Map(),
   unfoldCache: new Map(),
@@ -3642,7 +3769,7 @@ function shouldApplyRegionMask(mapId = state.mapId) {
 function getUnfoldedGeometryCached() {
   const v = getVariant();
   const applyMask = shouldApplyRegionMask(state.mapId);
-  const ck = `${state.mapId}:${v.id}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${applyMask ? 1 : 0}`;
+  const ck = `${state.mapId}:${v.id}:${getGimmickFlagsKey()}:${applyMask ? 1 : 0}`;
   if (state.unfoldCache.has(ck)) return state.unfoldCache.get(ck);
   const geo = UnfoldBuilder.buildUnfoldedGeometry(state.mapId, v, { ...getLoadOpts(), applyRegionMask: applyMask });
   state.unfoldCache.set(ck, geo);
@@ -3896,7 +4023,7 @@ function drawChipHighlightsOnSnapshot(chips) {
 }
 
 function getBaseCanvasStateKey() {
-  return `${state.fileName}:${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.msx1PalMode}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}:${state.viewMode}:${state.fullLoop ? 1 : 0}`;
+  return `${state.fileName}:${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.msx1PalMode}:${getGimmickFlagsKey()}:${state.viewMode}:${state.fullLoop ? 1 : 0}`;
 }
 
 function drawShiftedLoopTiles(prevGeo, nextGeo, prevBuf, nextBuf, dx, dy, shiftPx) {
@@ -4199,8 +4326,9 @@ function renderMap(opts = {}) {
   // 固定NPCオーバーレイ（2×2セル枠・向き矢印・記号）
   if (state.ovNpc) {
     ctx.save();
+    const npcOpts = getLoadOpts();
     for (const pl of geo.placements) {
-      const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, pl.key, state.timeKey);
+      const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, pl.key, state.timeKey, npcOpts);
       if (!npcInfo.fixed.length) continue;
       const ox = pl.cellX * 16;
       const oy = pl.cellY * 16;
@@ -4566,22 +4694,30 @@ function syncViewportHeight() {
 }
 
 function applyCanvasZoom() {
+  const canvas = $("mapCanvas");
+  const vp = $("viewport");
+  const hasCanvas = !!(canvas.width && canvas.height);
+  // 計測前にオーバーレイと（Fit系・初回未設定時の）キャンバスを一時退避し、
+  // 巨大な元サイズや旧カーソル位置によるスクロールバー残存を防ぐ
+  $("areaSelected").style.display = "none";
+  $("cursorSelected").style.display = "none";
+  $("cursorHover").style.display = "none";
+  if (hasCanvas && (state.zoom === "fit" || state.zoom === "fit-w" || !canvas.style.width)) {
+    canvas.style.width = "1px";
+    canvas.style.height = "1px";
+  }
+
   const layoutChanged = updateResponsiveLayout();
   syncViewportHeight();
   if (layoutChanged) syncViewportHeight();
-  const canvas = $("mapCanvas");
-  const vp = $("viewport");
-  if (!canvas.width || !canvas.height) return;
+  if (!hasCanvas) return;
+
   let scale = 1;
   if (state.zoom === "fit") {
-    canvas.style.width = "1px";
-    canvas.style.height = "1px";
     const availW = Math.max(200, vp.clientWidth - 20);
     const availH = Math.max(200, vp.clientHeight - 20);
     scale = Math.min(availW / canvas.width, availH / canvas.height);
   } else if (state.zoom === "fit-w") {
-    canvas.style.width = "1px";
-    canvas.style.height = "1px";
     const availW = Math.max(200, vp.clientWidth - 24);
     scale = availW / canvas.width;
   } else {
@@ -4740,7 +4876,9 @@ function renderCellInfo() {
           ? `エレベータ扉開放 (518EH) により壁(${hex2(staticDisp)}H)から内部(${hex2(disp)}H)へ変化`
           : (dk === "palace_pod_warp")
             ? `ポッド扉開放 (5CECH) により宇宙船への転送判定 (40H) が設定`
-            : "実機処理 (4E53H) により実行時に接触イベント (40H) が設定される";
+            : (dk === "spaceship_pod_warp")
+              ? `ポッド扉開放 (5CECH) により失われた宮殿 3F への転送判定 (40H) が設定`
+              : "実機処理 (4E53H) により実行時に接触イベント (40H) が設定される";
     }
   } else {
     ab.innerHTML = `<span class="bdg good">通常通行可 (00H)</span>`;
@@ -4935,7 +5073,7 @@ function collectMapAnnotTargets(filterFn, pickAnnotFn, includeNpcEvents = false)
     }
 
     if (includeNpcEvents) {
-      const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, key, state.timeKey);
+      const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, key, state.timeKey, getLoadOpts());
       for (const npc of npcInfo.fixed) {
         if (!npc.special) continue;
         const sig = `${key}:${npc.col}:${npc.row}`;
@@ -5036,7 +5174,7 @@ function renderCellAnnotations(target, scr) {
   const annots = annotData.byCell.get(idx) || [];
   const areaWideAnnots = (scr.effAttr[idx] === 0x00 && annotData.areaWide) ? annotData.areaWide : [];
   const dispAnnots = annots.concat(areaWideAnnots);
-  const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, target.key, state.timeKey);
+  const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, target.key, state.timeKey, getLoadOpts());
   const hitNpcs = npcInfo.fixed.filter(n =>
     target.col >= n.col && target.col <= n.col + 1 &&
     target.row >= n.row && target.row <= n.row + 1
@@ -5162,7 +5300,8 @@ function renderAreaAnnotationList(resetScroll = false) {
   if (!box || !state.rom) return;
 
   const lot = state.profile ? state.profile.lot : "early";
-  const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}`;
+  const gimmickKey = getGimmickFlagsKey();
+  const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${gimmickKey}`;
   let hasEvents = state.mapHasEventsCache.get(evCk);
   if (hasEvents === undefined) {
     hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole", null, true).length > 0;
@@ -5173,7 +5312,7 @@ function renderAreaAnnotationList(resetScroll = false) {
 
   const isMapScope = (state.annotScope === "map");
   const npcTimeKey = state.annotTimeSync ? state.timeKey : "day";
-  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${state.palaceBarrierOff ? 1 : 0}:${state.undergroundHoleOpen ? 1 : 0}:${state.forestHolyWaterUsed ? 1 : 0}:${state.towerEvOpen ? 1 : 0}:${state.b2fDoorOpen ? 1 : 0}:${state.palacePodOpen ? 1 : 0}`;
+  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${gimmickKey}`;
   if (!resetScroll && renderSig === state.lastAnnotRenderSig) {
     updateAnnotRowHighlights(true);
     return;
@@ -5266,7 +5405,7 @@ function renderAreaAnnotationList(resetScroll = false) {
       });
     }
 
-    const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, k, npcTimeKey);
+    const npcInfo = NpcAndEnemyLoader.getScreenNpcs(state.rom, state.profile, state.mapId, k, npcTimeKey, getLoadOpts());
     if (npcInfo.isFixedMap) {
       hasAnyNpcMap = true;
       if (npcInfo.isNightClosed) {
@@ -5659,10 +5798,13 @@ function cycleMapVariant(dir = 1) {
 
 function toggleMapGimmick() {
   const id = state.mapId;
-  if (id === 0x02) state.forestHolyWaterUsed = !state.forestHolyWaterUsed;
+  if (id === 0x00) state.waterCastleBridge = !state.waterCastleBridge;
+  else if (id === 0x02) state.forestHolyWaterUsed = !state.forestHolyWaterUsed;
   else if (id === 0x03) state.undergroundHoleOpen = !state.undergroundHoleOpen;
-  else if (id === 0x0E) state.towerEvOpen = !state.towerEvOpen;
+  else if (id === 0x04) state.castleVaultOpen = !state.castleVaultOpen;
+  else if (hasTowerEvMap(id)) state.towerEvOpen = !state.towerEvOpen;
   else if (id === 0x16) state.b2fDoorOpen = !state.b2fDoorOpen;
+  else if (id === 0x18) state.spaceshipPodOpen = !state.spaceshipPodOpen;
   else if (id === 0x1A) state.palaceBarrierOff = !state.palaceBarrierOff;
   else if (id === 0x1B) state.palacePodOpen = !state.palacePodOpen;
   else return false;
@@ -5677,14 +5819,17 @@ function rebuildSpecialBar() {
   box.innerHTML = "";
 
   const hasVariants = def.variants.length > 1;
+  const hasWaterBridge = (def.id === 0x00);
   const hasPalaceLaser = (def.id === 0x1A);
   const hasCaveOpen = (def.id === 0x03);
+  const hasCastleVault = (def.id === 0x04);
   const hasForestHolyWater = (def.id === 0x02);
-  const hasTowerEvOpen = (def.id === 0x0E);
+  const hasTowerEvOpen = hasTowerEvMap(def.id);
   const hasB2fDoor = (def.id === 0x16);
+  const hasSpaceshipPod = (def.id === 0x18);
   const hasPalacePod = (def.id === 0x1B);
 
-  if (!hasVariants && !hasPalaceLaser && !hasCaveOpen && !hasForestHolyWater && !hasTowerEvOpen && !hasB2fDoor && !hasPalacePod) {
+  if (!hasVariants && !hasWaterBridge && !hasPalaceLaser && !hasCaveOpen && !hasCastleVault && !hasForestHolyWater && !hasTowerEvOpen && !hasB2fDoor && !hasSpaceshipPod && !hasPalacePod) {
     bar.classList.add("is-empty");
     $("specialLabel").textContent = "特殊切替";
     box.innerHTML = `<span class="special-none">なし</span>`;
@@ -5696,12 +5841,18 @@ function rebuildSpecialBar() {
     $("specialLabel").textContent = "レーザー状態 [G]";
   } else if (hasCaveOpen) {
     $("specialLabel").textContent = "05H洞窟入口 [G]";
+  } else if (hasCastleVault) {
+    $("specialLabel").textContent = "08H宝物庫衛兵 [G]";
   } else if (hasForestHolyWater) {
     $("specialLabel").textContent = "00H洞窟入口 [G]";
   } else if (hasB2fDoor) {
     $("specialLabel").textContent = "00H封印扉 [G]";
+  } else if (hasSpaceshipPod) {
+    $("specialLabel").textContent = "転送ポッド扉 [G]";
   } else if (hasPalacePod) {
     $("specialLabel").textContent = "05H転送ポッド扉 [G]";
+  } else if (hasTowerEvOpen && !hasVariants) {
+    $("specialLabel").textContent = "EV扉 [G]";
   } else if (def.id >= 0x0D && def.id <= 0x0F) {
     $("specialLabel").textContent = "奇数階/偶数階 [S]";
   } else {
@@ -5717,6 +5868,53 @@ function rebuildSpecialBar() {
       b.textContent = v.label;
       b.title = "S / Shift+S キーでも切替可能";
       b.addEventListener("click", () => setMapVariant(idx));
+      seg.appendChild(b);
+    });
+    box.appendChild(seg);
+  }
+
+  if (hasWaterBridge) {
+    const lbl = document.createElement("span");
+    lbl.className = "ctrl-lbl";
+    lbl.style.marginLeft = "6px";
+    lbl.textContent = "33H橋 [G]";
+    box.appendChild(lbl);
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    [
+      { on: false, label: "未架設 (暗証カード前)" },
+      { on: true,  label: "橋架設後 (64H出現)" }
+    ].forEach(opt => {
+      const b = document.createElement("button");
+      b.className = "mini" + (state.waterCastleBridge === opt.on ? " active" : "");
+      b.textContent = opt.label;
+      b.title = "33H水のお城前で暗証カードを使用した前後の橋架設状態(56AAH)を切り替えます（Gキーでも切替可）";
+      b.addEventListener("click", () => {
+        if (state.waterCastleBridge === opt.on) return;
+        state.waterCastleBridge = opt.on;
+        syncAndRender();
+      });
+      seg.appendChild(b);
+    });
+    box.appendChild(seg);
+  }
+
+  if (hasCastleVault) {
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    [
+      { open: false, label: "牙前 (D08CH<2 / 通行不可)" },
+      { open: true,  label: "牙後 (D08CH>=2 / 衛兵+3移動・夜不在)" }
+    ].forEach(opt => {
+      const b = document.createElement("button");
+      b.className = "mini" + (state.castleVaultOpen === opt.open ? " active" : "");
+      b.textContent = opt.label;
+      b.title = "王様にドラゴンの牙を渡した前後での08H宝物庫衛兵の配置変化(4FAAH/4FCCH)を切り替えます（Gキーでも切替可）";
+      b.addEventListener("click", () => {
+        if (state.castleVaultOpen === opt.open) return;
+        state.castleVaultOpen = opt.open;
+        syncAndRender();
+      });
       seg.appendChild(b);
     });
     box.appendChild(seg);
@@ -5784,11 +5982,13 @@ function rebuildSpecialBar() {
   }
 
   if (hasTowerEvOpen) {
-    const lbl = document.createElement("span");
-    lbl.className = "ctrl-lbl";
-    lbl.style.marginLeft = "6px";
-    lbl.textContent = "EV扉 [G]";
-    box.appendChild(lbl);
+    if (hasVariants) {
+      const lbl = document.createElement("span");
+      lbl.className = "ctrl-lbl";
+      lbl.style.marginLeft = "6px";
+      lbl.textContent = "EV扉 [G]";
+      box.appendChild(lbl);
+    }
     const seg = document.createElement("div");
     seg.className = "seg";
     [
@@ -5798,10 +5998,31 @@ function rebuildSpecialBar() {
       const b = document.createElement("button");
       b.className = "mini" + (state.towerEvOpen === opt.open ? " active" : "");
       b.textContent = opt.label;
-      b.title = "6FスイッチON後にエレベータ扉(76H)を開放した状態（113F光の剣入手位置）を切り替えます";
+      b.title = "6FスイッチON後にエレベータ扉(76H)を開放した状態(518EH)を切り替えます（Gキーでも切替可）";
       b.addEventListener("click", () => {
         if (state.towerEvOpen === opt.open) return;
         state.towerEvOpen = opt.open;
+        syncAndRender();
+      });
+      seg.appendChild(b);
+    });
+    box.appendChild(seg);
+  }
+
+  if (hasSpaceshipPod) {
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    [
+      { open: false, label: "扉: 閉鎖 (初期)" },
+      { open: true,  label: "扉: 開放後 (ポッド出現)" }
+    ].forEach(opt => {
+      const b = document.createElement("button");
+      b.className = "mini" + (state.spaceshipPodOpen === opt.open ? " active" : "");
+      b.textContent = opt.label;
+      b.title = "01H・02Hの転送ポッド扉に接触して開放した状態(5CECH)を切り替えます（Gキーでも切替可）";
+      b.addEventListener("click", () => {
+        if (state.spaceshipPodOpen === opt.open) return;
+        state.spaceshipPodOpen = opt.open;
         syncAndRender();
       });
       seg.appendChild(b);
@@ -6454,7 +6675,9 @@ function syncAndRender() {
   renderCellInfo();
   renderAreaAnnotationList();
   renderPaletteAndTileset();
-  if (syncViewportHeight()) applyCanvasZoom();
+  const layoutChanged = updateResponsiveLayout();
+  const hChanged = syncViewportHeight();
+  if (layoutChanged || hChanged) applyCanvasZoom();
 }
 
 /* ============================================================================
