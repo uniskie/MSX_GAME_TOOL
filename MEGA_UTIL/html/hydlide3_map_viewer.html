@@ -1210,8 +1210,8 @@ function seqGrid(cols, rows, startKey = 0) {
 // 全34マップ定義（レイアウト・初期位置・昼固定パレット・ダンジョン区分を集約）
 const MAP_DEFS = [
   {
-    id: 0x00, name: "地上", tag: "宮殿浮上切替", defaultFloor: 0,
-    startPos: { key: 0x09, x: 17, y: 10 },
+    id: 0x00, name: "地上", tag: "宮殿浮上切替", mainTag: "", defaultFloor: 0,
+    startPos: { key: 0x09, x: 17, y: 10, palace: { key: 0x3F, findChip: 0x4D, dir: 0x02 } },
     variants: [
       {
         id: "normal", label: "通常 (3EH: 湖)",
@@ -1220,7 +1220,7 @@ const MAP_DEFS = [
         keyLabels: { 0x09: "開始地点・森の街周辺", 0x3E: "湖 (浮上前)" }
       },
       {
-        id: "palace", label: "宮殿浮上後 (3EH→3FH)",
+        id: "palace", label: "宮殿浮上後 (3EH→3FH)", inMapList: true, listName: "宮殿浮上後: 3FH",
         cols: 8, rows: 8, overlap: 2, loop: true,
         cells: Array.from({ length: 64 }, (_, i) => (i < 62 ? i : (i === 62 ? 0x3F : null))),
         keyLabels: { 0x09: "開始地点・森の街周辺", 0x3F: "失われた宮殿 (浮上後)" }
@@ -1232,11 +1232,11 @@ const MAP_DEFS = [
   { id: 0x03, name: "地下の街", defaultFloor: 0, dungeon: true, startPos: { key: 0x01, x: 13, y: 5 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
   { id: 0x04, name: "水のお城", defaultFloor: 0, startPos: { key: 0x07, findChip: 0x37, dir: 0x01 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
   {
-    id: 0x05, name: "幻想の街", tag: "別室・留置所", defaultFloor: 0,
+    id: 0x05, name: "幻想の街", tag: "別室・留置所", mainTag: "", defaultFloor: 0,
     startPos: { key: 0x07, findChip: 0x0A, dir: 0x01, sub: { key: 0x0A, findChip: 0x37, dir: 0x01 } },
     variants: [
       { id: "main", label: "街本編 (3×3: 00–08)", loop: true, ...seqGrid(3, 3, 0x00) },
-      { id: "sub", label: "別室・留置所 (2×1: 0A–0B)", ...seqGrid(2, 1, 0x0A), keyLabels: { 0x0A: "別室・留置所(左)", 0x0B: "別室・留置所(右)" } }
+      { id: "sub", label: "別室・留置所 (2×1: 0A–0B)", inMapList: true, listName: "別室・留置所: 0A–0B", ...seqGrid(2, 1, 0x0A), keyLabels: { 0x0A: "別室・留置所(左)", 0x0B: "別室・留置所(右)" } }
     ]
   },
   { id: 0x06, name: "天空のお城", defaultFloor: 0, fixedDay: true, startPos: { key: 0x07, findChip: 0x0A, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(3, 3) }] },
@@ -1278,11 +1278,11 @@ const MAP_DEFS = [
   { id: 0x12, name: "ハーベルの塔 199F", defaultFloor: 199, fixedDay: true, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編 (10Hと共有)", ...seqGrid(1, 1) }] },
   { id: 0x13, name: "ハーベルの塔 200F", defaultFloor: 200, fixedDay: true, dungeon: true, startPos: { key: 0x00, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(1, 1) }] },
   {
-    id: 0x14, name: "慰霊の洞窟", tag: "ドラゴン部屋/暗闇", dark: true, defaultFloor: 1, fixedDay: true, dungeon: true,
+    id: 0x14, name: "慰霊の洞窟", tag: "ドラゴン部屋/暗闇", mainTag: "暗闇", dark: true, defaultFloor: 1, fixedDay: true, dungeon: true,
     startPos: { key: 0x0B, findChip: 0x66, dir: 0x02, boss: { key: 0x0C, x: 13, y: 20 } },
     variants: [
       { id: "main", label: "洞窟本編 (3×4: 00–0B)", loop: true, ...seqGrid(3, 4, 0x00) },
-      { id: "boss", label: "マッドドラゴン部屋 (0C)", ...seqGrid(1, 1, 0x0C), keyLabels: { 0x0C: "マッドドラゴン戦" } }
+      { id: "boss", label: "マッドドラゴン部屋 (0C)", inMapList: true, listName: "マッドドラゴン部屋: 0C", ...seqGrid(1, 1, 0x0C), keyLabels: { 0x0C: "マッドドラゴン戦" } }
     ]
   },
   { id: 0x15, name: "禁断の洞窟 B1F", tag: "暗闇", dark: true, defaultFloor: 1, fixedDay: true, dungeon: true, startPos: { key: 0x03, findChip: 0x66, dir: 0x02 }, variants: [{ id: "main", label: "本編", loop: true, ...seqGrid(3, 3) }] },
@@ -1350,6 +1350,45 @@ function hasTowerEvMap(mapId) {
 const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
 const hex5 = n => n.toString(16).toUpperCase().padStart(5, "0");
 const $ = id => document.getElementById(id);
+
+// マップ選択プルダウン＆前後切替(◀/▶, PageUp/PageDown)の対象リスト
+// デフォルト表示に含まれない別エリア・差し替えエリアを同一マップIDの独立エントリとして並べる
+const MAP_LIST_ENTRIES = [];
+MAP_DEFS.forEach(def => {
+  const hasSubEntries = def.variants.some((v, idx) => idx > 0 && v.inMapList);
+  def.variants.forEach((v, vIdx) => {
+    if (vIdx > 0 && !v.inMapList) return;
+    let label;
+    if (vIdx === 0) {
+      const baseTag = hasSubEntries ? def.mainTag : def.tag;
+      label = `${hex2(def.id)}H: ${def.name}` + (baseTag ? ` [${baseTag}]` : "");
+    } else {
+      label = `${hex2(def.id)}H: ${def.name} (${v.listName || v.label})`;
+    }
+    MAP_LIST_ENTRIES.push({ mapId: def.id, variantIdx: vIdx, label });
+  });
+});
+
+function getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx) {
+  const exact = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.variantIdx === variantIdx);
+  if (exact >= 0) return exact;
+  const fallback = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.variantIdx === 0);
+  return fallback >= 0 ? fallback : 0;
+}
+
+function syncMapSelectUI() {
+  const idx = getMapListIndex();
+  $("selMap").value = String(idx);
+  $("btnMapPrev").disabled = (idx <= 0);
+  $("btnMapNext").disabled = (idx >= MAP_LIST_ENTRIES.length - 1);
+}
+
+function selectMapListIndex(listIdx) {
+  const clamped = Math.max(0, Math.min(MAP_LIST_ENTRIES.length - 1, listIdx));
+  const ent = MAP_LIST_ENTRIES[clamped];
+  if (!ent) return;
+  selectMap(ent.mapId, { variantIdx: ent.variantIdx });
+}
 
 /* ============================================================================
  * 2. RomDetector & RomProfile
@@ -6579,9 +6618,7 @@ function selectMap(mapId, opts = {}) {
   state.chipAnchor = null;
   hlSnapshotCanvas = null;
 
-  $("selMap").value = String(state.mapId);
-  $("btnMapPrev").disabled = (state.mapId === 0);
-  $("btnMapNext").disabled = (state.mapId === MAP_DEFS.length - 1);
+  syncMapSelectUI();
 
   syncAndRender();
   scrollToSelectedScreen(true);
@@ -6628,6 +6665,7 @@ function goDefaultStart() {
 }
 
 function syncControls() {
+  syncMapSelectUI();
   $("btnModeSingle").classList.toggle("active", state.viewMode === "single");
   $("btnModeFull").classList.toggle("active", state.viewMode === "full");
   $("btnModeUnfold").classList.toggle("active", state.viewMode === "unfold");
@@ -6737,41 +6775,6 @@ function savePng() {
   if (!state.rom) return;
   const canvas = $("mapCanvas");
   const geo = state.renderGeo;
-  let exportCanvas = canvas;
-  if (state.ovFrame && geo && (geo.mode === "full" || geo.mode === "unfold")) {
-    const curPl = findPlacementForCell(geo, state.selectedCell) ||
-                  geo.placements.find(p => p.key === state.curKey && !p.isLoop) ||
-                  geo.placements.find(p => p.key === state.curKey);
-    if (curPl) {
-      exportCanvas = document.createElement("canvas");
-      exportCanvas.width = canvas.width;
-      exportCanvas.height = canvas.height;
-      const ectx = exportCanvas.getContext("2d");
-      ectx.drawImage(canvas, 0, 0);
-      const cb = curPl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
-      const ox = curPl.cellX * 16;
-      const oy = curPl.cellY * 16;
-      const lx = ox + (curPl.cellMask ? (cb.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-      const ly = oy + (curPl.cellMask ? (cb.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-      ectx.fillStyle = "rgba(0,180,255,0.88)";
-      ectx.fillRect(lx, ly, 30, 15);
-      ectx.strokeStyle = "#ffffff";
-      ectx.lineWidth = 1;
-      ectx.strokeRect(lx + 0.5, ly + 0.5, 29, 14);
-      ectx.fillStyle = "#000000";
-      ectx.font = "bold 11px monospace";
-      ectx.textBaseline = "top";
-      ectx.fillText(`${hex2(curPl.key)}H`, lx + 4, ly + 2);
-      ectx.strokeStyle = "#30d0ff";
-      ectx.lineWidth = 2;
-      ectx.strokeRect(
-        (curPl.cellX + cb.c0) * 16 + 1,
-        (curPl.cellY + cb.r0) * 16 + 1,
-        (cb.c1 - cb.c0 + 1) * 16 - 2,
-        (cb.r1 - cb.r0 + 1) * 16 - 2
-      );
-    }
-  }
   const ver = state.profile.version.toLowerCase();
   const loopSuffix = (state.viewMode === "full" && canUseLoopMap() && state.fullLoop && geo && geo.originKey !== undefined)
     ? `_loop${hex2(geo.originKey)}`
@@ -6781,10 +6784,10 @@ function savePng() {
     : (state.viewMode === "unfold" ? `unfold_${getVariant().id}` : `full_${getVariant().id}${loopSuffix}`);
   const outName = `hydlide3_${ver}_map${hex2(state.mapId)}_${modeStr}_${state.timeKey}.png`;
   const a = document.createElement("a");
-  a.href = exportCanvas.toDataURL("image/png");
+  a.href = canvas.toDataURL("image/png");
   a.download = outName;
   a.click();
-  setStatus(`PNG画像を書き出しました: ${outName} (${exportCanvas.width}×${exportCanvas.height}px)`, "ok");
+  setStatus(`PNG画像を書き出しました: ${outName} (${canvas.width}×${canvas.height}px)`, "ok");
 }
 
 function openRomFile(file) {
@@ -6864,12 +6867,12 @@ function openRomFile(file) {
 function initUI() {
   initTheme();
 
-  // 全34マップ選択肢構築
+  // マップ＆サブマップ選択肢構築
   const selMap = $("selMap");
-  MAP_DEFS.forEach(def => {
+  MAP_LIST_ENTRIES.forEach((ent, idx) => {
     const o = document.createElement("option");
-    o.value = def.id;
-    o.textContent = `${hex2(def.id)}H: ${def.name}` + (def.tag ? ` [${def.tag}]` : "");
+    o.value = idx;
+    o.textContent = ent.label;
     selMap.appendChild(o);
   });
   fixKeySelectWidth();
@@ -6885,11 +6888,11 @@ function initUI() {
 
   // マップ選択
   selMap.addEventListener("change", e => {
-    selectMap(Number(e.target.value));
+    selectMapListIndex(Number(e.target.value));
     e.target.blur();
   });
-  $("btnMapPrev").addEventListener("click", () => selectMap(state.mapId - 1));
-  $("btnMapNext").addEventListener("click", () => selectMap(state.mapId + 1));
+  $("btnMapPrev").addEventListener("click", () => selectMapListIndex(getMapListIndex() - 1));
+  $("btnMapNext").addEventListener("click", () => selectMapListIndex(getMapListIndex() + 1));
 
   // 表示モード切替
   $("btnModeSingle").addEventListener("click", () => {
@@ -7607,12 +7610,14 @@ function initUI() {
 
     if ((e.key === "PageUp" && !e.shiftKey) || e.key === "," || e.key === "<") {
       e.preventDefault();
-      if (state.mapId > 0) selectMap(state.mapId - 1);
+      const idx = getMapListIndex();
+      if (idx > 0) selectMapListIndex(idx - 1);
       return;
     }
     if ((e.key === "PageDown" && !e.shiftKey) || e.key === "." || e.key === ">") {
       e.preventDefault();
-      if (state.mapId < MAP_DEFS.length - 1) selectMap(state.mapId + 1);
+      const idx = getMapListIndex();
+      if (idx < MAP_LIST_ENTRIES.length - 1) selectMapListIndex(idx + 1);
       return;
     }
     if (e.key === "m" || e.key === "M") {
