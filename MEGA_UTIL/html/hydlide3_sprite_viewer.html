@@ -2359,7 +2359,7 @@ function scrollSelectedSlotIntoView() {
 
   const sTop = canvasRect.top + selSlot.boxY * scaleY;
   const sBottom = canvasRect.top + (selSlot.boxY + selSlot.boxH + (state.ovLabel ? 13 : 2)) * scaleY;
-  const sLeft = canvasRect.left + selSlot.boxX * scaleX;
+  const sLeft = canvasRect.left + (state.layoutMode === "frames" && selSlot.frameIdx === 0 ? 0 : selSlot.boxX * scaleX);
   const sRight = canvasRect.left + (selSlot.boxX + selSlot.boxW) * scaleX;
 
   const marginTop = Math.max(14, Math.round(18 * scaleY));
@@ -3208,6 +3208,7 @@ function openRomFile(file) {
       $("viewer").classList.remove("hidden");
 
       syncAndRenderAll();
+      scrollSelectedSlotIntoView();
       setStatus(
         wasLoaded
           ? `ROMを切り替えました: ${file.name} [${profile.label}]`
@@ -3246,6 +3247,7 @@ function initUI() {
         syncDirAndPoseFromFrame(list[0], state.selectedFrameIdx);
       }
       syncAndRenderAll();
+      scrollSelectedSlotIntoView();
     });
   });
 
@@ -3253,6 +3255,7 @@ function initUI() {
     btn.addEventListener("click", () => {
       state.layoutMode = btn.dataset.layout;
       syncAndRenderAll();
+      scrollSelectedSlotIntoView();
     });
   });
 
@@ -3261,6 +3264,7 @@ function initUI() {
       state.zoom = btn.dataset.zoom;
       syncControls();
       relayoutAndRenderSheet();
+      scrollSelectedSlotIntoView();
     });
   });
 
@@ -3273,7 +3277,7 @@ function initUI() {
 
   $("btnOvBox").addEventListener("click", () => { state.ovBox = !state.ovBox; syncAndRenderAll(); });
   $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRenderAll(); });
-  $("btnOvLabel").addEventListener("click", () => { state.ovLabel = !state.ovLabel; syncAndRenderAll(); });
+  $("btnOvLabel").addEventListener("click", () => { state.ovLabel = !state.ovLabel; syncAndRenderAll(); scrollSelectedSlotIntoView(); });
   $("btnBlink").addEventListener("click", () => { state.blink = !state.blink; syncAndRenderAll(); });
 
   $("selMsx1Pal").addEventListener("change", e => {
@@ -3326,6 +3330,7 @@ function initUI() {
       updateSheetHeader({ width: sheetCanvas.width, height: sheetCanvas.height, slots: state.slots });
     }
     updateSlotCursors();
+    scrollSelectedSlotIntoView();
   };
 
   sheetCanvas.addEventListener("mousedown", e => {
@@ -3382,6 +3387,7 @@ function initUI() {
     syncDirAndPoseFromFrame(ent, state.selectedFrameIdx);
     renderPreviewAndDetails();
     updateSlotCursors();
+    scrollSelectedSlotIntoView();
   });
   $("btnFrameNext").addEventListener("click", () => {
     const ent = getSelectedEntry();
@@ -3390,6 +3396,7 @@ function initUI() {
     syncDirAndPoseFromFrame(ent, state.selectedFrameIdx);
     renderPreviewAndDetails();
     updateSlotCursors();
+    scrollSelectedSlotIntoView();
   });
   $("selPreviewScale").addEventListener("change", e => {
     state.previewScale = Number(e.target.value);
@@ -3418,6 +3425,7 @@ function initUI() {
       }
       renderPreviewAndDetails();
       updateSlotCursors();
+      scrollSelectedSlotIntoView();
     });
   });
 
@@ -3428,6 +3436,7 @@ function initUI() {
     state.selectedFrameIdx = state.poseAttack ? (8 + state.dir) : (state.dir * 2);
     renderPreviewAndDetails();
     updateSlotCursors();
+    scrollSelectedSlotIntoView();
   });
 
   // 背景マスクテスト操作
