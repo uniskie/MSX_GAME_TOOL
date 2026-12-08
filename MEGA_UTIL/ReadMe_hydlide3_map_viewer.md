@@ -2,13 +2,14 @@
 
 MSX1版 / MSX2版『ハイドライド3』の ROM イメージファイル（512KB `.rom`）を読み込み、全 34 マップの地形・接続構造・接触イベント・宝箱・固定 NPC・パレット・チップセットを Web ブラウザ上で閲覧・調査できるマップビューアーです。
 
-- **ブラウザで開く（GitHub Pages）**：[MSX1/2版 ハイドライド3 マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)
+- **ブラウザで開く（GitHub Pages）**：[**MSX1/2版 ハイドライド3 マップビューアー**](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)
 - **ソースコード**：[hydlide3_map_viewer.html](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/html/hydlide3_map_viewer.html)
 - **関連ドキュメント**
   - [ハイドライド3 中断・再開＆セーブロード支援ユーティリティー説明書](README_HYDLIDE3.md)
   - [ハイドライド3 ツール技術詳細・解析メモ](README_HYDLIDE3_Details.md)
   - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
   - [ライブエディタ説明書（for openMSX）](ReadMe_hydlide3_live_editor.md)
+  - [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_sprite_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ## 特徴

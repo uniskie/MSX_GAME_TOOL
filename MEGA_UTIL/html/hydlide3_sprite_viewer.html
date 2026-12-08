@@ -1,0 +1,3601 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="retro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ハイドライド3 スプライトビューアー</title>
+<style>
+  :root{
+    --page-bg:#000000;
+    --win-bg:#001894;
+    --win-dark:#000e58;
+    --win-sub:#001270;
+    --win-hover:#0a28b8;
+    --win-sel:#002ea8;
+    --frame-outer:#ffffff;
+    --frame-mid:#0020b4;
+    --border:#ffffff;
+    --border-soft:rgba(255,255,255,.32);
+    --border-row:rgba(255,255,255,.18);
+    --text:#ffffff;
+    --title:#1ee058;
+    --accent:#30d0ff;
+    --val:#1ee058;
+    --danger:#ff4848;
+    --amber:#f0b000;
+    --muted:#9ab0f0;
+    --input-bg:#000e58;
+    --input-focus:#000838;
+    --btn-bg:#000e58;
+    --btn-pri-bg:#1446c8;
+    --btn-pri-fg:#ffffff;
+    --badge-bg:#000a3c;
+    --canvas-bg:#05050a;
+  }
+  [data-theme="light"]{
+    --page-bg:#edf1f8;
+    --win-bg:#ffffff;
+    --win-dark:#f3f6fc;
+    --win-sub:#f6f8fd;
+    --win-hover:#e5ecfb;
+    --win-sel:#d9e5ff;
+    --frame-outer:#1b3fae;
+    --frame-mid:#c9d6f2;
+    --border:#b9c7e6;
+    --border-soft:#d9e1f2;
+    --border-row:#e5eaf5;
+    --text:#1c2434;
+    --title:#122a75;
+    --accent:#1b4dc4;
+    --val:#167a32;
+    --danger:#c62828;
+    --amber:#c77700;
+    --muted:#65728c;
+    --input-bg:#ffffff;
+    --input-focus:#f2f6ff;
+    --btn-bg:#ffffff;
+    --btn-pri-bg:#1b3fae;
+    --btn-pri-fg:#ffffff;
+    --badge-bg:#eef2fb;
+    --canvas-bg:#141824;
+  }
+
+  *{box-sizing:border-box}
+  html,body{
+    margin:0; padding:0;
+    background:var(--page-bg);
+    color:var(--text);
+    font-family:"BIZ UDGothic","MS Gothic","Hiragino Kaku Gothic ProN","Yu Gothic UI",monospace;
+    font-size:12.5px;
+    line-height:1.4;
+  }
+  .shell{
+    min-width:340px;
+    margin:2px auto 0;
+    padding:0 6px 2px;
+  }
+
+  /* 上部ツールバー */
+  .topbar{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    align-items:center;
+    justify-content:space-between;
+    padding:4px 2px 6px;
+  }
+  .brand-wrap{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  .brand{
+    font-weight:700;
+    font-size:14px;
+    color:var(--title);
+    letter-spacing:.04em;
+    white-space:nowrap;
+  }
+  .top-btns{display:flex; gap:5px; flex-wrap:wrap; align-items:center}
+
+  /* ドロップゾーン */
+  #drop{
+    border:2px dashed var(--accent);
+    background:var(--win-bg);
+    padding:16px 14px;
+    text-align:center;
+    cursor:pointer;
+    margin-bottom:7px;
+    transition:background .12s;
+  }
+  #drop:hover,#drop.drag{background:var(--win-hover)}
+  #drop .big{font-size:13.5px; font-weight:700; color:var(--accent); margin-bottom:3px}
+  #drop .sub{font-size:11px; color:var(--muted)}
+  #drop.compact{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:8px;
+    text-align:left;
+    padding:5px 10px;
+  }
+  #drop.compact .big{
+    font-size:11.5px;
+    margin:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #drop.compact .sub{white-space:nowrap; flex-shrink:0}
+
+  /* 外枠・ウィンドウ */
+  .outer-frame{
+    border:2px solid var(--frame-outer);
+    outline:2px solid var(--frame-mid);
+    box-shadow:inset 0 0 0 2px var(--frame-mid), inset 0 0 0 4px var(--frame-outer);
+    padding:9px;
+    background:var(--page-bg);
+  }
+  .win{
+    background:var(--win-bg);
+    border:2px solid var(--border);
+    padding:6px 8px;
+    margin-bottom:7px;
+  }
+  .win:last-child{margin-bottom:0}
+  .win-title{
+    color:var(--title);
+    font-weight:700;
+    letter-spacing:.05em;
+    margin:0 0 6px;
+    padding-bottom:3px;
+    border-bottom:1px solid var(--border-soft);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:6px;
+    flex-wrap:nowrap;
+    height:24px;
+    overflow:hidden;
+  }
+  .win-title > span:first-child{
+    white-space:nowrap;
+    flex-shrink:0;
+  }
+  .win-title .sub{
+    color:var(--accent);
+    font-size:11px;
+    font-weight:400;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .win-title-ctrl{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    flex-wrap:wrap;
+  }
+  .win-title-ctrl .seg button{
+    font-size:10.5px;
+    padding:1px 5px;
+    line-height:1.25;
+  }
+  .win-title-ctrl .seg button{
+    font-size:10.5px;
+    padding:1px 5px;
+    line-height:1.25;
+  }
+
+  /* ボタン・入力 */
+  button{
+    font:inherit;
+    font-size:11.5px;
+    font-weight:700;
+    color:var(--text);
+    background:var(--btn-bg);
+    border:1px solid var(--border);
+    padding:3px 8px;
+    cursor:pointer;
+    border-radius:0;
+    white-space:nowrap;
+  }
+  button:hover:not(:disabled){background:var(--win-hover)}
+  button:disabled{opacity:.42; cursor:not-allowed}
+  button.primary{background:var(--btn-pri-bg); color:var(--btn-pri-fg); border-color:var(--border)}
+  button.primary:hover:not(:disabled){filter:brightness(1.15)}
+  button.active{color:var(--val); border-color:var(--val); background:var(--win-sel)}
+  button.warn{color:var(--amber); border-color:var(--amber)}
+  button.mini{font-size:11px; padding:2px 6px}
+
+  select,input[type=number]{
+    font:inherit;
+    font-size:12px;
+    background:var(--input-bg);
+    color:var(--text);
+    border:1px solid var(--border);
+    padding:2px 5px;
+    border-radius:0;
+    height:24px;
+  }
+  select:focus,input:focus{
+    outline:1px solid var(--accent);
+    border-color:var(--accent);
+    background:var(--input-focus);
+  }
+  .mini-sel{
+    height:20px;
+    font-size:10.5px;
+    padding:0 3px;
+  }
+  .chk-inline{
+    display:inline-flex;
+    align-items:center;
+    gap:3px;
+    font-size:11px;
+    font-weight:400;
+    color:var(--text);
+    cursor:pointer;
+    user-select:none;
+    white-space:nowrap;
+  }
+  .chk-inline input{margin:0; cursor:pointer}
+
+  .bdg{
+    font-size:10.5px;
+    font-weight:700;
+    padding:1px 6px;
+    border:1px solid var(--border-soft);
+    background:var(--badge-bg);
+    color:var(--accent);
+    white-space:nowrap;
+  }
+  .bdg.good{color:var(--val); border-color:var(--val)}
+  .bdg.warn{color:var(--amber); border-color:var(--amber)}
+  .bdg.bad{color:var(--danger); border-color:var(--danger)}
+
+  /* 操作パネル */
+  .ctrl-row{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px 10px;
+    align-items:center;
+  }
+  .ctrl-row + .ctrl-row{margin-top:6px}
+  .ctrl-grp{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    flex-wrap:wrap;
+  }
+  .ctrl-lbl{
+    font-size:11px;
+    color:var(--accent);
+    font-weight:700;
+    white-space:nowrap;
+  }
+  .seg{display:inline-flex}
+  .seg button{margin-left:-1px}
+  .seg button:first-child{margin-left:0}
+  .seg button.active{position:relative; z-index:1}
+
+  /* メインペイン */
+  .main-grid{
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) 366px;
+    gap:8px;
+    align-items:start;
+  }
+  .main-grid.wide-side{
+    grid-template-columns:minmax(0, 1fr) 689px;
+  }
+  .main-grid.stacked{
+    grid-template-columns:1fr;
+  }
+  .sheet-col{
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    min-width:0;
+  }
+  .sheet-col .win{margin-bottom:0}
+
+  .canvas-win{
+    padding:7px;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    min-width:0;
+  }
+  .canvas-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:8px;
+    flex-wrap:nowrap;
+    font-size:11.5px;
+    padding-bottom:4px;
+    border-bottom:1px solid var(--border-soft);
+  }
+  #sheetTitle{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #sheetDim{flex-shrink:0; white-space:nowrap}
+  .viewport{
+    background:var(--canvas-bg);
+    border:2px solid var(--frame-outer);
+    box-shadow:inset 0 0 0 2px var(--frame-mid);
+    overflow:auto;
+    flex:1 1 auto;
+    min-height:0;
+    padding:8px;
+    display:flex;
+    align-items:flex-start;
+    justify-content:flex-start;
+    position:relative;
+  }
+  .sheet-stage{
+    position:relative;
+    display:inline-block;
+    flex-shrink:0;
+    line-height:0;
+  }
+  #sheetCanvas{
+    display:block;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+    cursor:pointer;
+  }
+  .slot-cursor{
+    position:absolute;
+    pointer-events:none;
+    box-sizing:border-box;
+    display:none;
+  }
+  .slot-cursor.selected{
+    border:2px solid #ff9000;
+    box-shadow:0 0 0 1px #000000;
+    z-index:3;
+  }
+  .slot-cursor.hover{
+    border:2px dashed #ffffff;
+    box-shadow:0 0 0 1px rgba(0,0,0,0.85);
+    z-index:2;
+  }
+
+  /* サイドパネル */
+  .side-col{
+    display:grid;
+    grid-template-columns:1fr;
+    gap:7px;
+    min-width:0;
+    align-items:start;
+  }
+  .main-grid.wide-side .side-col{
+    grid-template-columns:316px 366px;
+  }
+  .main-grid.stacked-2col .side-col{
+    grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .side-subcol{
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    min-width:0;
+  }
+  .side-col .win{margin-bottom:0}
+
+  /* 拡大プレビュー */
+  .preview-stage-wrap{
+    display:flex;
+    gap:8px;
+    align-items:center;
+    height:124px;
+    margin-bottom:6px;
+  }
+  .preview-box{
+    width:120px;
+    height:124px;
+    border:2px solid var(--border);
+    background:#05050a;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-shrink:0;
+    overflow:hidden;
+  }
+  #previewCanvas{
+    display:block;
+    max-width:100%;
+    max-height:100%;
+    object-fit:contain;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+  }
+  .preview-side-ctrl{
+    flex:1;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+  }
+  .anim-row{
+    display:flex;
+    flex-wrap:wrap;
+    gap:4px;
+    align-items:center;
+  }
+  .preview-side-ctrl .anim-row{
+    flex-wrap:nowrap;
+    height:24px;
+    gap:3px;
+  }
+  .preview-side-ctrl .anim-row button.mini{
+    padding:2px 5px;
+  }
+
+  /* プレーン分解 */
+  .plane-strip{
+    display:flex;
+    gap:6px;
+    flex-wrap:nowrap;
+    align-items:center;
+    height:48px;
+    overflow-x:auto;
+    overflow-y:hidden;
+    padding:3px 6px;
+    background:var(--win-dark);
+    border:1px solid var(--border-row);
+    margin-top:5px;
+  }
+  .plane-item{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    font-size:10.5px;
+    color:var(--muted);
+  }
+  .plane-item canvas{
+    border:1px solid var(--border-soft);
+    background:#000;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+  }
+
+  /* テーブル */
+  .kv-tbl{
+    width:100%;
+    table-layout:fixed;
+    border-collapse:collapse;
+    font-size:11.5px;
+  }
+  .kv-tbl td{
+    padding:1px 3px;
+    border-bottom:1px solid var(--border-row);
+    vertical-align:top;
+  }
+  .kv-tbl tr:last-child td{border-bottom:none}
+  .kv-tbl td.k{
+    color:var(--muted);
+    white-space:nowrap;
+    width:7.2em;
+  }
+  .kv-tbl td.v{
+    color:var(--text);
+    font-weight:700;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .kv-tbl td.v.green{color:var(--val)}
+  .kv-tbl td.v.cyan{color:var(--accent)}
+  .kv-tbl td.v.warn{color:var(--amber)}
+
+  /* パレット表示 */
+  .pal-grid{
+    display:grid;
+    grid-template-columns:repeat(8, 1fr);
+    gap:3px;
+  }
+  .pal-grid.pal-16{
+    grid-template-columns:repeat(16, 1fr);
+  }
+  #winPalette .win-title{
+    flex-wrap:nowrap;
+    height:24px;
+    overflow:hidden;
+  }
+  #winPalette .win-title > span:first-child{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #winPalette .win-title-ctrl{
+    flex-wrap:nowrap;
+    flex-shrink:0;
+  }
+  .pal-grid.pal-16{
+    grid-template-columns:repeat(16, 1fr);
+  }
+  .swatch{
+    height:17px;
+    border:1px solid var(--border-soft);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:9.5px;
+    font-weight:700;
+    text-shadow:0 0 2px #000, 0 0 2px #000;
+    color:#fff;
+    user-select:none;
+  }
+
+  /* マスタ情報・出現マップ */
+  .master-list{
+    height:auto;
+    max-height:220px;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    padding-right:2px;
+  }
+  .master-grid-2col{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(132px, 1fr));
+    gap:4px;
+  }
+  .master-grid-cards{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));
+    gap:4px;
+  }
+  .master-card{
+    background:var(--win-dark);
+    border:1px solid var(--border-row);
+    border-left:3px solid var(--accent);
+    padding:3px 6px;
+    font-size:11px;
+    min-width:0;
+  }
+  .master-card.is-sel{
+    border-color:var(--val);
+    border-left-color:var(--val);
+    background:var(--win-sel);
+  }
+  .master-card.is-npc{border-left-color:#30d0ff}
+  .master-card.is-good{border-left-color:var(--val)}
+  .master-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    gap:4px;
+    font-weight:700;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .master-head > span:first-child{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .master-sub{
+    color:var(--muted);
+    font-size:10.5px;
+    margin-top:2px;
+    line-height:1.35;
+  }
+
+  /* 背景マスクテスト */
+  .masktest-wrap{
+    display:flex;
+    gap:8px;
+    align-items:flex-start;
+  }
+  .masktest-stage{
+    width:132px;
+    height:132px;
+    border:2px solid var(--border);
+    background:#05050a;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-shrink:0;
+    overflow:hidden;
+  }
+  #maskTestCanvas{
+    display:block;
+    max-width:100%;
+    max-height:100%;
+    object-fit:contain;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+  }
+  .masktest-ctrl{
+    flex:1;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+  }
+  .masktest-rule{
+    height:27px;
+    overflow:hidden;
+    line-height:1.25;
+  }
+  .chip-picker-wrap{
+    width:fit-content;
+    max-width:100%;
+    margin:5px 0 0;
+    background:var(--canvas-bg);
+    border:1px solid var(--border-soft);
+    padding:3px;
+    overflow-x:hidden;
+    overflow-y:hidden;
+  }
+  #bgTilePicker{
+    display:block;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+    cursor:pointer;
+  }
+
+  .statusline{
+    padding:3px 2px 0;
+    font-size:11px;
+    line-height:1.3;
+    display:flex;
+    align-items:center;
+    min-height:18px;
+  }
+  .statusline .msg{
+    color:var(--accent);
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .statusline .msg.err{color:var(--danger); font-weight:700}
+  .statusline .msg.ok{color:var(--val)}
+
+  .note{font-size:10.5px; color:var(--muted); line-height:1.38}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 上部ツールバー -->
+  <div class="topbar">
+    <div class="brand-wrap">
+      <div class="brand">ハイドライド3 スプライトビューアー</div>
+      <span class="bdg" id="romBadge">ROM未読込</span>
+    </div>
+    <div class="top-btns">
+      <button id="btnPngSheet" class="primary" disabled title="現在表示中のスプライト一覧シートをPNG保存">一覧PNG保存</button>
+      <button id="btnPngSingle" disabled title="拡大プレビュー中のスプライト1コマをPNG保存（背景が市松のときは透過PNG）">コマPNG保存</button>
+      <button id="btnTheme" style="min-width:58px" title="画面の配色を切り替え">色:実機</button>
+    </div>
+  </div>
+
+  <!-- ドロップゾーン -->
+  <div id="drop" title="クリックまたはドラッグ＆ドロップで HYD3MSX1.ROM / HYD3MSX2.ROM (512KB) を開きます">
+    <div class="big" id="dropBig">.rom ファイル (512KB) をここにドロップ、またはクリックして選択</div>
+    <div class="sub" id="dropSub">ハイドライド3 MSX1版 / MSX2版 ROMイメージ自動判別・ブラウザ内ローカル処理のみ</div>
+    <input type="file" id="fileInput" accept=".rom,.ROM,.bin,.BIN" class="hidden">
+  </div>
+
+  <!-- ビューアー本体 -->
+  <div id="viewer" class="outer-frame hidden">
+    <!-- 操作ウィンドウ -->
+    <div class="win">
+      <div class="ctrl-row">
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">カテゴリ</span>
+          <div class="seg" id="catSeg">
+            <button data-cat="all" class="active" title="全カテゴリの代表スプライトをまとめて一覧表示 [1]">すべて</button>
+            <button data-cat="player" title="プレイヤー（9装備構成×12コマ）[2]">プレイヤー</button>
+            <button data-cat="weapon" title="武器（14種×4方向）[3]">武器</button>
+            <button data-cat="enemy" title="敵・NPC（30種×12コマ）[4]">敵/NPC</button>
+            <button data-cat="fairy" title="妖精（2コマ）[5]">妖精</button>
+            <button data-cat="bullet" title="弾・エフェクト（25種×4コマ）[6]">弾・効果</button>
+            <button data-cat="fixed" title="ヒットエフェクト（ダメージ表示）[7]">ヒット</button>
+          </div>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">展開</span>
+          <div class="seg" id="layoutSeg">
+            <button data-layout="rep" class="active" title="各スプライトの代表コマ（通常先頭等）を並べて表示">代表一覧</button>
+            <button data-layout="frames" title="選択中カテゴリ（または現在選択対象）の全コマを横展開して表示">全コマ展開</button>
+          </div>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">倍率</span>
+          <div class="seg" id="zoomSeg">
+            <button data-zoom="0.5" title="実機等倍(16×16)">0.5x</button>
+            <button data-zoom="1" class="active" title="一覧標準(32×32 / 2倍ピクセル)">1x</button>
+            <button data-zoom="1.5">1.5x</button>
+            <button data-zoom="2">2x</button>
+          </div>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">背景</span>
+          <div class="seg" id="bgSeg">
+            <button data-bg="checker-light" class="active" title="明るい透過市松（コマPNG保存時は透過出力）">市松(明)</button>
+            <button data-bg="checker-dark" title="暗い透過市松（コマPNG保存時は透過出力）">市松(暗)</button>
+            <button data-bg="black">黒</button>
+            <button data-bg="gray">灰</button>
+            <button data-bg="green">緑</button>
+          </div>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl">表示重ね</span>
+          <button id="btnOvBox" class="mini active" title="各スプライト枠を表示">枠線</button>
+          <button id="btnOvGrid" class="mini" title="8×8 ドット単位の補助グリッドを表示">8px格子</button>
+          <button id="btnOvLabel" class="mini active" title="ID・番号ラベルを表示">番号</button>
+          <button id="btnBlink" class="mini" title="被弾・ダメージ点滅色（状態 bit7=1）を再現">点滅色</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- メイン2ペイン -->
+    <div class="main-grid">
+      <!-- 左：一覧キャンバス -->
+      <div class="sheet-col">
+        <div class="win canvas-win">
+          <div class="canvas-head">
+            <span id="sheetTitle" style="color:var(--accent); font-weight:700">---</span>
+            <span id="sheetDim" style="color:var(--muted)">---</span>
+          </div>
+          <div class="viewport" id="viewport">
+            <div class="sheet-stage" id="sheetStage">
+              <canvas id="sheetCanvas"></canvas>
+              <div class="slot-cursor hover" id="slotHover"></div>
+              <div class="slot-cursor selected" id="slotSelected"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 関連マスタ / リスト / カテゴリ仕様メモ（一覧の下へ配置） -->
+        <div class="win" id="winMaster">
+          <div class="win-title">
+            <span id="masterWinTitle">関連キャラクター / 定義情報</span>
+            <span class="sub" id="masterWinSub">---</span>
+          </div>
+          <div id="masterContent" class="master-list"></div>
+        </div>
+      </div>
+
+      <!-- 右：プレビュー＆情報 -->
+      <div class="side-col">
+        <div class="side-subcol" id="sideSubcol1">
+          <!-- 拡大プレビュー＆アニメ再生 -->
+          <div class="win" id="winPreview">
+            <div class="win-title">
+              <span>拡大プレビュー</span>
+              <span class="sub" id="pvFrameTxt">コマ 0</span>
+            </div>
+            <div class="preview-stage-wrap">
+              <div class="preview-box" id="previewBox">
+                <canvas id="previewCanvas" width="64" height="64"></canvas>
+              </div>
+              <div class="preview-side-ctrl">
+                <div class="anim-row">
+                  <button id="btnPlay" class="mini primary" title="アニメーション再生 / 停止 (Space)">▶ 再生</button>
+                  <button id="btnFramePrev" class="mini" title="前のコマへ ([)">◀</button>
+                  <button id="btnFrameNext" class="mini" title="次のコマへ (])">▶</button>
+                  <select id="selPreviewScale" class="mini-sel" title="拡大倍率">
+                    <option value="2">2x</option>
+                    <option value="4" selected>4x</option>
+                    <option value="6">6x</option>
+                    <option value="8">8x</option>
+                  </select>
+                </div>
+                <div class="anim-row">
+                  <span class="ctrl-lbl">動作</span>
+                  <select id="selAnimMode" class="mini-sel" style="flex:1; min-width:0;">
+                    <option value="walk">通常アニメ</option>
+                    <option value="spin">4方向回転</option>
+                    <option value="all">全コマ順送り</option>
+                  </select>
+                  <select id="selAnimSpeed" class="mini-sel" title="再生速度">
+                    <option value="320">遅</option>
+                    <option value="180" selected>標準</option>
+                    <option value="95">速</option>
+                  </select>
+                </div>
+                <div class="anim-row" id="dirRow">
+                  <span class="ctrl-lbl">方向</span>
+                  <div class="seg" id="dirSeg">
+                    <button data-dir="0" class="mini">上</button>
+                    <button data-dir="1" class="mini active">下</button>
+                    <button data-dir="2" class="mini">左</button>
+                    <button data-dir="3" class="mini">右</button>
+                  </div>
+                  <button id="btnPoseAttack" class="mini" title="攻撃/別ポーズ (bit3=1) 切替">攻撃</button>
+                </div>
+              </div>
+            </div>
+            <div class="plane-strip" id="planeStrip"></div>
+          </div>
+
+          <!-- スプライト詳細情報 -->
+          <div class="win" id="winSpriteInfo">
+            <div class="win-title">
+              <span>スプライト詳細</span>
+              <span class="sub" id="si_catBadge">---</span>
+            </div>
+            <table class="kv-tbl">
+              <tr><td class="k">対象</td><td class="v cyan" id="si_name">---</td></tr>
+              <tr><td class="k">ID / コマ</td><td class="v green" id="si_idFrame">---</td></tr>
+              <tr><td class="k">サイズ / 構成</td><td class="v" id="si_size">---</td></tr>
+              <tr><td class="k">格納ROM位置</td><td class="v" id="si_rom">---</td></tr>
+              <tr><td class="k">色指定</td><td class="v" id="si_color">---</td></tr>
+              <tr><td class="k">補足</td><td class="v" id="si_note">---</td></tr>
+            </table>
+          </div>
+
+          <!-- カラーパレット（情報左列・スプライト詳細の下へ配置） -->
+          <div class="win" id="winPalette">
+            <div class="win-title">
+              <span>カラーパレット</span>
+              <span class="win-title-ctrl">
+                <span class="sub hidden" id="palInfoTxt">---</span>
+                <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時のカラーパレットを切り替えます" style="height:18px; font-size:10.5px; padding:0 3px;">
+                  <option value="tms9918">TMS9918</option>
+                  <option value="v9938">V9938</option>
+                  <option value="pal_repro">PAL再現</option>
+                </select>
+                <span id="msx2PalCtrl" class="win-title-ctrl hidden">
+                  <select id="selGfxGroup" title="MSX2版パレット参照先のグラフィックバンクを選択" style="height:18px; font-size:10.5px; padding:0 3px; max-width:124px;">
+                    <option value="0">0: 地上 / 異次元</option>
+                    <option value="1">1: 街 / 城</option>
+                    <option value="2">2: 塔 / 天空の街</option>
+                    <option value="3">3: 洞窟</option>
+                    <option value="4">4: 宇宙 / 宮殿</option>
+                    <option value="5">5: 時のとびら</option>
+                    <option value="6">6: ガイザック</option>
+                  </select>
+                  <span class="seg" id="timeSeg">
+                    <button data-time="day" class="active">昼</button>
+                    <button data-time="dusk">朝夕</button>
+                    <button data-time="night">夜</button>
+                  </span>
+                </span>
+              </span>
+            </div>
+            <div class="pal-grid" id="palGrid"></div>
+          </div>
+        </div>
+
+        <div class="side-subcol" id="sideSubcol2">
+          <!-- 背景マスク遮蔽テスト（2列時は右側へ配置） -->
+          <div class="win" id="winMaskTest">
+            <div class="win-title">
+              <span>背景マスクテスト</span>
+              <span class="win-title-ctrl">
+                <label class="chk-inline" title="OFFにするとマスク無効モード(DCC7H!=0)を確認できます">
+                  <input type="checkbox" id="chkMaskEnable" checked>遮蔽有効
+                </label>
+                <span class="sub" id="mt_chipBadge">対象 00H</span>
+              </span>
+            </div>
+            <div class="masktest-wrap">
+              <div class="masktest-stage">
+                <canvas id="maskTestCanvas" width="128" height="128" title="中央2×2が対象チップ(桃枠)、外周12マスが外周チップ(水枠)。実機 B364H / B782H 準拠の2.5D背景マスク合成プレビュー"></canvas>
+              </div>
+              <div class="masktest-ctrl">
+                <div class="anim-row">
+                  <span class="ctrl-lbl">BG組</span>
+                  <select id="selMaskBank" class="mini-sel" style="flex:1;">
+                    <option value="0">0: 地上 / 異次元</option>
+                    <option value="1">1: 街 / 城</option>
+                    <option value="2">2: 塔 / 天空の街</option>
+                    <option value="3">3: 慰霊・禁断の洞窟</option>
+                    <option value="4">4: 宇宙 / 宮殿</option>
+                    <option value="5">5: 時のとびら</option>
+                    <option value="6">6: ガイザックの間</option>
+                  </select>
+                </div>
+                <div class="anim-row">
+                  <span class="ctrl-lbl">位置</span>
+                  <div class="seg" id="mtPosSeg">
+                    <button data-pos="head" class="mini" title="頭側だけ中央の対象チップに重なる（壁や木へのめり込み確認）">頭</button>
+                    <button data-pos="full" class="mini active" title="全身が中央の対象チップ2×2に重なる">全身</button>
+                    <button data-pos="foot" class="mini" title="足元だけ中央の対象チップに重なる（草むら・浅瀬の確認）">足</button>
+                  </div>
+                </div>
+                <div class="anim-row">
+                  <button id="btnMaskOverlay" class="mini" title="遮蔽されるピクセルを赤色で強調">遮蔽可視</button>
+                  <button id="btnFloorClear" class="mini" title="外周12マスのチップを無地(遮蔽なし M=00H)に戻す（右クリックで外周チップ選択）">外周:無地</button>
+                </div>
+                <div class="note masktest-rule" id="mt_ruleDesc">上段: M&gt;=78Hのみ / 下段: そのまま適用</div>
+                <div class="note" style="color:var(--accent); font-size:10px; line-height:1.2; white-space:nowrap;">左クリック:中央(桃) / 右クリック:外周(水)</div>
+              </div>
+            </div>
+            <div class="chip-picker-wrap">
+              <canvas id="bgTilePicker" title="左クリック/ドラッグ: 中央2×2の対象チップ選択(桃枠) / 右クリック/ドラッグ: 外周12マスのチップ選択(水枠)"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ステータスライン -->
+  <div class="statusline">
+    <span class="msg" id="statusMsg">512KB の .rom ファイルを開いてください。</span>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================================
+ * 1. 定数・パレット・マスタ定義
+ * ============================================================================ */
+
+const TMS9XXXA_ANALOG_OUTPUT = [
+  [0.00, 0.47, 0.47],
+  [0.00, 0.47, 0.47],
+  [0.53, 0.07, 0.20],
+  [0.67, 0.17, 0.27],
+  [0.40, 0.40, 1.00],
+  [0.53, 0.43, 0.93],
+  [0.47, 0.83, 0.30],
+  [0.73, 0.00, 0.70],
+  [0.53, 0.93, 0.27],
+  [0.67, 0.93, 0.27],
+  [0.73, 0.57, 0.07],
+  [0.80, 0.57, 0.17],
+  [0.47, 0.13, 0.23],
+  [0.53, 0.73, 0.67],
+  [0.80, 0.47, 0.47],
+  [1.00, 0.47, 0.47]
+];
+
+function buildTms9918Palette(saturationPr = 50, saturationPb = saturationPr) {
+  const f = Math.fround;
+  const clipByte = v => Math.max(0, Math.min(255, v));
+  const roundHalfAway = v => (v >= 0 ? Math.floor(v + 0.5) : Math.ceil(v - 0.5));
+  const kPr = f(f(saturationPr) * f(1.0 / 100.0));
+  const kPb = f(f(saturationPb) * f(1.0 / 100.0));
+  return TMS9XXXA_ANALOG_OUTPUT.map(([yRaw, ryRaw, byRaw]) => {
+    const Y  = f(yRaw);
+    const Pr = f(f(f(ryRaw) - f(0.5)) * kPr);
+    const Pb = f(f(f(byRaw) - f(0.5)) * kPb);
+    const R = f(f(Y + f(f(1.402) * Pr)) * f(255));
+    const G = f(f(f(Y - f(f(0.344) * Pb)) - f(f(0.714) * Pr)) * f(255));
+    const B = f(f(Y + f(f(1.722) * Pb)) * f(255));
+    return [
+      clipByte(roundHalfAway(R)),
+      clipByte(roundHalfAway(G)),
+      clipByte(roundHalfAway(B))
+    ];
+  });
+}
+
+const MSX1_PALETTE_PROFILES = {
+  tms9918: { label: "TMS9918", rgb: buildTms9918Palette(50) },
+  v9938: {
+    label: "V9938",
+    rgb: [
+      [0,0,0],[0,0,0],[36,219,36],[109,255,109],
+      [36,36,255],[73,109,255],[182,36,36],[73,219,255],
+      [255,36,36],[255,109,109],[219,219,36],[219,219,146],
+      [36,146,36],[219,73,182],[182,182,182],[255,255,255]
+    ]
+  },
+  pal_repro: {
+    label: "PAL再現",
+    rgb: [
+      [0,0,0],[0,0,0],[109,182,109],[146,219,146],
+      [109,73,255],[146,109,255],[182,109,73],[109,182,219],
+      [219,109,73],[219,146,109],[182,219,109],[219,219,146],
+      [73,146,36],[182,109,182],[182,182,182],[255,255,255]
+    ]
+  }
+};
+
+const MSX1_COLOR_NAMES = [
+  "透明(黒)","黒","中緑","明緑","濃青","明青","暗赤","シアン",
+  "中赤","明赤","暗黄","明黄","濃緑","紫","灰","白"
+];
+
+const CHAR_DIR_NAMES = ["上", "下", "左", "右"];
+const WEAPON_DIR_NAMES = ["下", "上", "右", "左"];
+
+const PLAYER_CONFIG_NAMES = [
+  "00H: 防具なし",
+  "01H: 兜",
+  "02H: 盾",
+  "03H: 盾+兜",
+  "04H: 鎧",
+  "05H: 鎧+兜",
+  "06H: 鎧+盾",
+  "07H: 鎧+盾+兜",
+  "08H: 宇宙服"
+];
+
+const PLAYER_CONFIG_SHORT = [
+  "防具なし", "兜", "盾", "盾+兜", "鎧", "鎧+兜", "鎧+盾", "鎧+盾+兜", "宇宙服"
+];
+
+const WEAPON_NAMES = [
+  "ナイフ", "短剣", "長剣", "聖なる剣", "銀製の剣", "炎の剣", "光の剣",
+  "スリング", "やり", "小型の弓", "偉大な弓", "こん棒", "オノ", "戦闘用のオノ"
+];
+
+// MSX1 既定テーブル（フォールバック兼用）
+const MSX1_WEAPON_FALLBACK = [
+  [0x0E,0x00],[0x0F,0x00],[0x0E,0x01],[0x0A,0x01],[0x0F,0x01],[0x08,0x02],[0x07,0x04],
+  [0x0B,0x05],[0x02,0x06],[0x0B,0x07],[0x0A,0x07],[0x06,0x08],[0x0E,0x09],[0x0F,0x09]
+];
+
+const MSX1_ENEMY_FALLBACK = [
+  [0x08,0x01,0x00,0x00],[0x09,0x01,0x00,0x03],[0x07,0x01,0x00,0x06],[0x0E,0x01,0x00,0x09],
+  [0x0A,0x01,0x00,0x0C],[0x04,0x01,0x00,0x0F],[0x03,0x01,0x00,0x12],[0x07,0x01,0x00,0x15],
+  [0x0B,0x01,0x00,0x18],[0x0F,0x01,0x00,0x1B],[0x0F,0x07,0x00,0x1E],[0x04,0x01,0x00,0x21],
+  [0x0A,0x01,0x00,0x24],[0x0F,0x01,0x00,0x27],[0x04,0x01,0x00,0x2A],[0x07,0x01,0x00,0x2D],
+  [0x0F,0x01,0x00,0x30],[0x04,0x01,0x00,0x33],[0x08,0x01,0x00,0x36],[0x0B,0x01,0x00,0x39],
+  [0x0F,0x01,0x00,0x3C],[0x0F,0x01,0x00,0x42],[0x0A,0x01,0x00,0x48],[0x05,0x01,0x00,0x4E],
+  [0x03,0x01,0x00,0x54],[0x0B,0x01,0x00,0x5A],[0x06,0x01,0x00,0x60],[0x09,0x01,0x00,0x66],
+  [0x02,0x01,0x00,0x6C],[0x08,0x01,0x00,0x72]
+];
+
+const MONSTER_JP_NAMES = [
+  "王様", "男の人", "店主", "女の人(Lady)", "女の人(Female)", "老人", "長老", "衛兵", "兵士",
+  "ヘビースライム", "スライム", "ジェリー", "ダークアイ", "ゾンビ", "グール", "ガイコツ騎士",
+  "浮遊霊", "悪霊", "殺人クワガタ", "巨大軍隊アリ", "バルバル", "エルガル", "吸血こうもり",
+  "グバ", "ガルバ", "護衛ロボット", "ディフェンサー", "悪の騎士", "闇の戦士", "バクラス",
+  "ハルトフォース", "ゾッド", "ガイザー", "サラ", "自動攻撃装置", "ビーコン", "人面石",
+  "影の悪魔", "地獄の使者", "樹木の精", "食人樹", "吸血鬼"
+];
+
+const MAP_SECTION_LABELS = [
+  "00H: 地上", "01H: 異次元", "02H: 森の街", "03H: 地下の街", "04H: 水のお城",
+  "05H: 幻想の街", "06H: 天空のお城", "07H–08H: ハーベルの塔 1–2F",
+  "09H–0CH: ハーベルの塔 3–6F", "0DH–0FH: ハーベルの塔 7–196F",
+  "10H–13H: ハーベルの塔 197–200F / 天空の街",
+  "14H: 慰霊の洞窟", "15H: 禁断の洞窟 B1F", "16H: 禁断の洞窟 B2F",
+  "17H: 宇宙空間", "18H: 宇宙船", "19H: 失われた宮殿 1F",
+  "1AH: 失われた宮殿 2F", "1BH: 失われた宮殿 3F",
+  "1CH: 時のとびら B1F", "1DH: 時のとびら B2F", "1EH: 時のとびら B3F",
+  "1FH: 時のとびら B4F", "20H: 時のとびら B5F"
+];
+
+const BULLET_EFFECT_GROUPS = [
+  "弾・エフェクト #00", "弾・エフェクト #01", "弾・エフェクト #02", "弾・エフェクト #03",
+  "弾・エフェクト #04", "弾・エフェクト #05", "弾・エフェクト #06", "弾・エフェクト #07",
+  "弾・エフェクト #08", "弾・エフェクト #09", "弾・エフェクト #10", "弾・エフェクト #11",
+  "弾・エフェクト #12", "弾・エフェクト #13", "弾・エフェクト #14", "弾・エフェクト #15",
+  "弾・エフェクト #16", "弾・エフェクト #17", "弾・エフェクト #18", "弾・エフェクト #19",
+  "弾・エフェクト #20", "弾・エフェクト #21", "弾・エフェクト #22", "弾・エフェクト #23",
+  "弾・エフェクト #24"
+];
+
+const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
+const hex4 = n => (n & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
+const hex5 = n => n.toString(16).toUpperCase().padStart(5, "0");
+const $ = id => document.getElementById(id);
+
+/* ============================================================================
+ * 2. RomDetector & RomProfile
+ * ============================================================================ */
+
+function findBytesSeq(haystack, start, end, seq) {
+  const lim = Math.min(haystack.length, end) - seq.length;
+  for (let i = start; i <= lim; i++) {
+    let ok = true;
+    for (let j = 0; j < seq.length; j++) {
+      if (haystack[i + j] !== seq[j]) { ok = false; break; }
+    }
+    if (ok) return i;
+  }
+  return -1;
+}
+
+const RomDetector = {
+  detectLot(bytes) {
+    const hasD093Sword = findBytesSeq(bytes, 0x128B8, 0x128F0, [0x3A, 0x93, 0xD0]) >= 0;
+    const hasPcBit6 = findBytesSeq(bytes, 0x129D7, 0x12A10, [0xCB, 0x76]) >= 0;
+    const isLate = hasD093Sword || hasPcBit6;
+    return {
+      lot: isLate ? "late" : "early",
+      lotLabel: isLate ? "後期" : "前期"
+    };
+  },
+
+  detect(bytes) {
+    if (bytes.length !== 524288) {
+      throw new Error(`ROMサイズが 524,288 バイトではありません (${bytes.length.toLocaleString()}B)。512KB の .rom を選んでください。`);
+    }
+    const sig = String.fromCharCode(...bytes.subarray(0x0004, 0x0010));
+    const lotInfo = this.detectLot(bytes);
+    if (sig === "HYDLIDE3MSX ") {
+      return {
+        version: "MSX1",
+        ...lotInfo,
+        label: `MSX1版 (${lotInfo.lotLabel} / モード1)`,
+        gfxBaseBank: 0x18,
+        gfxAddTable: 0x10409,
+        palTables: { day: 0x103D9, dusk: 0x103E9, night: 0x103F9 },
+        enemyBoundTable:    0x10022,
+        enemyListTable:     0x1003A,
+        monsterMasterTable: 0x10683
+      };
+    }
+    if (sig === "HYDLIDE3MSX2") {
+      return {
+        version: "MSX2",
+        ...lotInfo,
+        label: `MSX2版 (${lotInfo.lotLabel} / モード2)`,
+        gfxBaseBank: 0x18,
+        gfxAddTable: 0x103F9,
+        enemyBoundTable:    0x10022,
+        enemyListTable:     0x1003A,
+        monsterMasterTable: 0x10959
+      };
+    }
+    throw new Error(`ハイドライド3のROMヘッダが見つかりません (0004H–000FH: "${sig.replace(/[^\x20-\x7E]/g, ".")}")。`);
+  }
+};
+
+/* ============================================================================
+ * 3. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
+ * ============================================================================ */
+
+class BgAndMaskCache {
+  constructor(rom, profile, msx1PalMode = "tms9918") {
+    this.rom = rom;
+    this.profile = profile;
+    this.msx1PalMode = msx1PalMode;
+    this.decodedBanks = new Map();
+    this.pickerAtlases = new Map();
+  }
+
+  getGfxBankByGroup(groupIdx) {
+    const step = (this.profile.version === "MSX2") ? 2 : 1;
+    return this.profile.gfxBaseBank + groupIdx * step;
+  }
+
+  getPalette(groupIdx, timeKey) {
+    const gfxBank = this.getGfxBankByGroup(groupIdx);
+    const decoded = this.decodeBank(gfxBank);
+    if (this.profile.version === "MSX1") {
+      const m = decoded.palettesByMode[this.msx1PalMode] || decoded.palettesByMode.tms9918;
+      return m[timeKey];
+    }
+    return decoded.palettes[timeKey];
+  }
+
+  getRawMsx1Palette() {
+    const prof = MSX1_PALETTE_PROFILES[this.msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
+    return prof.rgb.map(([r, g, b], idx) => ({ r, g, b, rawLabel: `${hex2(idx)}H` }));
+  }
+
+  _buildMaskMeta(maskIndex, maskRaw) {
+    const maskMeta = new Array(200);
+    for (let chip = 0; chip < 200; chip++) {
+      const m = maskIndex[chip];
+      const bytes = maskRaw.subarray(m * 8, m * 8 + 8);
+      let zeroBits = 0;
+      for (let sy = 0; sy < 8; sy++) {
+        let inv = (~bytes[sy]) & 0xFF;
+        while (inv) { zeroBits += inv & 1; inv >>= 1; }
+      }
+      const kind = (zeroBits === 0) ? "none" : (m < 0x78 ? "foot" : "full");
+      maskMeta[chip] = { m, bytes, zeroBits, kind };
+    }
+    return maskMeta;
+  }
+
+  decodeBank(gfxBank) {
+    if (this.decodedBanks.has(gfxBank)) return this.decodedBanks.get(gfxBank);
+    const data = (this.profile.version === "MSX1")
+      ? this._decodeMsx1(gfxBank)
+      : this._decodeMsx2(gfxBank);
+    this.decodedBanks.set(gfxBank, data);
+    return data;
+  }
+
+  _decodeMsx1(gfxBank) {
+    const base = gfxBank * 0x2000;
+    const patBase = base + 0x0000;
+    const colBase = base + 0x0640;
+    const maskIndex = this.rom.subarray(base + 0x0F00, base + 0x0FC8);
+    const maskRaw = this.rom.subarray(base + 0x1000, base + 0x1648);
+    const maskMeta = this._buildMaskMeta(maskIndex, maskRaw);
+    const tiles = new Array(200);
+
+    for (let chip = 0; chip < 200; chip++) {
+      const idxArr = new Uint8Array(256);
+      for (let sy = 0; sy < 8; sy++) {
+        const pat = this.rom[patBase + chip * 8 + sy];
+        const col = this.rom[colBase + chip * 8 + sy];
+        const fg = (col >> 4) & 0x0F;
+        const bg = col & 0x0F;
+        const row0 = (sy * 2) * 16;
+        const row1 = row0 + 16;
+        for (let sx = 0; sx < 8; sx++) {
+          const c = ((pat >> (7 - sx)) & 1) ? fg : bg;
+          const x0 = sx * 2;
+          idxArr[row0 + x0] = c;
+          idxArr[row0 + x0 + 1] = c;
+          idxArr[row1 + x0] = c;
+          idxArr[row1 + x0 + 1] = c;
+        }
+      }
+      tiles[chip] = idxArr;
+    }
+
+    const palettesByMode = {};
+    for (const [modeKey, prof] of Object.entries(MSX1_PALETTE_PROFILES)) {
+      const palettes = {};
+      for (const timeKey of ["day", "dusk", "night"]) {
+        const tblOff = this.profile.palTables[timeKey];
+        const pal = new Array(16);
+        for (let c = 0; c < 16; c++) {
+          const mapped = this.rom[tblOff + c] & 0x0F;
+          const [r, g, b] = prof.rgb[mapped];
+          pal[c] = { r, g, b, rawLabel: `${hex2(c)}→${hex2(mapped)}` };
+        }
+        palettes[timeKey] = pal;
+      }
+      palettesByMode[modeKey] = palettes;
+    }
+    return { gfxBank, tiles, maskMeta, palettesByMode };
+  }
+
+  _decodeMsx2(gfxBank) {
+    const base = gfxBank * 0x2000;
+    const maskRaw = this.rom.subarray(base + 0x3800, base + 0x3E48);
+    const maskIndex = this.rom.subarray(base + 0x3F00, base + 0x3FC8);
+    const maskMeta = this._buildMaskMeta(maskIndex, maskRaw);
+    const tiles = new Array(200);
+
+    for (let chip = 0; chip < 200; chip++) {
+      const idxArr = new Uint8Array(256);
+      const bandBase = base + Math.floor(chip / 32) * 0x0800 + (chip % 32) * 8;
+      for (let sy = 0; sy < 8; sy++) {
+        const lineOff = bandBase + sy * 0x0100;
+        const row0 = (sy * 2) * 16;
+        const row1 = row0 + 16;
+        for (let b = 0; b < 8; b++) {
+          const byte = this.rom[lineOff + b];
+          const cL = (byte >> 4) & 0x0F;
+          const cR = byte & 0x0F;
+          const x0 = b * 2;
+          idxArr[row0 + x0] = cL;
+          idxArr[row0 + x0 + 1] = cR;
+          idxArr[row1 + x0] = cL;
+          idxArr[row1 + x0 + 1] = cR;
+        }
+      }
+      tiles[chip] = idxArr;
+    }
+
+    const palOffsets = { day: 0x3EA0, dusk: 0x3EC0, night: 0x3EE0 };
+    const palettes = {};
+    for (const timeKey of ["day", "dusk", "night"]) {
+      const palOff = base + palOffsets[timeKey];
+      const pal = new Array(16);
+      for (let c = 0; c < 16; c++) {
+        const b0 = this.rom[palOff + c * 2];
+        const b1 = this.rom[palOff + c * 2 + 1];
+        const g3 = (b0 >> 4) & 7;
+        const b3 = b0 & 7;
+        const r3 = b1 & 7;
+        pal[c] = {
+          r: Math.round(r3 * 255 / 7),
+          g: Math.round(g3 * 255 / 7),
+          b: Math.round(b3 * 255 / 7),
+          rawLabel: `R${r3}G${g3}B${b3}`
+        };
+      }
+      palettes[timeKey] = pal;
+    }
+    return { gfxBank, tiles, maskMeta, palettes };
+  }
+
+  getPickerAtlas(groupIdx, timeKey, cols = 20) {
+    const gfxBank = this.getGfxBankByGroup(groupIdx);
+    const modeTag = (this.profile.version === "MSX1") ? this.msx1PalMode : "msx2";
+    const key = `${gfxBank}:${timeKey}:${modeTag}:${cols}`;
+    if (this.pickerAtlases.has(key)) return this.pickerAtlases.get(key);
+    const decoded = this.decodeBank(gfxBank);
+    const pal = this.getPalette(groupIdx, timeKey);
+    const rows = Math.ceil(200 / cols);
+    const cvs = document.createElement("canvas");
+    cvs.width = cols * 16;
+    cvs.height = rows * 16;
+    const ctx = cvs.getContext("2d");
+    const img = ctx.createImageData(cvs.width, cvs.height);
+    const d = img.data;
+    for (let chip = 0; chip < 200; chip++) {
+      const tile = decoded.tiles[chip];
+      const tx = (chip % cols) * 16;
+      const ty = Math.floor(chip / cols) * 16;
+      for (let py = 0; py < 16; py++) {
+        const dstRow = ((ty + py) * cvs.width + tx) * 4;
+        const srcRow = py * 16;
+        for (let px = 0; px < 16; px++) {
+          const rgb = pal[tile[srcRow + px]];
+          const o = dstRow + px * 4;
+          d[o] = rgb.r;
+          d[o + 1] = rgb.g;
+          d[o + 2] = rgb.b;
+          d[o + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    this.pickerAtlases.set(key, cvs);
+    return cvs;
+  }
+}
+
+/* ============================================================================
+ * 4. SpriteCatalog & SpriteDecoder (MSX1 / MSX2 全カテゴリ共通表現化)
+ * ============================================================================ */
+
+function readAsciiZ(rom, off, len) {
+  let s = "";
+  for (let i = 0; i < len; i++) {
+    const b = rom[off + i];
+    if (b === 0) break;
+    if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
+  }
+  return s.trim();
+}
+
+function buildEnemyMasterReverseMap(rom, profile) {
+  // マップ出現逆引き
+  const spriteUsage = Array.from({ length: 30 }, () => []);
+  const slotToMaps = Array.from({ length: 42 }, () => new Set());
+  for (let mapId = 0; mapId < 33; mapId++) {
+    if (mapId === 0x10 || mapId === 0x12 || mapId === 0x13) continue;
+    let sec = 23;
+    for (let i = 0; i < 23; i++) {
+      if (mapId < rom[profile.enemyBoundTable + i]) { sec = i; break; }
+    }
+    for (let s = 0; s < 5; s++) {
+      const mid = rom[profile.enemyListTable + sec * 5 + s];
+      if (mid !== 0xFF && mid < 42) {
+        slotToMaps[mid].add(MAP_SECTION_LABELS[sec] || `${hex2(mapId)}H`);
+      }
+    }
+  }
+
+  for (let mid = 0; mid < 42; mid++) {
+    const base = profile.monsterMasterTable + mid * 64;
+    const en = readAsciiZ(rom, base + 0x0F, 15);
+    const jp = MONSTER_JP_NAMES[mid] || en || `#${hex2(mid)}H`;
+    const flg = rom[base + 0x21];
+    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
+    const str = rom[base + 0x2C];
+    const agi = rom[base + 0x2D];
+    const atk = rom[base + 0x2E];
+    const def = rom[base + 0x2F];
+    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
+    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
+    const reach = rom[base + 0x3D];
+    const aux = rom[base + 0x3E];
+    const defByte = rom[base + 0x3F];
+    const defId = defByte & 0x7F;
+    if (defId < 30) {
+      spriteUsage[defId].push({
+        mid, jp, en, hp, str, agi, atk, def, exp, gold, reach, flg,
+        isLarge: (defByte & 0x80) !== 0,
+        isNpc: aux === 0xFF,
+        isGood: (flg & 0x40) !== 0 && aux !== 0xFF,
+        maps: Array.from(slotToMaps[mid])
+      });
+    }
+  }
+  return spriteUsage;
+}
+
+function decode1bpp16x16Bits(rom, off) {
+  const bits = new Uint8Array(256);
+  for (let q = 0; q < 4; q++) {
+    const qx = (q >> 1) * 8;
+    const qy = (q & 1) * 8;
+    for (let sy = 0; sy < 8; sy++) {
+      const b = rom[off + q * 8 + sy];
+      const rowOff = (qy + sy) * 16 + qx;
+      for (let sx = 0; sx < 8; sx++) {
+        if ((b >> (7 - sx)) & 1) bits[rowOff + sx] = 1;
+      }
+    }
+  }
+  return bits;
+}
+
+function buildSpriteCatalog(rom, profile) {
+  const isMsx2 = (profile.version === "MSX2");
+  const enemyMaster = buildEnemyMasterReverseMap(rom, profile);
+
+  // 1. バンク15内の各種テーブル検出
+  let msx1WeaponTbl = null;
+  let msx1EnemyTbl = null;
+  let msx1BulletCols = null;
+  let msx1FixedOff = 0x1F1C7;
+
+  let msx2EnemyTbl = null;
+  let msx2WeaponPages = null;
+  let msx2FixedColOff = 0x1F5E7;
+  let msx2FixedPatOff = 0x1F5F7;
+
+  if (!isMsx2) {
+    const wPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x0E,0x00, 0x0F,0x00, 0x0E,0x01, 0x0A,0x01, 0x0F,0x01]);
+    if (wPos >= 0x1E000) {
+      msx1WeaponTbl = [];
+      for (let i = 0; i < 14; i++) {
+        msx1WeaponTbl.push([rom[wPos + i * 2], rom[wPos + i * 2 + 1]]);
+      }
+    } else {
+      msx1WeaponTbl = MSX1_WEAPON_FALLBACK;
+    }
+
+    const ePos = findBytesSeq(rom, 0x1E000, 0x20000, [0x08,0x01,0x00,0x00, 0x09,0x01,0x00,0x03, 0x07,0x01,0x00,0x06]);
+    if (ePos >= 0x1E000) {
+      msx1EnemyTbl = [];
+      for (let i = 0; i < 30; i++) {
+        msx1EnemyTbl.push([rom[ePos + i * 4], rom[ePos + i * 4 + 1], rom[ePos + i * 4 + 2], rom[ePos + i * 4 + 3]]);
+      }
+    } else {
+      msx1EnemyTbl = MSX1_ENEMY_FALLBACK;
+    }
+
+    // 弾色表 (B0CFH)
+    let bcOff = 0x1F0CF;
+    const bRef = findBytesSeq(rom, 0x1F050, 0x1F0CF, [0x21]);
+    if (bRef >= 0 && rom[bRef + 2] === 0xB0) {
+      const addr = rom[bRef + 1] | (rom[bRef + 2] << 8);
+      if (addr >= 0xB0A0 && addr <= 0xB160) bcOff = 0x1E000 + (addr - 0xA000);
+    }
+    msx1BulletCols = Array.from(rom.subarray(bcOff, bcOff + 25));
+
+    const fRef = findBytesSeq(rom, 0x1F180, 0x1F1C7, [0x21]);
+    if (fRef >= 0 && rom[fRef + 2] === 0xB1) {
+      const addr = rom[fRef + 1] | (rom[fRef + 2] << 8);
+      if (addr >= 0xB1A0 && addr <= 0xB240) msx1FixedOff = 0x1E000 + (addr - 0xA000);
+    }
+  } else {
+    // MSX2: 敵定義表 (21 71 DA FD 21 6C DA 直後の 01 lo hi)
+    const sigPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x21, 0x71, 0xDA, 0xFD, 0x21, 0x6C, 0xDA]);
+    let eOff = -1;
+    if (sigPos >= 0) {
+      for (let k = 7; k < 20; k++) {
+        if (rom[sigPos + k] === 0x01) {
+          const addr = rom[sigPos + k + 1] | (rom[sigPos + k + 2] << 8);
+          if (addr >= 0xA000 && addr <= 0xBFC0) {
+            eOff = 0x1E000 + (addr - 0xA000);
+            break;
+          }
+        }
+      }
+    }
+    if (eOff < 0) {
+      eOff = (rom[0x1F9D8] === 0x00 && rom[0x1F9DA] === 0x80 && rom[0x1F9DB] === 0x04) ? 0x1F9D8 : 0x1F9FE;
+    }
+    msx2EnemyTbl = [];
+    for (let i = 0; i < 30; i++) {
+      msx2EnemyTbl.push([rom[eOff + i * 2], rom[eOff + i * 2 + 1]]);
+    }
+
+    // MSX2 固定パターン (0x0E × 16連続)
+    const fpSig = findBytesSeq(rom, 0x1E000, 0x20000, new Array(16).fill(0x0E));
+    if (fpSig >= 0) {
+      let nz = 0;
+      for (let i = 0; i < 32; i++) if (rom[fpSig + 16 + i] !== 0) nz++;
+      if (nz > 0) {
+        msx2FixedColOff = fpSig;
+        msx2FixedPatOff = fpSig + 16;
+      }
+    }
+
+    // MSX2 武器ページ表 (B593H: 固定パターン色表の 54H 手前、14バイトすべて 0..15)
+    let wpOff = msx2FixedColOff - 0x54;
+    let wpOk = (wpOff >= 0x1E000 && wpOff + 14 <= 0x20000);
+    if (wpOk) {
+      for (let i = 0; i < 14; i++) if (rom[wpOff + i] > 0x0F) { wpOk = false; break; }
+    }
+    if (!wpOk) wpOff = 0x1F593;
+    msx2WeaponPages = Array.from(rom.subarray(wpOff, wpOff + 14));
+  }
+
+  // 2. カタログ項目構築
+  const entries = [];
+
+  // (a) プレイヤー 9 構成
+  for (let cfg = 0; cfg < 9; cfg++) {
+    const frames = [];
+    const baseOff = isMsx2 ? (0x2C000 + cfg * 0x480) : (0x48000 + cfg * 0x300);
+    for (let f = 0; f < 12; f++) {
+      const fOff = isMsx2
+        ? (f < 8 ? baseOff + f * 0x60 : baseOff + 0x300 + (f - 8) * 0x60)
+        : (f < 8 ? baseOff + f * 0x40 : baseOff + 0x200 + (f - 8) * 0x40);
+      const dir = (f < 8) ? (f >> 1) : (f - 8);
+      const walk = (f < 8) ? (f & 1) : 0;
+      const pose = (f < 8) ? "歩行" : "攻撃";
+      const dLbl = CHAR_DIR_NAMES[dir];
+      frames.push({
+        frameIdx: f,
+        romOff: fOff,
+        label: `${pose} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
+        shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
+        planes: isMsx2
+          ? [
+              { colOff: fOff, patOff: fOff + 16 },
+              { colOff: fOff + 48, patOff: fOff + 64 }
+            ]
+          : [
+              { patOff: fOff, color: 0x01, blinkColor: 0x06 },
+              { patOff: fOff + 32, color: 0x0F, blinkColor: 0x06 }
+            ]
+      });
+    }
+    entries.push({
+      uid: `player:${cfg}`,
+      cat: "player",
+      id: cfg,
+      hexId: hex2(cfg),
+      name: PLAYER_CONFIG_NAMES[cfg],
+      shortName: PLAYER_CONFIG_SHORT[cfg],
+      w: 16,
+      h: 16,
+      planeCount: 2,
+      maskLowerMode: 0x00,
+      hasDir: true,
+      hasAttack: true,
+      repFrameIdx: 2,
+      baseOff,
+      frames,
+      colorDesc: isMsx2 ? "モード2 ラインカラー (2プレーン OR合成)" : "Plane0=01H(黒), Plane1=0FH(白) / 点滅=06H",
+      note: cfg === 8
+        ? "宇宙服装備時 (D098H=FFH) の専用グラフィック"
+        : `DC9EH=${hex2(cfg)}H (bit2:鎧=${(cfg >> 2) & 1}, bit1:盾=${(cfg >> 1) & 1}, bit0:兜=${cfg & 1})`
+    });
+  }
+
+  // (b) 武器 14 種
+  for (let wIdx = 0; wIdx < 14; wIdx++) {
+    const wNum = wIdx + 1;
+    const frames = [];
+    let baseOff, colorDesc, note;
+    if (!isMsx2) {
+      const [col, page] = msx1WeaponTbl[wIdx];
+      const pageOff = 0x49B00 + ((page >> 1) * 0x100) + ((page & 1) * 0x80);
+      baseOff = pageOff;
+      const pageList = (wNum === 6) ? [page, page + 1] : [page];
+      for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
+        const pg = pageList[pIdx];
+        const pBase = 0x49B00 + ((pg >> 1) * 0x100) + ((pg & 1) * 0x80);
+        const partName = (pageList.length > 1) ? (pIdx === 0 ? "刀身:" : "火球:") : "";
+        for (let d = 0; d < 4; d++) {
+          const fOff = pBase + d * 0x20;
+          const dLbl = WEAPON_DIR_NAMES[d];
+          frames.push({
+            frameIdx: frames.length,
+            romOff: fOff,
+            label: `${partName}${dLbl}向き (頁${hex2(pg)}H)`,
+            shortLabel: pageList.length > 1 ? `${pIdx === 0 ? "剣" : "弾"}${dLbl}` : `${dLbl}`,
+            planes: [{ patOff: fOff, color: col, blinkColor: col }]
+          });
+        }
+      }
+      colorDesc = `単色 ${hex2(col)}H (${MSX1_COLOR_NAMES[col]}) / 頁 ${hex2(page)}H` + (wNum === 6 ? `・${hex2(page + 1)}H` : "");
+      note = (wNum === 6)
+        ? "炎の剣: 頁02H=手元の刀身(D=0CH) / 頁03H=発射される火球(D=0DH〜0FH)"
+        : `武器番号 ${wNum} (頁 ${hex2(page)}H 参照 / 4方向)`;
+    } else {
+      const page = msx2WeaponPages[wIdx];
+      baseOff = 0x7D800 + page * 0xC0;
+      const pageList = (wNum === 6) ? [page, page + 1] : [page];
+      for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
+        const pg = pageList[pIdx];
+        const pBase = 0x7D800 + pg * 0xC0;
+        const partName = (pageList.length > 1) ? (pIdx === 0 ? "刀身:" : "火球:") : "";
+        for (let d = 0; d < 4; d++) {
+          const fOff = pBase + d * 0x30;
+          const dLbl = WEAPON_DIR_NAMES[d];
+          frames.push({
+            frameIdx: frames.length,
+            romOff: fOff,
+            label: `${partName}${dLbl}向き (頁${hex2(pg)}H)`,
+            shortLabel: pageList.length > 1 ? `${pIdx === 0 ? "剣" : "弾"}${dLbl}` : `${dLbl}`,
+            planes: [{ colOff: fOff, patOff: fOff + 16 }]
+          });
+        }
+      }
+      colorDesc = `モード2 ラインカラー (1プレーン / 頁 ${hex2(page)}H` + (wNum === 6 ? `・${hex2(page + 1)}H)` : ")");
+      note = (wNum === 6)
+        ? "炎の剣: 頁02H=手元の刀身(D=0CH) / 頁03H=発射される火球(D=0DH〜0FH)"
+        : `武器番号 ${wNum} (Bank 3EH 7800H + 頁${hex2(page)}H×C0H / 4方向)`;
+    }
+    entries.push({
+      uid: `weapon:${wNum}`,
+      cat: "weapon",
+      id: wNum,
+      hexId: hex2(wNum),
+      name: `${wNum}: ${WEAPON_NAMES[wIdx]}`,
+      shortName: WEAPON_NAMES[wIdx],
+      w: 16,
+      h: 16,
+      planeCount: 1,
+      maskLowerMode: 0xFF,
+      hasDir: true,
+      hasAttack: false,
+      isFlameSword: (wNum === 6),
+      repFrameIdx: 0,
+      baseOff,
+      frames,
+      colorDesc,
+      note
+    });
+  }
+
+  // (c) 敵・NPC 30 定義
+  for (let id = 0; id < 30; id++) {
+    const isLarge = (id >= 0x14);
+    const h = isLarge ? 32 : 16;
+    const users = enemyMaster[id] || [];
+    const repNames = users.map(u => u.jp).join(" / ") || `敵定義 ${hex2(id)}H`;
+
+    let romBank, addr, baseOff, colorDesc;
+    const frames = [];
+
+    if (!isMsx2) {
+      const [c2, c1, addrLo, bankHi] = msx1EnemyTbl[id];
+      addr = ((0x40 + (bankHi & 0x1F)) << 8) | addrLo;
+      romBank = 0x10 + (bankHi >> 5);
+      baseOff = romBank * 0x2000 + (addr - 0x4000);
+      const frameBytes = isLarge ? 128 : 64;
+      const planeBytes = isLarge ? 64 : 32;
+      for (let f = 0; f < 12; f++) {
+        const fOff = (f < 8)
+          ? (baseOff + f * frameBytes)
+          : (baseOff + 8 * frameBytes + (f - 8) * frameBytes);
+        const dir = (f < 8) ? (f >> 1) : (f - 8);
+        const walk = (f < 8) ? (f & 1) : 0;
+        const pose = (f < 8) ? "通常" : "攻撃";
+        const dLbl = CHAR_DIR_NAMES[dir];
+        frames.push({
+          frameIdx: f,
+          romOff: fOff,
+          label: `${pose} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
+          shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
+          planes: isLarge
+            ? [
+                { patOff: fOff, patOffBottom: fOff + 32, color: c1, blinkColor: 0x08 },
+                { patOff: fOff + planeBytes, patOffBottom: fOff + planeBytes + 32, color: c2, blinkColor: 0x08 }
+              ]
+            : [
+                { patOff: fOff, color: c1, blinkColor: 0x08 },
+                { patOff: fOff + planeBytes, color: c2, blinkColor: 0x08 }
+              ]
+        });
+      }
+      colorDesc = `Plane0=${hex2(c1)}H(${MSX1_COLOR_NAMES[c1]}), Plane1=${hex2(c2)}H(${MSX1_COLOR_NAMES[c2]}) / 点滅=08H`;
+    } else {
+      const [addrLo, bankHi] = msx2EnemyTbl[id];
+      addr = ((0x40 + (bankHi & 0x1F)) << 8) | addrLo;
+      romBank = 0x10 + (bankHi >> 5);
+      baseOff = romBank * 0x2000 + (addr - 0x4000);
+      const frameBytes = isLarge ? 0xC0 : 0x60;
+      const planeBytes = isLarge ? 0x60 : 0x30;
+      for (let f = 0; f < 12; f++) {
+        const fOff = (f < 8)
+          ? (baseOff + f * frameBytes)
+          : (baseOff + 8 * frameBytes + (f - 8) * frameBytes);
+        const dir = (f < 8) ? (f >> 1) : (f - 8);
+        const walk = (f < 8) ? (f & 1) : 0;
+        const pose = (f < 8) ? "通常" : "攻撃";
+        const dLbl = CHAR_DIR_NAMES[dir];
+        frames.push({
+          frameIdx: f,
+          romOff: fOff,
+          label: `${pose} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
+          shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
+          planes: isLarge
+            ? [
+                { colOff: fOff, patOff: fOff + 16, colOffBottom: fOff + 48, patOffBottom: fOff + 64 },
+                { colOff: fOff + planeBytes, patOff: fOff + planeBytes + 16, colOffBottom: fOff + planeBytes + 48, patOffBottom: fOff + planeBytes + 64 }
+              ]
+            : [
+                { colOff: fOff, patOff: fOff + 16 },
+                { colOff: fOff + planeBytes, patOff: fOff + planeBytes + 16 }
+              ]
+        });
+      }
+      colorDesc = "モード2 ラインカラー (2プレーン OR合成 / 点滅=0DH)";
+    }
+
+    entries.push({
+      uid: `enemy:${id}`,
+      cat: "enemy",
+      id,
+      hexId: hex2(id),
+      name: `${hex2(id)}H: ${repNames}`,
+      shortName: users[0] ? users[0].jp : `敵${hex2(id)}`,
+      w: 16,
+      h,
+      isLarge,
+      planeCount: 2,
+      maskLowerMode: 0x00,
+      hasDir: true,
+      hasAttack: true,
+      repFrameIdx: 2,
+      romBank,
+      cpuAddr: addr,
+      baseOff,
+      frames,
+      users,
+      colorDesc,
+      note: (isLarge ? "大型 16×32 (bit7=1) / " : "通常 16×16 / ") + `Bank ${hex2(romBank)}H ${hex4(addr)}H`
+    });
+  }
+
+  // (d) 妖精
+  {
+    const baseOff = isMsx2 ? 0x2BF00 : 0x11103;
+    const frames = [];
+    for (let f = 0; f < 2; f++) {
+      const fOff = baseOff + f * 96;
+      frames.push({
+        frameIdx: f,
+        romOff: fOff,
+        label: `羽ばたき ${f}`,
+        shortLabel: `F${f}`,
+        planes: isMsx2
+          ? [
+              { colOff: fOff, patOff: fOff + 16 },
+              { colOff: fOff + 48, patOff: fOff + 64 }
+            ]
+          : [
+              { patOff: fOff, color: 0x03, blinkColor: 0x03 },
+              { patOff: fOff + 32, color: 0x0B, blinkColor: 0x0B },
+              { patOff: fOff + 64, color: 0x07, blinkColor: 0x07 }
+            ]
+      });
+    }
+    entries.push({
+      uid: "fairy:0",
+      cat: "fairy",
+      id: 0,
+      hexId: "00",
+      name: "妖精",
+      shortName: "妖精",
+      w: 16,
+      h: 16,
+      planeCount: isMsx2 ? 2 : 3,
+      maskLowerMode: 0x00,
+      hasDir: false,
+      hasAttack: false,
+      baseOff,
+      frames,
+      colorDesc: isMsx2 ? "モード2 ラインカラー (2プレーン OR合成)" : "3プレーン: 03H(明緑) / 0BH(明黄) / 07H(シアン)",
+      note: isMsx2 ? "Bank 15H 5F00H–5FBFH (2コマ×96B)" : "Bank 08H 9103H–91C2H (2コマ×3プレーン×32B)"
+    });
+  }
+
+  // (e) 弾・エフェクト 25 種（敵スプライト 05H〜1DH と 1対1対応: リーチ4以上=遠距離弾 / リーチ1〜3=近接攻撃エフェクト）
+  for (let id = 0; id < 25; id++) {
+    const enemyDefId = id + 5;
+    const users = enemyMaster[enemyDefId] || [];
+    const isRanged = users.some(u => u.reach >= 4);
+    const kindTag = isRanged ? "遠距離弾" : "近接効果";
+    const bossExtra = (id === 1) ? "＋ガイザック弾" : "";
+    const repNames = users.map(u => u.jp).join(" / ") || `敵スプライト ${hex2(enemyDefId)}H`;
+    const baseOff = isMsx2 ? (0x2EC00 + id * 0xC0) : (0x28000 + id * 128);
+    const frames = [];
+    const col = !isMsx2 ? (msx1BulletCols[id] || 0x0F) : 0;
+    for (let f = 0; f < 4; f++) {
+      const fOff = isMsx2 ? (baseOff + f * 48) : (baseOff + f * 32);
+      const dLbl = WEAPON_DIR_NAMES[f];
+      frames.push({
+        frameIdx: f,
+        romOff: fOff,
+        label: `${dLbl}向き (コマ${f})`,
+        shortLabel: `${dLbl}`,
+        planes: isMsx2
+          ? [{ colOff: fOff, patOff: fOff + 16 }]
+          : [{ patOff: fOff, color: col, blinkColor: col }]
+      });
+    }
+    entries.push({
+      uid: `bullet:${id}`,
+      cat: "bullet",
+      id,
+      hexId: hex2(id),
+      enemyDefId,
+      users,
+      isRanged,
+      kindTag: kindTag + bossExtra,
+      name: `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
+      shortName: users[0] ? users[0].jp : `弾${hex2(id)}`,
+      w: 16,
+      h: 16,
+      planeCount: 1,
+      maskLowerMode: 0xFF,
+      hasDir: true,
+      hasAttack: false,
+      baseOff,
+      frames,
+      colorDesc: isMsx2 ? "モード2 ラインカラー (1プレーン / コマ別16B色)" : `単色 ${hex2(col)}H (${MSX1_COLOR_NAMES[col]}) [B0CFH+${id}]`,
+      note: `${ isRanged ? "遠距離飛び道具(リーチ4以上)" : "近接攻撃エフェクト(リーチ1〜3)" }${ id === 1 ? " / ガイザック戦攻撃弾(40F4H)" : "" } / 敵スプライト ${hex2(enemyDefId)}H`
+    });
+  }
+
+  // (f) ヒットエフェクト（固定パターン D=06H）
+  {
+    const baseOff = isMsx2 ? msx2FixedColOff : msx1FixedOff;
+    entries.push({
+      uid: "fixed:0",
+      cat: "fixed",
+      id: 0,
+      hexId: "00",
+      name: "ヒットエフェクト（ダメージ表示）",
+      shortName: "ヒット",
+      w: 16,
+      h: 16,
+      planeCount: 1,
+      maskLowerMode: 0xFF,
+      hasDir: false,
+      hasAttack: false,
+      baseOff,
+      frames: [{
+        frameIdx: 0,
+        romOff: baseOff,
+        label: "ヒットエフェクト",
+        shortLabel: "HIT",
+        planes: isMsx2
+          ? [{ colOff: msx2FixedColOff, patOff: msx2FixedPatOff }]
+          : [{ patOff: msx1FixedOff, color: 0x0F, blinkColor: 0x0F }]
+      }],
+      colorDesc: isMsx2 ? "モード2 色0EH固定 × 16行 (1プレーン)" : "単色 0FH (白 / 1プレーン)",
+      note: isMsx2
+        ? `Bank 0FH 色=${hex4(0xA000 + (msx2FixedColOff - 0x1E000))}H / 模様=${hex4(0xA000 + (msx2FixedPatOff - 0x1E000))}H`
+        : `Bank 0FH ${hex4(0xA000 + (msx1FixedOff - 0x1E000))}H (32B)`
+    });
+  }
+
+  return entries;
+}
+
+// 16×16×Plane数 を RGBA 配列 (w*h*4) および色インデックス配列 (-1=透明, 0..15) へ展開
+function decodeSpriteFramePixels(rom, profile, entry, frame, palette, opts = {}) {
+  const isMsx2 = (profile.version === "MSX2");
+  const blink = !!opts.blink;
+  const onlyPlane = (opts.onlyPlane !== undefined) ? opts.onlyPlane : -1;
+  const w = entry.w;
+  const h = entry.h;
+  const segCount = h / 16; // 1 or 2
+
+  const idxOut = new Int8Array(w * h).fill(-1);
+  const rgba = new Uint8ClampedArray(w * h * 4);
+
+  for (let seg = 0; seg < segCount; seg++) {
+    const yBase = seg * 16;
+    if (!isMsx2) {
+      // MSX1: Plane 0 (前面) → Plane 1 → Plane 2 の順で先勝ち
+      const pStart = (onlyPlane >= 0) ? onlyPlane : 0;
+      const pEnd = (onlyPlane >= 0) ? onlyPlane : (frame.planes.length - 1);
+      for (let p = pStart; p <= pEnd; p++) {
+        const pl = frame.planes[p];
+        if (!pl) continue;
+        const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
+        if (patOff === undefined) continue;
+        const bits = decode1bpp16x16Bits(rom, patOff);
+        const c = blink ? (pl.blinkColor ?? pl.color) : pl.color;
+        for (let py = 0; py < 16; py++) {
+          const dstRow = (yBase + py) * 16;
+          const srcRow = py * 16;
+          for (let px = 0; px < 16; px++) {
+            if (bits[srcRow + px] && idxOut[dstRow + px] < 0) {
+              idxOut[dstRow + px] = c;
+            }
+          }
+        }
+      }
+    } else {
+      // MSX2: ラインカラー + OR 合成 (CC=1)
+      if (onlyPlane >= 0) {
+        const pl = frame.planes[onlyPlane];
+        if (pl) {
+          const colOff = (seg === 0) ? pl.colOff : pl.colOffBottom;
+          const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
+          if (colOff !== undefined && patOff !== undefined) {
+            const bits = decode1bpp16x16Bits(rom, patOff);
+            for (let py = 0; py < 16; py++) {
+              const c = blink ? 0x0D : (rom[colOff + py] & 0x0F);
+              const dstRow = (yBase + py) * 16;
+              const srcRow = py * 16;
+              for (let px = 0; px < 16; px++) {
+                if (bits[srcRow + px]) idxOut[dstRow + px] = c;
+              }
+            }
+          }
+        }
+      } else if (frame.planes.length === 1) {
+        const pl = frame.planes[0];
+        const colOff = (seg === 0) ? pl.colOff : pl.colOffBottom;
+        const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
+        const bits = decode1bpp16x16Bits(rom, patOff);
+        for (let py = 0; py < 16; py++) {
+          const c = blink ? 0x0D : (rom[colOff + py] & 0x0F);
+          const dstRow = (yBase + py) * 16;
+          const srcRow = py * 16;
+          for (let px = 0; px < 16; px++) {
+            if (bits[srcRow + px]) idxOut[dstRow + px] = c;
+          }
+        }
+      } else {
+        const pl0 = frame.planes[0];
+        const pl1 = frame.planes[1];
+        const col0 = (seg === 0) ? pl0.colOff : pl0.colOffBottom;
+        const pat0 = (seg === 0) ? pl0.patOff : pl0.patOffBottom;
+        const col1 = (seg === 0) ? pl1.colOff : pl1.colOffBottom;
+        const pat1 = (seg === 0) ? pl1.patOff : pl1.patOffBottom;
+        const b0 = decode1bpp16x16Bits(rom, pat0);
+        const b1 = decode1bpp16x16Bits(rom, pat1);
+        for (let py = 0; py < 16; py++) {
+          const c0 = blink ? 0x0D : (rom[col0 + py] & 0x0F);
+          const c1 = blink ? 0x0D : (rom[col1 + py] & 0x0F);
+          const dstRow = (yBase + py) * 16;
+          const srcRow = py * 16;
+          for (let px = 0; px < 16; px++) {
+            const v0 = b0[srcRow + px];
+            const v1 = b1[srcRow + px];
+            if (v0 && v1) idxOut[dstRow + px] = (c0 | c1) & 0x0F;
+            else if (v0) idxOut[dstRow + px] = c0;
+            else if (v1) idxOut[dstRow + px] = c1;
+          }
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < w * h; i++) {
+    const ci = idxOut[i];
+    if (ci < 0) continue;
+    const rgb = palette[ci] || { r: 255, g: 0, b: 255 };
+    const o = i * 4;
+    rgba[o] = rgb.r;
+    rgba[o + 1] = rgb.g;
+    rgba[o + 2] = rgb.b;
+    rgba[o + 3] = 255;
+  }
+
+  return { idxOut, rgba, w, h };
+}
+
+/* ============================================================================
+ * 5. アプリケーション状態・描画・アニメ制御
+ * ============================================================================ */
+
+const state = {
+  rom: null,
+  profile: null,
+  fileName: "",
+  bgCache: null,
+  catalog: [],
+
+  cat: "all",           // "all" | "player" | "weapon" | "enemy" | "fairy" | "bullet" | "fixed"
+  layoutMode: "rep",    // "rep" | "frames"
+  zoom: "1",            // "0.5" | "1" | "1.5" | "2"
+  bgMode: "checker-light", // "checker-light" | "checker-dark" | "black" | "gray" | "green"
+
+  ovBox: true,
+  ovGrid: false,
+  ovLabel: true,
+  blink: false,
+
+  msx1PalMode: "tms9918",
+  msx2GfxGroup: 0,
+  msx2TimeKey: "day",
+
+  selectedUid: "player:0",
+  selectedFrameIdx: 2,
+  hoverSlot: null,
+
+  // プレビュー＆アニメ
+  previewScale: 4,
+  animPlaying: false,
+  animMode: "walk",     // "walk" | "spin" | "all"
+  animSpeed: 180,
+  animTimerId: null,
+  animStep: 0,
+  dir: 1,               // キャラ既定は 1 (下向き=正面)
+  poseAttack: false,
+
+  // 背景マスクテスト
+  maskEnable: true,
+  maskBankGroup: 0,
+  maskTileChip: 0x00,
+  maskFloorChip: -1,    // -1: 無地(M=00H) / 0..199: BGチップ
+  maskPos: "full",      // "head" | "full" | "foot"
+  maskOverlay: false,
+
+  lastMasterUid: "",
+  lastPickerSig: "",
+  slots: []             // { entry, frameIdx, x, y, w, h }
+};
+
+const CAT_LABELS = {
+  all: "すべて",
+  player: "プレイヤー",
+  weapon: "武器",
+  enemy: "敵/NPC",
+  fairy: "妖精",
+  bullet: "弾・効果",
+  fixed: "ヒット"
+};
+
+function getCurrentPalette() {
+  if (!state.bgCache) return [];
+  if (state.profile.version === "MSX1") {
+    return state.bgCache.getRawMsx1Palette();
+  }
+  return state.bgCache.getPalette(state.msx2GfxGroup, state.msx2TimeKey);
+}
+
+function getSelectedEntry() {
+  return state.catalog.find(e => e.uid === state.selectedUid) || state.catalog[0] || null;
+}
+
+function getSelectedFrame(entry) {
+  if (!entry) return null;
+  const idx = Math.max(0, Math.min(entry.frames.length - 1, state.selectedFrameIdx));
+  return entry.frames[idx];
+}
+
+function paintBgRect(ctx, x, y, w, h, bgMode) {
+  if (bgMode === "black") {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(x, y, w, h);
+  } else if (bgMode === "gray") {
+    ctx.fillStyle = "#5a6270";
+    ctx.fillRect(x, y, w, h);
+  } else if (bgMode === "green") {
+    ctx.fillStyle = "#186828";
+    ctx.fillRect(x, y, w, h);
+  } else {
+    // 市松模様（8px単位：市松(明) / 市松(暗)）
+    const isLight = (bgMode === "checker-light");
+    const cOdd = isLight ? "#4e5668" : "#242838";
+    const cEven = isLight ? "#626c82" : "#383e54";
+    const step = 8;
+    for (let yy = 0; yy < h; yy += step) {
+      for (let xx = 0; xx < w; xx += step) {
+        const odd = (((xx / step) + (yy / step)) & 1) !== 0;
+        ctx.fillStyle = odd ? cOdd : cEven;
+        ctx.fillRect(x + xx, y + yy, Math.min(step, w - xx), Math.min(step, h - yy));
+      }
+    }
+  }
+}
+
+const offSpriteCanvas = document.createElement("canvas");
+const offMaskCompCanvas = document.createElement("canvas");
+const offMaskSprCanvas = document.createElement("canvas");
+function drawDecodedSprite(ctx, decoded, dx, dy) {
+  if (offSpriteCanvas.width !== decoded.w || offSpriteCanvas.height !== decoded.h) {
+    offSpriteCanvas.width = decoded.w;
+    offSpriteCanvas.height = decoded.h;
+  }
+  const octx = offSpriteCanvas.getContext("2d");
+  const img = new ImageData(decoded.rgba, decoded.w, decoded.h);
+  octx.putImageData(img, 0, 0);
+  ctx.drawImage(offSpriteCanvas, dx, dy);
+}
+
+/* ---------- 一覧シート描画 ---------- */
+
+const SHEET_SPR_SCALE = 2; // 一覧上は実機16×16を2倍(32×32)描画
+
+function getSheetAvailWidth() {
+  const vp = $("viewport");
+  const rawW = (vp && vp.clientWidth > 0) ? (vp.clientWidth - 22) : 540;
+  const zoomFactor = Number(state.zoom) || 1;
+  return Math.max(220, Math.floor(rawW / zoomFactor));
+}
+
+function buildSheetLayout() {
+  const entries = (state.cat === "all")
+    ? state.catalog
+    : state.catalog.filter(e => e.cat === state.cat);
+
+  const slots = [];
+  const headers = [];
+  const pad = 4;
+  const gapX = 2;
+  const labelH = state.ovLabel ? 12 : 0;
+  const gapY = state.ovLabel ? 14 : 3;
+  const maxWidth = getSheetAvailWidth();
+
+  if (state.layoutMode === "rep") {
+    const groups = (state.cat === "all")
+      ? ["player", "weapon", "enemy", "fairy", "bullet", "fixed"]
+      : [state.cat];
+
+    let curY = pad;
+    let maxRight = pad + 160;
+    for (const gCat of groups) {
+      const list = entries.filter(e => e.cat === gCat);
+      if (list.length === 0) continue;
+      if (state.cat === "all") {
+        headers.push({ text: `[${CAT_LABELS[gCat]}] (${list.length}種)`, x: pad, y: curY });
+        curY += 14;
+      }
+      let curX = pad;
+      let rowMaxH = 0;
+      for (const ent of list) {
+        const sw = ent.w * SHEET_SPR_SCALE;
+        const sh = ent.h * SHEET_SPR_SCALE;
+        const cellW = sw + 2;
+        if (curX > pad && curX + cellW + pad > maxWidth) {
+          curX = pad;
+          curY += rowMaxH + gapY;
+          rowMaxH = 0;
+        }
+        const fIdx = ent.repFrameIdx ?? 0;
+        slots.push({
+          entry: ent,
+          frameIdx: fIdx,
+          x: curX + 1,
+          y: curY,
+          w: sw,
+          h: sh,
+          boxX: curX,
+          boxY: curY,
+          boxW: cellW,
+          boxH: sh,
+          label: ent.hexId
+        });
+        if (sh > rowMaxH) rowMaxH = sh;
+        if (curX + cellW + pad > maxRight) maxRight = curX + cellW + pad;
+        curX += cellW + gapX;
+      }
+      curY += rowMaxH + gapY + 2;
+    }
+    return { width: Math.max(maxWidth, maxRight), height: Math.max(120, curY), slots, headers };
+  }
+
+  // 全コマ展開モード：表示幅に合わせてコマも折り返し配置
+  let curY = pad;
+  let maxRight = Math.max(260, maxWidth);
+  const labelColW = 96;
+  for (const ent of entries) {
+    if (state.cat === "all" && ent.id === 0 && ent.cat !== "player") {
+      curY += 4;
+    }
+    const sw = ent.w * SHEET_SPR_SCALE;
+    const sh = ent.h * SHEET_SPR_SCALE;
+    const cellW = sw + 2;
+    headers.push({
+      text: `${ent.hexId} ${ent.shortName}`,
+      x: pad,
+      y: curY + Math.floor((sh - 11) / 2)
+    });
+    let curX = pad + labelColW;
+    for (let f = 0; f < ent.frames.length; f++) {
+      if (curX > pad + labelColW && curX + cellW + pad > maxWidth) {
+        curX = pad + labelColW;
+        curY += sh + gapY;
+      }
+      slots.push({
+        entry: ent,
+        frameIdx: f,
+        x: curX + 1,
+        y: curY,
+        w: sw,
+        h: sh,
+        boxX: curX,
+        boxY: curY,
+        boxW: cellW,
+        boxH: sh,
+        label: ent.frames[f].shortLabel
+      });
+      if (curX + cellW + pad > maxRight) maxRight = curX + cellW + pad;
+      curX += cellW + gapX;
+    }
+    curY += sh + gapY + (labelH ? 0 : 1);
+  }
+  return { width: maxRight, height: Math.max(120, curY), slots, headers };
+}
+
+function drawDecodedSpriteScaled(ctx, decoded, dx, dy, scale) {
+  if (offSpriteCanvas.width !== decoded.w || offSpriteCanvas.height !== decoded.h) {
+    offSpriteCanvas.width = decoded.w;
+    offSpriteCanvas.height = decoded.h;
+  }
+  offSpriteCanvas.getContext("2d").putImageData(new ImageData(decoded.rgba, decoded.w, decoded.h), 0, 0);
+  ctx.drawImage(offSpriteCanvas, 0, 0, decoded.w, decoded.h, dx, dy, decoded.w * scale, decoded.h * scale);
+}
+
+function renderSheet() {
+  if (!state.rom) return;
+
+  const layout = buildSheetLayout();
+  state.slots = layout.slots;
+
+  const canvas = $("sheetCanvas");
+  if (canvas.width !== layout.width || canvas.height !== layout.height) {
+    canvas.width = layout.width;
+    canvas.height = layout.height;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  paintBgRect(ctx, 0, 0, canvas.width, canvas.height, state.bgMode);
+
+  const pal = getCurrentPalette();
+
+  // セクション／行見出し（毎回 textAlign を left へ明示リセット）
+  ctx.save();
+  ctx.font = "bold 11px monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  for (const h of layout.headers) {
+    ctx.fillStyle = "rgba(0,0,0,0.75)";
+    ctx.fillText(h.text, h.x + 1, h.y + 1);
+    ctx.fillStyle = "#30d0ff";
+    ctx.fillText(h.text, h.x, h.y);
+  }
+  ctx.restore();
+
+  // 各スプライトコマ描画（2倍ピクセル）
+  for (const sl of layout.slots) {
+    const fr = sl.entry.frames[sl.frameIdx];
+    const dec = decodeSpriteFramePixels(state.rom, state.profile, sl.entry, fr, pal, { blink: state.blink });
+
+    if (state.ovBox) {
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sl.x - 0.5, sl.y - 0.5, sl.w + 1, sl.h + 1);
+    }
+    drawDecodedSpriteScaled(ctx, dec, sl.x, sl.y, SHEET_SPR_SCALE);
+
+    if (state.ovGrid) {
+      const gStep = 8 * SHEET_SPR_SCALE;
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sl.x + gStep + 0.5, sl.y);
+      ctx.lineTo(sl.x + gStep + 0.5, sl.y + sl.h);
+      for (let gy = gStep; gy < sl.h; gy += gStep) {
+        ctx.moveTo(sl.x, sl.y + gy + 0.5);
+        ctx.lineTo(sl.x + sl.w, sl.y + gy + 0.5);
+      }
+      ctx.stroke();
+    }
+
+    if (state.ovLabel) {
+      ctx.font = "10px monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const lx = sl.x + sl.w / 2;
+      const ly = sl.y + sl.h + 1;
+      ctx.fillStyle = "rgba(0,0,0,0.75)";
+      ctx.fillText(sl.label, lx + 1, ly + 1);
+      ctx.fillStyle = "#e0ecff";
+      ctx.fillText(sl.label, lx, ly);
+    }
+  }
+
+  applySheetZoom();
+  updateSheetHeader(layout);
+}
+
+function applySheetZoom() {
+  const canvas = $("sheetCanvas");
+  if (!canvas.width || !canvas.height) return;
+  const scale = Number(state.zoom) || 1;
+  canvas.style.width = Math.max(1, Math.round(canvas.width * scale)) + "px";
+  canvas.style.height = Math.max(1, Math.round(canvas.height * scale)) + "px";
+  updateSlotCursors();
+}
+
+function updateSlotCursors() {
+  const canvas = $("sheetCanvas");
+  const selEl = $("slotSelected");
+  const hovEl = $("slotHover");
+  if (!canvas.width || !canvas.height) {
+    selEl.style.display = "none";
+    hovEl.style.display = "none";
+    return;
+  }
+  const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
+  const scaleY = (parseFloat(canvas.style.height) || canvas.height) / canvas.height;
+
+  const place = (el, slot) => {
+    if (!slot) { el.style.display = "none"; return; }
+    el.style.left = Math.round(slot.x * scaleX) - 2 + "px";
+    el.style.top = Math.round(slot.y * scaleY) - 2 + "px";
+    el.style.width = Math.round(slot.w * scaleX) + 4 + "px";
+    el.style.height = Math.round(slot.h * scaleY) + 4 + "px";
+    el.style.display = "block";
+  };
+
+  let selSlot = state.slots.find(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx)
+             || state.slots.find(s => s.entry.uid === state.selectedUid)
+             || null;
+  place(selEl, selSlot);
+  place(hovEl, (state.hoverSlot && state.hoverSlot !== selSlot) ? state.hoverSlot : null);
+}
+
+function scrollSelectedSlotIntoView() {
+  const viewport = $("viewport");
+  const canvas = $("sheetCanvas");
+  if (!viewport || !canvas || !canvas.width || !canvas.height) return;
+
+  const selSlot = state.slots.find(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx)
+               || state.slots.find(s => s.entry.uid === state.selectedUid)
+               || null;
+  if (!selSlot) return;
+
+  const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
+  const scaleY = (parseFloat(canvas.style.height) || canvas.height) / canvas.height;
+
+  const vpRect = viewport.getBoundingClientRect();
+  const canvasRect = canvas.getBoundingClientRect();
+
+  const vpTop = vpRect.top + viewport.clientTop;
+  const vpBottom = vpTop + viewport.clientHeight;
+  const vpLeft = vpRect.left + viewport.clientLeft;
+  const vpRight = vpLeft + viewport.clientWidth;
+
+  const sTop = canvasRect.top + selSlot.boxY * scaleY;
+  const sBottom = canvasRect.top + (selSlot.boxY + selSlot.boxH + (state.ovLabel ? 13 : 2)) * scaleY;
+  const sLeft = canvasRect.left + selSlot.boxX * scaleX;
+  const sRight = canvasRect.left + (selSlot.boxX + selSlot.boxW) * scaleX;
+
+  const marginTop = Math.max(14, Math.round(18 * scaleY));
+  const marginBottom = Math.max(8, Math.round(6 * scaleY));
+  const marginX = Math.max(8, Math.round(6 * scaleX));
+
+  if (sTop - marginTop < vpTop) {
+    viewport.scrollTop = Math.max(0, viewport.scrollTop + (sTop - marginTop - vpTop));
+  } else if (sBottom + marginBottom > vpBottom) {
+    viewport.scrollTop += (sBottom + marginBottom - vpBottom);
+  }
+
+  if (sLeft - marginX < vpLeft) {
+    viewport.scrollLeft = Math.max(0, viewport.scrollLeft + (sLeft - marginX - vpLeft));
+  } else if (sRight + marginX > vpRight) {
+    viewport.scrollLeft += (sRight + marginX - vpRight);
+  }
+}
+
+function updateSheetHeader(layout) {
+  const ent = getSelectedEntry();
+  const catName = CAT_LABELS[state.cat] || state.cat;
+  const modeName = (state.layoutMode === "rep") ? "代表一覧" : "全コマ展開";
+  $("sheetTitle").textContent = `${catName} [${modeName}] (${layout.slots.length}コマ)` + (ent ? ` / 選択: ${ent.name}` : "");
+  $("sheetDim").textContent = `${layout.width}×${layout.height}px`;
+}
+
+/* ---------- 拡大プレビュー・アニメーション・プレーン分解 ---------- */
+
+function renderPreviewAndDetails() {
+  if (!state.rom) return;
+  const ent = getSelectedEntry();
+  if (!ent) return;
+  const fr = getSelectedFrame(ent);
+  const pal = getCurrentPalette();
+
+  // プレビュー背景
+  const pvCanvas = $("previewCanvas");
+  const scale = state.previewScale;
+  pvCanvas.width = ent.w * scale;
+  pvCanvas.height = ent.h * scale;
+  const ctx = pvCanvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  paintBgRect(ctx, 0, 0, pvCanvas.width, pvCanvas.height, state.bgMode);
+
+  const dec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, pal, { blink: state.blink });
+  if (offSpriteCanvas.width !== dec.w || offSpriteCanvas.height !== dec.h) {
+    offSpriteCanvas.width = dec.w;
+    offSpriteCanvas.height = dec.h;
+  }
+  offSpriteCanvas.getContext("2d").putImageData(new ImageData(dec.rgba, dec.w, dec.h), 0, 0);
+  ctx.drawImage(offSpriteCanvas, 0, 0, dec.w, dec.h, 0, 0, pvCanvas.width, pvCanvas.height);
+
+  if (state.ovGrid) {
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(8 * scale + 0.5, 0);
+    ctx.lineTo(8 * scale + 0.5, pvCanvas.height);
+    for (let y = 8; y < ent.h; y += 8) {
+      ctx.moveTo(0, y * scale + 0.5);
+      ctx.lineTo(pvCanvas.width, y * scale + 0.5);
+    }
+    ctx.stroke();
+  }
+
+  const pvTxt = `コマ ${fr.frameIdx + 1}/${ent.frames.length} (${fr.label})`;
+  $("pvFrameTxt").textContent = pvTxt;
+  $("pvFrameTxt").title = pvTxt;
+
+  // 方向・攻撃ボタン同期（高さを維持するため visibility で制御）
+  $("dirRow").style.visibility = ent.hasDir ? "visible" : "hidden";
+  $("btnPoseAttack").style.visibility = ent.hasAttack ? "visible" : "hidden";
+  const dirNames = (ent.cat === "weapon" || ent.cat === "bullet")
+    ? WEAPON_DIR_NAMES
+    : CHAR_DIR_NAMES;
+  document.querySelectorAll("#dirSeg button").forEach(b => {
+    const d = Number(b.dataset.dir);
+    b.textContent = dirNames[d];
+    b.title = (ent.cat === "weapon")
+      ? `武器向き: ${dirNames[d]}`
+      : (ent.cat === "bullet" ? `方向インデックス: ${d}` : `キャラ向き: ${dirNames[d]} (E=${hex2(d * 2)}H)`);
+  });
+  if (ent.hasDir) {
+    document.querySelectorAll("#dirSeg button").forEach(b => {
+      b.classList.toggle("active", Number(b.dataset.dir) === state.dir);
+    });
+    $("btnPoseAttack").classList.toggle("active", state.poseAttack);
+  }
+
+  // プレーン分解表示（大型時は1x、通常時は2xで固定高48pxに収める）
+  const strip = $("planeStrip");
+  strip.innerHTML = "";
+  const pScale = (ent.h > 16) ? 1 : 2;
+  for (let p = 0; p < fr.planes.length; p++) {
+    const item = document.createElement("div");
+    item.className = "plane-item";
+    const c = document.createElement("canvas");
+    c.width = ent.w * pScale;
+    c.height = ent.h * pScale;
+    const pctx = c.getContext("2d");
+    pctx.imageSmoothingEnabled = false;
+    pctx.fillStyle = "#080c18";
+    pctx.fillRect(0, 0, c.width, c.height);
+    const pDec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, pal, { blink: state.blink, onlyPlane: p });
+    offSpriteCanvas.width = pDec.w;
+    offSpriteCanvas.height = pDec.h;
+    offSpriteCanvas.getContext("2d").putImageData(new ImageData(pDec.rgba, pDec.w, pDec.h), 0, 0);
+    pctx.drawImage(offSpriteCanvas, 0, 0, pDec.w, pDec.h, 0, 0, c.width, c.height);
+
+    const lbl = document.createElement("span");
+    if (state.profile.version === "MSX1") {
+      const col = state.blink ? (fr.planes[p].blinkColor ?? fr.planes[p].color) : fr.planes[p].color;
+      lbl.textContent = `P${p}:${hex2(col)}H`;
+    } else {
+      lbl.textContent = (fr.planes.length > 1) ? `P${p}(CC=${p})` : "P0";
+    }
+    item.appendChild(c);
+    item.appendChild(lbl);
+    strip.appendChild(item);
+  }
+
+  // 詳細テーブル
+  const setTxt = (id, t) => { const el = $(id); el.textContent = t; el.title = t; };
+  $("si_catBadge").textContent = CAT_LABELS[ent.cat] || ent.cat;
+  setTxt("si_name", ent.name);
+  setTxt("si_idFrame", `ID=${ent.hexId}H / ${fr.label}`);
+  setTxt("si_size", `${ent.w}×${ent.h}px / ${fr.planes.length}プレーン` + (state.profile.version === "MSX2" && fr.planes.length === 2 ? " (OR合成)" : ""));
+  const bankNum = Math.floor(fr.romOff / 0x2000);
+  const bankOff = fr.romOff % 0x2000;
+  setTxt("si_rom", `Bank ${bankNum} (${hex2(bankNum)}H) +${hex4(bankOff)}H (ROM ${hex5(fr.romOff)}H)`);
+
+  if (state.profile.version === "MSX2") {
+    const p0 = fr.planes[0];
+    const lineCols = Array.from(state.rom.subarray(p0.colOff, p0.colOff + 16), b => hex2(b & 0x0F)).join(" ");
+    setTxt("si_color", `P0行色: ${lineCols}`);
+  } else {
+    setTxt("si_color", ent.colorDesc);
+  }
+  setTxt("si_note", ent.note);
+
+  renderMasterPanel(ent);
+  renderMaskTest();
+}
+
+function syncDirAndPoseFromFrame(ent, frameIdx) {
+  if (!ent || !ent.hasDir) return;
+  if (ent.cat === "weapon" || ent.cat === "bullet") {
+    state.dir = frameIdx % 4;
+  } else {
+    state.dir = (frameIdx < 8) ? (frameIdx >> 1) : (frameIdx - 8);
+    state.poseAttack = (frameIdx >= 8);
+  }
+}
+
+function renderMasterPanel(ent) {
+  if (state.lastMasterUid === ent.uid) return;
+  state.lastMasterUid = ent.uid;
+  const box = $("masterContent");
+  box.innerHTML = "";
+  if (ent.cat === "enemy" || ent.cat === "bullet") {
+    const isBullet = (ent.cat === "bullet");
+    const hasBulletPair = isBullet || (ent.id >= 5);
+    const bulletHex = isBullet ? ent.hexId : hex2(ent.id - 5);
+    const enemyHex = isBullet ? hex2(ent.enemyDefId) : ent.hexId;
+    const isRanged = ent.users.some(u => u.reach >= 4);
+    const kindLbl = isRanged ? "遠距離弾" : "近接効果";
+    const bossLbl = (bulletHex === "01") ? "＋ガイザック弾" : "";
+    $("masterWinTitle").textContent = isBullet
+      ? `弾・効果 ${bulletHex}H［${kindLbl}${bossLbl}］（敵スプライト ${enemyHex}H 用）（クリックで本体へ）`
+      : (hasBulletPair
+          ? `敵スプライト ${enemyHex}H（弾・効果 ${bulletHex}H［${kindLbl}］）（クリックで弾へ）`
+          : `敵/NPCスプライト ${enemyHex}H（攻撃・弾なし）`);
+    $("masterWinSub").textContent = `該当 ${ent.users.length}種`;
+    if (ent.users.length === 0) {
+      box.innerHTML = `<div class="note">このスプライトを使用するキャラクターはありません。</div>`;
+      return;
+    }
+    const grid = document.createElement("div");
+    grid.className = "master-grid-cards";
+    for (const u of ent.users) {
+      const card = document.createElement("div");
+      card.className = "master-card" + (u.isNpc ? " is-npc" : (u.isGood ? " is-good" : ""));
+      const atkTag = u.isNpc ? "[NPC]" : `${u.isGood ? "[善" : "[敵"}・${u.reach >= 4 ? "遠距離" : "近接"}]`;
+      const mapTxt = u.maps.length ? u.maps.join(", ") : "直接登場なし";
+      card.innerHTML = `
+        <div class="master-head">
+          <span>${hex2(u.mid)}H ${u.jp} (${u.en})</span>
+          <span style="color:var(--accent)">${atkTag}</span>
+        </div>
+        <div class="master-sub">
+          HP:${u.hp} / 攻:${u.atk} 防:${u.def} 腕:${u.str} 機:${u.agi} リーチ:${u.reach} / EXP:${u.exp} G:${u.gold}<br>
+          出現: ${mapTxt}
+        </div>
+      `;
+      if (hasBulletPair) {
+        card.style.cursor = "pointer";
+        card.title = isBullet
+          ? `クリックで敵本体のスプライト (${enemyHex}H) を表示`
+          : `クリックでこの敵の弾・効果 (${bulletHex}H: ${kindLbl}) を表示`;
+        card.addEventListener("mousedown", e => {
+          if (e.button !== 0) return;
+          if (isBullet) {
+            if (state.cat !== "all" && state.cat !== "enemy") state.cat = "enemy";
+            state.selectedUid = `enemy:${ent.enemyDefId}`;
+            const targetEnt = getSelectedEntry();
+            state.selectedFrameIdx = targetEnt ? (targetEnt.repFrameIdx ?? 0) : 0;
+            syncDirAndPoseFromFrame(targetEnt, state.selectedFrameIdx);
+          } else {
+            if (state.cat !== "all" && state.cat !== "bullet") state.cat = "bullet";
+            state.selectedUid = `bullet:${ent.id - 5}`;
+            state.selectedFrameIdx = 0;
+            state.dir = 0;
+          }
+          syncAndRenderAll();
+          scrollSelectedSlotIntoView();
+        });
+      }
+      grid.appendChild(card);
+    }
+    box.appendChild(grid);
+    return;
+  }
+
+  if (ent.cat === "player") {
+    $("masterWinTitle").textContent = `プレイヤー装備構成 ${ent.hexId}H（クリックで切替）`;
+    $("masterWinSub").textContent = "全9構成";
+    const grid = document.createElement("div");
+    grid.className = "master-grid-2col";
+    for (let i = 0; i < 9; i++) {
+      const card = document.createElement("div");
+      card.className = "master-card" + (i === ent.id ? " is-sel" : "");
+      card.style.cursor = "pointer";
+      card.innerHTML = `<div class="master-head"><span>${PLAYER_CONFIG_NAMES[i]}</span></div>`;
+      card.addEventListener("mousedown", e => {
+        if (e.button !== 0) return;
+        state.selectedUid = `player:${i}`;
+        syncAndRenderAll();
+        scrollSelectedSlotIntoView();
+      });
+      grid.appendChild(card);
+    }
+    box.appendChild(grid);
+    return;
+  }
+
+  if (ent.cat === "weapon") {
+    $("masterWinTitle").textContent = `武器 ${ent.id}: ${ent.shortName}（クリックで切替）`;
+    $("masterWinSub").textContent = "全14種";
+    const grid = document.createElement("div");
+    grid.className = "master-grid-2col";
+    for (let w = 1; w <= 14; w++) {
+      const card = document.createElement("div");
+      card.className = "master-card" + (w === ent.id ? " is-sel" : "");
+      card.style.cursor = "pointer";
+      card.innerHTML = `<div class="master-head"><span>${w}: ${WEAPON_NAMES[w - 1]}</span></div>`;
+      card.addEventListener("mousedown", e => {
+        if (e.button !== 0) return;
+        state.selectedUid = `weapon:${w}`;
+        syncAndRenderAll();
+        scrollSelectedSlotIntoView();
+      });
+      grid.appendChild(card);
+    }
+    box.appendChild(grid);
+    return;
+  }
+
+  $("masterWinTitle").textContent = "カテゴリ仕様メモ";
+  $("masterWinSub").textContent = CAT_LABELS[ent.cat];
+  const card = document.createElement("div");
+  card.className = "master-card";
+  card.innerHTML = `
+    <div class="master-head"><span>${ent.name}</span></div>
+    <div class="master-sub">${ent.note}<br>${ent.colorDesc}</div>
+  `;
+  box.appendChild(card);
+}
+
+/* ---------- 背景マスク遮蔽テスト ---------- */
+
+function getPickerCols() {
+  const winEl = $("winMaskTest");
+  if (!winEl || winEl.clientWidth <= 0) return 20;
+  const availW = winEl.clientWidth - 42;
+  if (availW >= 320) return 20;
+  return Math.max(8, Math.min(20, Math.floor(availW / 16)));
+}
+
+function renderMaskTest() {
+  if (!state.rom || !state.bgCache) return;
+  const ent = getSelectedEntry();
+  if (!ent) return;
+  const fr = getSelectedFrame(ent);
+
+  const groupIdx = state.maskBankGroup;
+  const timeKey = (state.profile.version === "MSX2") ? state.msx2TimeKey : "day";
+  const gfxBank = state.bgCache.getGfxBankByGroup(groupIdx);
+  const bgDecoded = state.bgCache.decodeBank(gfxBank);
+  const bgPal = state.bgCache.getPalette(groupIdx, timeKey);
+  const sprPal = getCurrentPalette();
+
+  // 背景チップピッカー描画（変更があるときのみ再描画）
+  const cols = getPickerCols();
+  const pickerSig = `${state.profile.version}:${groupIdx}:${timeKey}:${state.msx1PalMode}:${cols}:${state.maskTileChip}:${state.maskFloorChip}`;
+  if (state.lastPickerSig !== pickerSig) {
+    state.lastPickerSig = pickerSig;
+    const picker = $("bgTilePicker");
+    const pickerAtlas = state.bgCache.getPickerAtlas(groupIdx, timeKey, cols);
+    if (picker.width !== pickerAtlas.width || picker.height !== pickerAtlas.height) {
+      picker.width = pickerAtlas.width;
+      picker.height = pickerAtlas.height;
+    }
+    const pkCtx = picker.getContext("2d");
+    pkCtx.imageSmoothingEnabled = false;
+    pkCtx.fillStyle = "#05050a";
+    pkCtx.fillRect(0, 0, picker.width, picker.height);
+    pkCtx.drawImage(pickerAtlas, 0, 0);
+    if (state.maskFloorChip >= 0) {
+      const fx = (state.maskFloorChip % cols) * 16;
+      const fy = Math.floor(state.maskFloorChip / cols) * 16;
+      pkCtx.strokeStyle = "#30d0ff";
+      pkCtx.lineWidth = 2;
+      pkCtx.strokeRect(fx + 1, fy + 1, 14, 14);
+    }
+    const tx = (state.maskTileChip % cols) * 16;
+    const ty = Math.floor(state.maskTileChip / cols) * 16;
+    pkCtx.strokeStyle = "#ff40ff";
+    pkCtx.lineWidth = 2;
+    pkCtx.strokeRect(tx + 1, ty + 1, 14, 14);
+  }
+
+  const chip = state.maskTileChip;
+  const floorChip = state.maskFloorChip;
+  const mm = bgDecoded.maskMeta[chip];
+  const mTypeTxt = (mm.kind === "none") ? "透過" : (mm.kind === "foot" ? "足元<78H" : "全身>=78H");
+  const mtTxt = `対象 ${hex2(chip)}H (${mTypeTxt})`;
+  $("mt_chipBadge").textContent = mtTxt;
+  $("mt_chipBadge").title = mtTxt;
+  $("btnFloorClear").textContent = (floorChip >= 0) ? `外周:${hex2(floorChip)}H→無地` : "外周:無地";
+  $("btnFloorClear").classList.toggle("active", floorChip >= 0);
+  $("mt_ruleDesc").textContent = (ent.maskLowerMode === 0xFF)
+    ? "武器・弾(FFH): 上下とも M>=78H のみ遮蔽"
+    : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽";
+
+  // 4×4 セル（64×64px）のテスト用ミニステージ：中央2×2(col=1..2, row=1..2)が対象チップ、周囲が床
+  const bgCols = 4;
+  const bgRows = 4;
+  const baseW = bgCols * 16;
+  const baseH = bgRows * 16;
+  const compCanvas = offMaskCompCanvas;
+  if (compCanvas.width !== baseW || compCanvas.height !== baseH) {
+    compCanvas.width = baseW;
+    compCanvas.height = baseH;
+  }
+  const cctx = compCanvas.getContext("2d");
+  const cImg = cctx.createImageData(baseW, baseH);
+  const cd = cImg.data;
+
+  const cellChipAt = (c, r) => (c >= 1 && c <= 2 && r >= 1 && r <= 2) ? chip : floorChip;
+
+  for (let by = 0; by < bgRows; by++) {
+    for (let bx = 0; bx < bgCols; bx++) {
+      const cellC = cellChipAt(bx, by);
+      const tileIdx = (cellC >= 0) ? bgDecoded.tiles[cellC] : null;
+      for (let py = 0; py < 16; py++) {
+        for (let px = 0; px < 16; px++) {
+          const o = ((by * 16 + py) * baseW + (bx * 16 + px)) * 4;
+          if (tileIdx) {
+            const rgb = bgPal[tileIdx[py * 16 + px]];
+            cd[o] = rgb.r; cd[o + 1] = rgb.g; cd[o + 2] = rgb.b; cd[o + 3] = 255;
+          } else {
+            // 無地床 (M=00H): 控えめな暗紺の微細チェック
+            const chk = (((bx * 16 + px) >> 2) + ((by * 16 + py) >> 2)) & 1;
+            cd[o] = chk ? 12 : 18;
+            cd[o + 1] = chk ? 20 : 28;
+            cd[o + 2] = chk ? 44 : 58;
+            cd[o + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+  cctx.putImageData(cImg, 0, 0);
+
+  // スプライトをBGと同縮尺の2倍サイズ (32×32 / 大型 32×64) に展開
+  const dec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, sprPal, { blink: state.blink });
+  const sw2 = dec.w * 2;
+  const sh2 = dec.h * 2;
+  const sprImg2 = cctx.createImageData(sw2, sh2);
+  const sd2 = sprImg2.data;
+  for (let y = 0; y < dec.h; y++) {
+    for (let x = 0; x < dec.w; x++) {
+      const si = (y * dec.w + x) * 4;
+      const r = dec.rgba[si], g = dec.rgba[si + 1], b = dec.rgba[si + 2], a = dec.rgba[si + 3];
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const di = ((y * 2 + dy) * sw2 + (x * 2 + dx)) * 4;
+          sd2[di] = r; sd2[di + 1] = g; sd2[di + 2] = b; sd2[di + 3] = a;
+        }
+      }
+    }
+  }
+
+  // スプライト配置位置 (col=1..2、行 sprRow)
+  const segRows = ent.h / 8; // 2 (通常) or 4 (大型)
+  let sprRow;
+  if (!ent.isLarge) {
+    sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? 0 : 1);
+  } else {
+    sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? -2 : 0);
+  }
+
+  // 実機 B364H / B3A5H / B782H 準拠の列別・段別マスク適用
+  if (state.maskEnable) {
+    for (let colCell = 0; colCell < 2; colCell++) {
+      const rawM = new Array(segRows);
+      for (let sr = 0; sr < segRows; sr++) {
+        const gr = sprRow + sr;
+        const gc = 1 + colCell;
+        if (gr < 0 || gr >= bgRows) {
+          rawM[sr] = 0x00;
+        } else {
+          const cId = cellChipAt(gc, gr);
+          rawM[sr] = (cId >= 0) ? bgDecoded.maskMeta[cId].m : 0x00;
+        }
+      }
+      const effM = new Array(segRows).fill(0x00);
+      effM[0] = (rawM[0] >= 0x78) ? rawM[0] : 0x00;
+      if (segRows === 2) {
+        effM[1] = (ent.maskLowerMode === 0xFF) ? (rawM[1] >= 0x78 ? rawM[1] : 0x00) : rawM[1];
+      } else {
+        effM[1] = (effM[0] !== 0) ? rawM[1] : (rawM[1] >= 0x78 ? rawM[1] : 0x00);
+        effM[2] = rawM[2];
+        effM[3] = rawM[3];
+      }
+
+      for (let sr = 0; sr < segRows; sr++) {
+        if (effM[sr] === 0x00) continue;
+        const mBytes = bgDecoded.maskMeta[effM[sr]] ? bgDecoded.maskMeta[effM[sr]].bytes : new Uint8Array(8).fill(0xFF);
+        for (let sy = 0; sy < 8; sy++) {
+          const b = mBytes[sy];
+          for (let sx = 0; sx < 8; sx++) {
+            if (((b >> (7 - sx)) & 1) !== 0) continue;
+            const pyBase = sr * 16 + sy * 2;
+            const pxBase = colCell * 16 + sx * 2;
+            for (let dy = 0; dy < 2; dy++) {
+              for (let dx = 0; dx < 2; dx++) {
+                const o = ((pyBase + dy) * sw2 + (pxBase + dx)) * 4;
+                if (sd2[o + 3] === 0) continue;
+                if (state.maskOverlay) {
+                  sd2[o] = 255; sd2[o + 1] = 64; sd2[o + 2] = 64; sd2[o + 3] = 210;
+                } else {
+                  sd2[o + 3] = 0;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const tmpSpr = offMaskSprCanvas;
+  if (tmpSpr.width !== sw2 || tmpSpr.height !== sh2) {
+    tmpSpr.width = sw2;
+    tmpSpr.height = sh2;
+  }
+  tmpSpr.getContext("2d").putImageData(sprImg2, 0, 0);
+  cctx.drawImage(tmpSpr, 16, sprRow * 16);
+
+  // 中央2×2対象チップの境界を薄く表示して重なり位置を明示
+  cctx.strokeStyle = "rgba(255,64,255,0.45)";
+  cctx.lineWidth = 1;
+  cctx.strokeRect(16.5, 16.5, 31, 31);
+
+  const out = $("maskTestCanvas");
+  const zoom = 2; // 64×64 → 128×128 固定
+  out.width = baseW * zoom;
+  out.height = baseH * zoom;
+  const octx = out.getContext("2d");
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(compCanvas, 0, 0, out.width, out.height);
+}
+
+/* ---------- カラーパレット表示 ---------- */
+
+function renderPaletteBar() {
+  if (!state.rom) return;
+  const pal = getCurrentPalette();
+  const pg = $("palGrid");
+  pg.innerHTML = "";
+  for (let c = 0; c < 16; c++) {
+    const p = pal[c];
+    const d = document.createElement("div");
+    d.className = "swatch";
+    d.style.backgroundColor = `rgb(${p.r},${p.g},${p.b})`;
+    d.textContent = c.toString(16).toUpperCase();
+    d.title = `色 ${c} (${hex2(c)}H): ${p.rawLabel} / RGB(${p.r}, ${p.g}, ${p.b})`;
+    pg.appendChild(d);
+  }
+  if (state.profile.version === "MSX1") {
+    const prof = MSX1_PALETTE_PROFILES[state.msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
+    $("palInfoTxt").textContent = `MSX1 固定16色 (${prof.label})`;
+  } else {
+    const tName = { day: "昼", dusk: "朝夕", night: "夜" }[state.msx2TimeKey];
+    $("palInfoTxt").textContent = `MSX2 GFX組${state.msx2GfxGroup} (${tName})`;
+  }
+}
+
+/* ---------- アニメーション制御 ---------- */
+
+function stopAnim() {
+  if (state.animTimerId !== null) {
+    clearInterval(state.animTimerId);
+    state.animTimerId = null;
+  }
+  state.animPlaying = false;
+  $("btnPlay").textContent = "▶ 再生";
+  $("btnPlay").classList.remove("active");
+}
+
+function stepAnim() {
+  const ent = getSelectedEntry();
+  if (!ent || ent.frames.length <= 1) return;
+  state.animStep++;
+
+  if (ent.cat === "player" || ent.cat === "enemy") {
+    if (state.animMode === "walk") {
+      if (state.poseAttack) {
+        // 選択中の向きを維持したまま 通常 ↔ 攻撃 を交互再生
+        state.selectedFrameIdx = (state.animStep % 2 === 0) ? (state.dir * 2) : (8 + state.dir);
+      } else {
+        state.selectedFrameIdx = state.dir * 2 + (state.animStep % 2);
+      }
+    } else if (state.animMode === "spin") {
+      // 回転表 53D9H: 0 -> 2 -> 1 -> 3
+      const spinDirs = [0, 2, 1, 3];
+      const d = spinDirs[state.animStep % 4];
+      state.selectedFrameIdx = state.poseAttack ? (8 + d) : (d * 2);
+    } else {
+      state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
+    }
+  } else if (ent.cat === "weapon") {
+    if (ent.isFlameSword && state.animMode === "walk") {
+      // 炎の剣のみ 2ページ交互アニメ
+      const d = state.dir % 4;
+      const p = state.animStep % 2;
+      state.selectedFrameIdx = p * 4 + d;
+    } else if (state.animMode === "spin" || state.animMode === "all") {
+      const spinDirs = [1, 2, 0, 3]; // 上 -> 右 -> 下 -> 左
+      state.selectedFrameIdx = (state.animMode === "all")
+        ? ((state.selectedFrameIdx + 1) % ent.frames.length)
+        : (spinDirs[state.animStep % 4] % ent.frames.length);
+    } else {
+      return;
+    }
+  } else if (ent.cat === "bullet") {
+    // 飛び道具には時間アニメがないため、4方向回転／全コマ順送り選択時のみコマ送り
+    if (state.animMode === "spin" || state.animMode === "all") {
+      state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
+    } else {
+      return;
+    }
+  } else {
+    // 妖精など
+    state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
+  }
+  renderPreviewAndDetails();
+  updateSlotCursors();
+}
+
+function startAnim() {
+  stopAnim();
+  state.animPlaying = true;
+  $("btnPlay").textContent = "⏸ 停止";
+  $("btnPlay").classList.add("active");
+  state.animTimerId = setInterval(stepAnim, state.animSpeed);
+}
+
+function toggleAnim() {
+  if (!state.rom) return;
+  if (state.animPlaying) stopAnim();
+  else startAnim();
+}
+
+/* ---------- レスポンシブ・UI同期 ---------- */
+
+function updateResponsiveLayout() {
+  const grid = document.querySelector(".main-grid");
+  if (!grid) return false;
+  const gridW = Math.max(0, window.innerWidth - 34);
+  if (gridW <= 0) return false;
+  const isStacked = gridW < 760;
+  const isStackedTwoCol = isStacked && (gridW >= 620);
+  grid.classList.toggle("stacked", isStacked);
+  grid.classList.toggle("stacked-2col", isStackedTwoCol);
+
+  let isWideSide = false;
+  if (!isStacked && gridW >= 1040) {
+    const subcol1 = $("sideSubcol1");
+    const subcol2 = $("sideSubcol2");
+    const shellEl = document.querySelector(".shell");
+    const pg = $("palGrid");
+    const pickerWrapEl = document.querySelector(".chip-picker-wrap");
+    if (subcol1 && subcol2 && shellEl && subcol1.offsetHeight > 0 && subcol2.offsetHeight > 0) {
+      const gridRect = grid.getBoundingClientRect();
+      const shellRect = shellEl.getBoundingClientRect();
+      const mainGridTop = Math.ceil(gridRect.top + window.scrollY);
+      const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - gridRect.bottom));
+      const availSideH = Math.floor(window.innerHeight - mainGridTop - belowMainGrid - 2);
+      const palH = pg ? pg.offsetHeight : 0;
+      const pickerWrapH = pickerWrapEl ? pickerWrapEl.offsetHeight : 0;
+      const fullPickerWrapH = 160 + 8; // 幅366px(20列×10行=160px) + padding/border 8px
+      const subcol1FullH = subcol1.offsetHeight - palH + 17; // 1列時は16色1行(17px)
+      const subcol2FullH = subcol2.offsetHeight - pickerWrapH + fullPickerWrapH;
+      const singleColSideH = subcol1FullH + 7 + subcol2FullH;
+      isWideSide = (singleColSideH + 2 > availSideH);
+    }
+  }
+  grid.classList.toggle("wide-side", isWideSide);
+  const winPal = $("winPalette");
+  const pg = $("palGrid");
+  if (winPal && pg) {
+    const availW = Math.max(0, winPal.clientWidth - 20);
+    pg.classList.toggle("pal-16", availW >= 320);
+  }
+  return true;
+}
+
+function syncViewportHeight() {
+  const viewerEl = $("viewer");
+  const canvasWinEl = document.querySelector(".canvas-win");
+  const mainGridEl = document.querySelector(".main-grid");
+  const shellEl = document.querySelector(".shell");
+  if (!viewerEl || viewerEl.classList.contains("hidden") || !canvasWinEl || !mainGridEl || !shellEl) {
+    return false;
+  }
+
+  const isStacked = mainGridEl.classList.contains("stacked");
+  const canvasRect = canvasWinEl.getBoundingClientRect();
+  const mainGridRect = mainGridEl.getBoundingClientRect();
+  const shellRect = shellEl.getBoundingClientRect();
+
+  const canvasTop = Math.ceil(canvasRect.top + window.scrollY);
+  const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - mainGridRect.bottom));
+  const fullFitH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
+  const edgeFitH = Math.floor(window.innerHeight - canvasTop - 2);
+
+  // 背景マスクテストのマップチップ一覧をクライアント領域に収める（下限3行=56px）
+  const pickerWrapEl = document.querySelector(".chip-picker-wrap");
+  const pickerCanvas = $("bgTilePicker");
+  if (pickerWrapEl && pickerCanvas && pickerCanvas.height > 0) {
+    const fullWrapH = pickerCanvas.height + 8;
+    const minWrapH = 16 * 3 + 8;
+    const wrapRect = pickerWrapEl.getBoundingClientRect();
+    const wrapTop = Math.ceil(wrapRect.top + window.scrollY);
+    const availWrapH = isStacked
+      ? Math.floor(window.innerHeight - 230)
+      : Math.floor(window.innerHeight - wrapTop - belowMainGrid - 10);
+    const targetWrapH = Math.min(fullWrapH, Math.max(minWrapH, availWrapH));
+    const baseWrapW = pickerCanvas.width + 8;
+    if (targetWrapH < fullWrapH) {
+      pickerWrapEl.style.maxHeight = targetWrapH + "px";
+      pickerWrapEl.style.overflowY = "auto";
+      pickerWrapEl.style.width = baseWrapW + "px";
+      const sbW = Math.max(0, pickerWrapEl.offsetWidth - pickerWrapEl.clientWidth - 2);
+      pickerWrapEl.style.width = (baseWrapW + sbW) + "px";
+    } else {
+      pickerWrapEl.style.maxHeight = "";
+      pickerWrapEl.style.overflowY = "hidden";
+      pickerWrapEl.style.width = baseWrapW + "px";
+    }
+  }
+
+  const winMaster = $("winMaster");
+  const masterReserveH = (winMaster && winMaster.offsetHeight > 0) ? (winMaster.offsetHeight + 7) : 0;
+
+  let targetH;
+  if (isStacked) {
+    targetH = Math.max(220, Math.min(460, edgeFitH - masterReserveH));
+  } else {
+    const sideColEl = document.querySelector(".side-col");
+    const sideH = (sideColEl && sideColEl.offsetHeight > 0) ? sideColEl.offsetHeight : 0;
+    const leftFitH = fullFitH - masterReserveH;
+    targetH = (sideH > fullFitH)
+      ? Math.max(220, Math.min(sideH, edgeFitH) - masterReserveH)
+      : Math.max(220, leftFitH);
+  }
+
+  const nextPx = targetH + "px";
+  if (canvasWinEl.style.height !== nextPx) {
+    canvasWinEl.style.height = nextPx;
+    return true;
+  }
+  return false;
+}
+
+function relayoutAndRenderSheet() {
+  if (!state.rom) return;
+  updateResponsiveLayout();
+  renderMaskTest();
+  syncViewportHeight();
+  renderSheet();
+}
+
+function syncControls() {
+  document.querySelectorAll("#catSeg button").forEach(b => b.classList.toggle("active", b.dataset.cat === state.cat));
+  document.querySelectorAll("#layoutSeg button").forEach(b => b.classList.toggle("active", b.dataset.layout === state.layoutMode));
+  document.querySelectorAll("#zoomSeg button").forEach(b => b.classList.toggle("active", b.dataset.zoom === state.zoom));
+  document.querySelectorAll("#bgSeg button").forEach(b => b.classList.toggle("active", b.dataset.bg === state.bgMode));
+  document.querySelectorAll("#timeSeg button").forEach(b => b.classList.toggle("active", b.dataset.time === state.msx2TimeKey));
+  document.querySelectorAll("#mtPosSeg button").forEach(b => b.classList.toggle("active", b.dataset.pos === state.maskPos));
+
+  $("btnOvBox").classList.toggle("active", state.ovBox);
+  $("btnOvGrid").classList.toggle("active", state.ovGrid);
+  $("btnOvLabel").classList.toggle("active", state.ovLabel);
+  $("btnBlink").classList.toggle("active", state.blink);
+  $("btnMaskOverlay").classList.toggle("active", state.maskOverlay);
+  $("chkMaskEnable").checked = state.maskEnable;
+
+  const isMsx1 = !!(state.profile && state.profile.version === "MSX1");
+  $("selMsx1Pal").classList.toggle("hidden", !isMsx1);
+  $("msx2PalCtrl").classList.toggle("hidden", isMsx1);
+  $("selMsx1Pal").value = state.msx1PalMode;
+  $("selGfxGroup").value = String(state.msx2GfxGroup);
+  $("selMaskBank").value = String(state.maskBankGroup);
+  $("selPreviewScale").value = String(state.previewScale);
+  $("selAnimMode").value = state.animMode;
+  $("selAnimSpeed").value = String(state.animSpeed);
+}
+
+function syncAndRenderAll() {
+  if (!state.rom) return;
+  updateResponsiveLayout();
+  syncControls();
+  renderPaletteBar();
+  renderPreviewAndDetails();
+  relayoutAndRenderSheet();
+}
+
+function setStatus(text, type = "") {
+  const el = $("statusMsg");
+  el.textContent = text;
+  el.title = text;
+  el.className = "msg" + (type ? (" " + type) : "");
+}
+
+/* ---------- PNG 書き出し & テーマ & ROM読込 ---------- */
+
+function saveSheetPng() {
+  if (!state.rom) return;
+  const canvas = $("sheetCanvas");
+  const ver = state.profile.version.toLowerCase();
+  const outName = `hydlide3_${ver}_sprites_${state.cat}_${state.layoutMode}.png`;
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = outName;
+  a.click();
+  setStatus(`一覧PNGを保存しました: ${outName} (${canvas.width}×${canvas.height}px)`, "ok");
+}
+
+function saveSinglePng() {
+  if (!state.rom) return;
+  const ent = getSelectedEntry();
+  if (!ent) return;
+  const fr = getSelectedFrame(ent);
+  const pal = getCurrentPalette();
+  const dec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, pal, { blink: state.blink });
+
+  const scale = state.previewScale;
+  const out = document.createElement("canvas");
+  out.width = dec.w * scale;
+  out.height = dec.h * scale;
+  const ctx = out.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  const isTransparent = state.bgMode.startsWith("checker");
+  if (!isTransparent) {
+    paintBgRect(ctx, 0, 0, out.width, out.height, state.bgMode);
+  }
+  offSpriteCanvas.width = dec.w;
+  offSpriteCanvas.height = dec.h;
+  offSpriteCanvas.getContext("2d").putImageData(new ImageData(dec.rgba, dec.w, dec.h), 0, 0);
+  ctx.drawImage(offSpriteCanvas, 0, 0, dec.w, dec.h, 0, 0, out.width, out.height);
+
+  const ver = state.profile.version.toLowerCase();
+  const outName = `hydlide3_${ver}_${ent.cat}_${ent.hexId}_f${fr.frameIdx}.png`;
+  const a = document.createElement("a");
+  a.href = out.toDataURL("image/png");
+  a.download = outName;
+  a.click();
+  setStatus(`コマPNGを保存しました: ${outName} (${out.width}×${out.height}px${isTransparent ? " / 透過" : ""})`, "ok");
+}
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $("btnTheme").textContent = (t === "light") ? "色:明" : "色:実機";
+  try { localStorage.setItem("hyd3_sprite_theme", t); } catch (_) {}
+}
+
+function initTheme() {
+  let t = "retro";
+  try {
+    const s = localStorage.getItem("hyd3_sprite_theme");
+    if (s === "light" || s === "retro") t = s;
+  } catch (_) {}
+  applyTheme(t);
+}
+
+function openRomFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const bytes = new Uint8Array(reader.result);
+      const profile = RomDetector.detect(bytes);
+      const wasLoaded = !!state.rom;
+
+      state.rom = bytes;
+      state.profile = profile;
+      state.fileName = file.name;
+      state.bgCache = new BgAndMaskCache(bytes, profile, state.msx1PalMode);
+      state.catalog = buildSpriteCatalog(bytes, profile);
+      state.lastMasterUid = "";
+      state.lastPickerSig = "";
+      if (!wasLoaded) {
+        state.selectedUid = "player:0";
+        state.dir = 1;
+        state.selectedFrameIdx = 2;
+        const d0 = state.bgCache.decodeBank(state.bgCache.getGfxBankByGroup(state.maskBankGroup));
+        const footIdx = d0.maskMeta.findIndex(m => m.kind === "foot");
+        state.maskTileChip = (footIdx >= 0) ? footIdx : 0x78;
+      } else if (!state.catalog.some(e => e.uid === state.selectedUid)) {
+        state.selectedUid = state.catalog[0].uid;
+        state.selectedFrameIdx = 0;
+      }
+
+      const bdg = $("romBadge");
+      bdg.textContent = profile.label;
+      bdg.className = "bdg good";
+
+      $("drop").classList.add("compact");
+      $("dropBig").textContent = `読込中: ${file.name} (${profile.label} / ${bytes.length.toLocaleString()}B)`;
+      $("dropSub").textContent = "クリック／ドロップでROM変更";
+      $("btnPngSheet").disabled = false;
+      $("btnPngSingle").disabled = false;
+      $("viewer").classList.remove("hidden");
+
+      syncAndRenderAll();
+      setStatus(
+        wasLoaded
+          ? `ROMを切り替えました: ${file.name} [${profile.label}]`
+          : `ROMを読み込みました: ${file.name} [${profile.label}] — 全${state.catalog.length}項目`,
+        "ok"
+      );
+    } catch (err) {
+      setStatus(err.message || "ROM読み込みに失敗しました。", "err");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ============================================================================
+ * 6. 初期化・イベント接続
+ * ============================================================================ */
+
+function initUI() {
+  initTheme();
+
+  $("btnTheme").addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
+    if (state.rom) relayoutAndRenderSheet();
+  });
+  $("btnPngSheet").addEventListener("click", saveSheetPng);
+  $("btnPngSingle").addEventListener("click", saveSinglePng);
+
+  document.querySelectorAll("#catSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (state.cat === btn.dataset.cat) return;
+      state.cat = btn.dataset.cat;
+      const list = (state.cat === "all") ? state.catalog : state.catalog.filter(e => e.cat === state.cat);
+      if (list.length > 0 && !list.some(e => e.uid === state.selectedUid)) {
+        state.selectedUid = list[0].uid;
+        state.selectedFrameIdx = list[0].repFrameIdx ?? 0;
+        syncDirAndPoseFromFrame(list[0], state.selectedFrameIdx);
+      }
+      syncAndRenderAll();
+    });
+  });
+
+  document.querySelectorAll("#layoutSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.layoutMode = btn.dataset.layout;
+      syncAndRenderAll();
+    });
+  });
+
+  document.querySelectorAll("#zoomSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.zoom = btn.dataset.zoom;
+      syncControls();
+      relayoutAndRenderSheet();
+    });
+  });
+
+  document.querySelectorAll("#bgSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.bgMode = btn.dataset.bg;
+      syncAndRenderAll();
+    });
+  });
+
+  $("btnOvBox").addEventListener("click", () => { state.ovBox = !state.ovBox; syncAndRenderAll(); });
+  $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRenderAll(); });
+  $("btnOvLabel").addEventListener("click", () => { state.ovLabel = !state.ovLabel; syncAndRenderAll(); });
+  $("btnBlink").addEventListener("click", () => { state.blink = !state.blink; syncAndRenderAll(); });
+
+  $("selMsx1Pal").addEventListener("change", e => {
+    state.msx1PalMode = e.target.value;
+    if (state.bgCache) state.bgCache.msx1PalMode = state.msx1PalMode;
+    syncAndRenderAll();
+    e.target.blur();
+  });
+  $("selGfxGroup").addEventListener("change", e => {
+    state.msx2GfxGroup = Number(e.target.value);
+    syncAndRenderAll();
+    e.target.blur();
+  });
+  document.querySelectorAll("#timeSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.msx2TimeKey = btn.dataset.time;
+      syncAndRenderAll();
+    });
+  });
+
+  // 一覧キャンバス操作（プレス即時切替＆ドラッグ追従・同一スロット上での再描画抑止）
+  const sheetCanvas = $("sheetCanvas");
+  let isSheetDragging = false;
+  let lastDragSlot = null;
+  const hitSlot = (clientX, clientY) => {
+    const rect = sheetCanvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const px = (clientX - rect.left) * (sheetCanvas.width / rect.width);
+    const py = (clientY - rect.top) * (sheetCanvas.height / rect.height);
+    const lblPad = state.ovLabel ? 12 : 2;
+    for (const sl of state.slots) {
+      if (px >= sl.boxX && px < sl.boxX + sl.boxW && py >= sl.boxY && py < sl.boxY + sl.boxH + lblPad) {
+        return sl;
+      }
+    }
+    return null;
+  };
+
+  const selectSlot = sl => {
+    if (!sl) return;
+    const uidChanged = (state.selectedUid !== sl.entry.uid);
+    const frameChanged = (state.selectedFrameIdx !== sl.frameIdx);
+    if (!uidChanged && !frameChanged) return;
+    state.selectedUid = sl.entry.uid;
+    state.selectedFrameIdx = sl.frameIdx;
+    syncDirAndPoseFromFrame(sl.entry, sl.frameIdx);
+    renderPreviewAndDetails();
+    if (uidChanged) {
+      if (syncViewportHeight()) renderSheet();
+      updateSheetHeader({ width: sheetCanvas.width, height: sheetCanvas.height, slots: state.slots });
+    }
+    updateSlotCursors();
+  };
+
+  sheetCanvas.addEventListener("mousedown", e => {
+    if (!state.rom || e.button !== 0) return;
+    e.preventDefault();
+    isSheetDragging = true;
+    const sl = hitSlot(e.clientX, e.clientY);
+    lastDragSlot = sl;
+    if (sl) {
+      state.hoverSlot = sl;
+      selectSlot(sl);
+    }
+  });
+
+  window.addEventListener("mousemove", e => {
+    if (!isSheetDragging) return;
+    if (e.buttons !== undefined && !(e.buttons & 1)) {
+      isSheetDragging = false;
+      lastDragSlot = null;
+      return;
+    }
+    const sl = hitSlot(e.clientX, e.clientY);
+    if (sl === lastDragSlot) return;
+    lastDragSlot = sl;
+    state.hoverSlot = sl;
+    if (sl) selectSlot(sl);
+    else updateSlotCursors();
+  });
+
+  window.addEventListener("mouseup", () => { isSheetDragging = false; lastDragSlot = null; });
+  window.addEventListener("blur", () => { isSheetDragging = false; lastDragSlot = null; });
+
+  sheetCanvas.addEventListener("mousemove", e => {
+    if (isSheetDragging) return;
+    const sl = hitSlot(e.clientX, e.clientY);
+    if (sl !== state.hoverSlot) {
+      state.hoverSlot = sl;
+      updateSlotCursors();
+    }
+  });
+  sheetCanvas.addEventListener("mouseleave", () => {
+    if (!isSheetDragging && state.hoverSlot) {
+      state.hoverSlot = null;
+      updateSlotCursors();
+    }
+  });
+
+  // プレビュー＆アニメ操作
+  $("btnPlay").addEventListener("click", toggleAnim);
+  $("btnFramePrev").addEventListener("click", () => {
+    const ent = getSelectedEntry();
+    if (!ent) return;
+    state.selectedFrameIdx = (state.selectedFrameIdx - 1 + ent.frames.length) % ent.frames.length;
+    syncDirAndPoseFromFrame(ent, state.selectedFrameIdx);
+    renderPreviewAndDetails();
+    updateSlotCursors();
+  });
+  $("btnFrameNext").addEventListener("click", () => {
+    const ent = getSelectedEntry();
+    if (!ent) return;
+    state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
+    syncDirAndPoseFromFrame(ent, state.selectedFrameIdx);
+    renderPreviewAndDetails();
+    updateSlotCursors();
+  });
+  $("selPreviewScale").addEventListener("change", e => {
+    state.previewScale = Number(e.target.value);
+    renderPreviewAndDetails();
+    e.target.blur();
+  });
+  $("selAnimMode").addEventListener("change", e => {
+    state.animMode = e.target.value;
+    e.target.blur();
+  });
+  $("selAnimSpeed").addEventListener("change", e => {
+    state.animSpeed = Number(e.target.value);
+    if (state.animPlaying) startAnim();
+    e.target.blur();
+  });
+
+  document.querySelectorAll("#dirSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const ent = getSelectedEntry();
+      if (!ent) return;
+      state.dir = Number(btn.dataset.dir);
+      if (ent.cat === "weapon" || ent.cat === "bullet") {
+        state.selectedFrameIdx = state.dir % ent.frames.length;
+      } else {
+        state.selectedFrameIdx = state.poseAttack ? (8 + state.dir) : (state.dir * 2);
+      }
+      renderPreviewAndDetails();
+      updateSlotCursors();
+    });
+  });
+
+  $("btnPoseAttack").addEventListener("click", () => {
+    const ent = getSelectedEntry();
+    if (!ent || !ent.hasAttack) return;
+    state.poseAttack = !state.poseAttack;
+    state.selectedFrameIdx = state.poseAttack ? (8 + state.dir) : (state.dir * 2);
+    renderPreviewAndDetails();
+    updateSlotCursors();
+  });
+
+  // 背景マスクテスト操作
+  $("chkMaskEnable").addEventListener("change", e => {
+    state.maskEnable = e.target.checked;
+    renderMaskTest();
+  });
+  $("selMaskBank").addEventListener("change", e => {
+    state.maskBankGroup = Number(e.target.value);
+    renderMaskTest();
+    e.target.blur();
+  });
+  document.querySelectorAll("#mtPosSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.maskPos = btn.dataset.pos;
+      syncControls();
+      renderMaskTest();
+    });
+  });
+  $("btnMaskOverlay").addEventListener("click", () => {
+    state.maskOverlay = !state.maskOverlay;
+    syncControls();
+    renderMaskTest();
+  });
+  $("btnFloorClear").addEventListener("click", () => {
+    state.maskFloorChip = -1;
+    renderMaskTest();
+  });
+
+  const bgPicker = $("bgTilePicker");
+  let pickerDragBtn = -1; // 0: 対象チップ(T), 2: 周囲床チップ(F)
+  let lastPickedChip = -1;
+  const pickBgChipAt = (clientX, clientY, btn) => {
+    const rect = bgPicker.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = (clientX - rect.left) * (bgPicker.width / rect.width);
+    const py = (clientY - rect.top) * (bgPicker.height / rect.height);
+    if (px < 0 || py < 0 || px >= bgPicker.width || py >= bgPicker.height) return;
+    const cols = Math.max(1, Math.floor(bgPicker.width / 16));
+    const col = Math.floor(px / 16);
+    const row = Math.floor(py / 16);
+    const chip = row * cols + col;
+    if (chip < 0 || chip >= 200 || chip === lastPickedChip) return;
+    lastPickedChip = chip;
+    if (btn === 2) {
+      if (state.maskFloorChip !== chip) {
+        state.maskFloorChip = chip;
+        renderMaskTest();
+      }
+    } else if (state.maskTileChip !== chip) {
+      state.maskTileChip = chip;
+      renderMaskTest();
+    }
+  };
+  bgPicker.addEventListener("contextmenu", e => e.preventDefault());
+  bgPicker.addEventListener("mousedown", e => {
+    if (!state.rom || (e.button !== 0 && e.button !== 2)) return;
+    e.preventDefault();
+    pickerDragBtn = e.button;
+    lastPickedChip = -1;
+    pickBgChipAt(e.clientX, e.clientY, pickerDragBtn);
+  });
+  window.addEventListener("mousemove", e => {
+    if (pickerDragBtn < 0) return;
+    const held = (pickerDragBtn === 2) ? (e.buttons & 2) : (e.buttons & 1);
+    if (e.buttons !== undefined && !held) { pickerDragBtn = -1; lastPickedChip = -1; return; }
+    pickBgChipAt(e.clientX, e.clientY, pickerDragBtn);
+  });
+  window.addEventListener("mouseup", () => { pickerDragBtn = -1; lastPickedChip = -1; });
+  window.addEventListener("blur", () => { pickerDragBtn = -1; lastPickedChip = -1; });
+
+  // キーボード操作
+  document.addEventListener("keydown", e => {
+    if (!state.rom) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+
+    if (e.key === " " || e.code === "Space") {
+      e.preventDefault();
+      toggleAnim();
+      return;
+    }
+    if (e.key === "[" || e.key === ",") {
+      e.preventDefault();
+      $("btnFramePrev").click();
+      return;
+    }
+    if (e.key === "]" || e.key === ".") {
+      e.preventDefault();
+      $("btnFrameNext").click();
+      return;
+    }
+    const catKeys = ["all", "player", "weapon", "enemy", "fairy", "bullet", "fixed"];
+    if (e.key >= "1" && e.key <= "7") {
+      const nextCat = catKeys[Number(e.key) - 1];
+      const btn = document.querySelector(`#catSeg button[data-cat="${nextCat}"]`);
+      if (btn) btn.click();
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && state.slots.length > 0) {
+      e.preventDefault();
+      let idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx);
+      if (idx < 0) idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid);
+      if (idx < 0) idx = 0;
+
+      const curSlot = state.slots[idx];
+      let nextSlot = curSlot;
+
+      if (e.key === "ArrowLeft") {
+        nextSlot = state.slots[Math.max(0, idx - 1)];
+      } else if (e.key === "ArrowRight") {
+        nextSlot = state.slots[Math.min(state.slots.length - 1, idx + 1)];
+      } else {
+        const isUp = (e.key === "ArrowUp");
+        let targetY = isUp ? -Infinity : Infinity;
+        for (const s of state.slots) {
+          if (isUp) {
+            if (s.boxY < curSlot.boxY && s.boxY > targetY) targetY = s.boxY;
+          } else {
+            if (s.boxY > curSlot.boxY && s.boxY < targetY) targetY = s.boxY;
+          }
+        }
+        if (Number.isFinite(targetY)) {
+          const curCenterX = curSlot.boxX + curSlot.boxW / 2;
+          let bestDist = Infinity;
+          for (const s of state.slots) {
+            if (s.boxY === targetY) {
+              const dist = Math.abs((s.boxX + s.boxW / 2) - curCenterX);
+              if (dist < bestDist) {
+                bestDist = dist;
+                nextSlot = s;
+              }
+            }
+          }
+        }
+      }
+
+      if (nextSlot !== curSlot) {
+        selectSlot(nextSlot);
+      }
+      scrollSelectedSlotIntoView();
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    if (state.rom) relayoutAndRenderSheet();
+  });
+
+  // ファイルドロップ・選択
+  const drop = $("drop"), fi = $("fileInput");
+  drop.addEventListener("click", () => fi.click());
+  fi.addEventListener("change", () => {
+    if (fi.files[0]) openRomFile(fi.files[0]);
+    fi.value = "";
+  });
+  ["dragover", "dragenter"].forEach(ev => {
+    document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); });
+  });
+  ["dragleave", "drop"].forEach(ev => {
+    document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); });
+  });
+  document.addEventListener("drop", e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) openRomFile(f);
+  });
+}
+
+initUI();
+</script>
+</body>
+</html>

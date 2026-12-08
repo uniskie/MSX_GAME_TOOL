@@ -11,14 +11,21 @@
 
 ## ブラウザで動作するツール
 
-- **PACセーブデータエディタ（ブラウザ単体で動作）**
-  - [MSX1/2版 ハイドライド3 PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/html/hydlide3_pac_editor.html)（[source code](https://github.com/uniskie/MSX_GAME_TOOL/blob/main/html/hydlide3_pac_editor.html) / [説明書](ReadMe_hydlide3_pac_editor.md)）
-  - FMPAC / PAC バックアップファイル（8,206バイト）や `.HD3`（1,024バイト）をブラウザ上で読み込み、4人分のステータス・装備・所持品・進行フラグ・配置アイテム等を編集し、チェックサムを自動再計算して保存できます。
+[**MSX1/2版 ハイドライド3 PACセーブデータエディタ**](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_pac_editor.html)  
+WEBブラウザ単体で動作
+... [[説明書](ReadMe_hydlide3_pac_editor.md)]
 
-- **ライブエディタ（リアルタイム編集モニタ）（openMSX + ブラウザで動作）**
-  - [MSX1/2版 ハイドライド3 ライブエディタ（for_openMSX/scripts）](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/for_openMSX/scripts/)（[説明書](ReadMe_hydlide3_live_editor.md)）
-  - openMSX の Tcl スクリプトでローカル HTTP サーバを起動し、動作中のハイドライド3（MSX1/MSX2版）の RAM（プレイ中キャラクタ領域・基本設定・共通一時ワーク）をブラウザからリアルタイムに閲覧・編集できます。
+[**MSX1/2版 ハイドライド3 ライブエディタ**](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/for_openMSX/scripts/)  
+openMSX と WEBブラウザで連携動作
+... [[説明書](ReadMe_hydlide3_live_editor.md)]
 
+[**MSX1/2版 ハイドライド3 マップビューアー**](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html)  
+WEBブラウザ単体で動作（512KB `.rom` 対応）
+... [[説明書](ReadMe_hydlide3_map_viewer.md)]
+
+[**MSX1/2版 ハイドライド3 スプライトビューアー**](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_sprite_viewer.html)  
+WEBブラウザ単体で動作（512KB `.rom` 対応）
+... [[説明書](ReadMe_hydlide3_sprite_viewer.md)]
 
 
 ## 変更履歴  

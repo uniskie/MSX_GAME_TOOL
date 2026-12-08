@@ -11,6 +11,9 @@
 - [**MSX1/2版 ハイドライド3 マップビューアー**](./MEGA_UTIL/html/hydlide3_map_viewer.html)  
   [説明書](./MEGA_UTIL/ReadMe_hydlide3_map_viewer.md)
 
+- [**MSX1/2版 ハイドライド3 スプライトビューアー**](./MEGA_UTIL/html/hydlide3_sprite_viewer.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_sprite_viewer.md)
+
 ### ファイナルファンタジー 向け
 
 - [**FC版/MSX2版 ファイナルファンタジー セーブデータエディタ**](./FF1SaveEditor/ff1_editor.html)
