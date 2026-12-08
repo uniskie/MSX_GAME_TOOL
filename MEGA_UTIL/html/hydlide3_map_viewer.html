@@ -498,11 +498,16 @@
   /* セル拡大プレビュー */
   .cell-head{
     display:flex;
-    gap:8px;
+    gap:6px;
     align-items:center;
     margin-bottom:6px;
   }
-  #chipPreview{
+  .cell-previews{
+    display:flex;
+    gap:4px;
+    flex-shrink:0;
+  }
+  #chipPreview,#maskPreview{
     width:48px;
     height:48px;
     border:2px solid var(--border);
@@ -925,6 +930,7 @@
           <span class="ctrl-lbl">表示重ね</span>
           <button id="btnOvWall" class="mini" title="通行不可の壁・障害物チップ（属性 20H）を赤枠表示">壁(20H)</button>
           <button id="btnOvEvent" class="mini" title="接触イベント発生床・扉・階段等（属性 40H）を黄枠表示">イベント(40H)</button>
+          <button id="btnOvMask" class="mini" title="背景マスク（スプライト遮蔽）をマップとチップセットへ重ね表示（水色:足元のみ <78H / 橙:全身 >=78H）">マスク</button>
           <button id="btnOvFrame" class="mini active" title="画面区切り線とエリア番号（D09EH）を表示">画面枠</button>
           <button id="btnOvGrid" class="mini" title="1セル単位の補助グリッド線を表示">グリッド</button>
           <button id="btnOvCursor" class="mini active" title="選択セルの外側カーソル（点滅）を表示">カーソル</button>
@@ -992,7 +998,10 @@
               <span class="sub" id="cellLockState">選択固定中</span>
             </div>
             <div class="cell-head">
-              <canvas id="chipPreview" width="16" height="16"></canvas>
+              <div class="cell-previews">
+                <canvas id="chipPreview" width="16" height="16" title="表示チップ拡大 (16×16)"></canvas>
+                <canvas id="maskPreview" width="16" height="16" title="背景マスク (8×8: 水色=足元のみ遮蔽 / 橙=全身遮蔽 / 暗部=透過)"></canvas>
+              </div>
               <div class="cell-head-txt">
                 <div class="cell-head-line" style="font-weight:700; color:var(--accent)" id="ci_chipMain">---</div>
                 <div id="ci_attrBadge"><span class="bdg">---</span></div>
@@ -1005,6 +1014,7 @@
               <tr><td class="k">セル(col,row)</td><td class="v" id="ci_cellCR">---</td></tr>
               <tr><td class="k">生チップ番号</td><td class="v" id="ci_raw">---</td></tr>
               <tr><td class="k">表示チップ</td><td class="v" id="ci_disp">---</td></tr>
+              <tr><td class="k">背景マスク</td><td class="v" id="ci_mask">---</td></tr>
               <tr><td class="k">配置ROM位置</td><td class="v" id="ci_romOff">---</td></tr>
             </table>
             <div id="ci_annotBox" class="annot-box"><div class="annot-empty">注釈・NPCなし</div></div>
@@ -1490,8 +1500,9 @@ class TilesetCache {
     this.rom = rom;
     this.profile = profile;
     this.msx1PalMode = msx1PalMode;
-    this.decodedBanks = new Map(); // gfxBank -> { tiles: Uint8Array[200], conv56: Uint8Array, palettesByMode/palettes }
+    this.decodedBanks = new Map(); // gfxBank -> { tiles: Uint8Array[200], conv56: Uint8Array, maskMeta, palettesByMode/palettes }
     this.atlases = new Map();      // `${gfxBank}:${timeKey}:${palMode}` -> HTMLCanvasElement (512x112, 32x7 chips)
+    this.maskAtlases = new Map();  // gfxBank -> HTMLCanvasElement (512x112, 32x7 chips)
   }
 
   setMsx1PaletteMode(mode) {
@@ -1521,11 +1532,31 @@ class TilesetCache {
     return data;
   }
 
+  _buildMaskMeta(maskIndex, maskRaw) {
+    const maskMeta = new Array(200);
+    for (let chip = 0; chip < 200; chip++) {
+      const m = maskIndex[chip];
+      const bytes = maskRaw.subarray(m * 8, m * 8 + 8);
+      let zeroBits = 0;
+      for (let sy = 0; sy < 8; sy++) {
+        let inv = (~bytes[sy]) & 0xFF;
+        while (inv) { zeroBits += inv & 1; inv >>= 1; }
+      }
+      const kind = (zeroBits === 0) ? "none" : (m < 0x78 ? "foot" : "full");
+      const coverage = (zeroBits === 0) ? "none" : (zeroBits === 64 ? "solid" : "partial");
+      maskMeta[chip] = { m, bytes, zeroBits, kind, coverage };
+    }
+    return maskMeta;
+  }
+
   _decodeMsx1(gfxBank) {
     const base = gfxBank * 0x2000;
     const patBase = base + 0x0000;
     const colBase = base + 0x0640;
+    const maskIndex = this.rom.subarray(base + 0x0F00, base + 0x0FC8);
     const conv56 = this.rom.subarray(base + 0x0FC8, base + 0x1000);
+    const maskRaw = this.rom.subarray(base + 0x1000, base + 0x1648);
+    const maskMeta = this._buildMaskMeta(maskIndex, maskRaw);
     const tiles = new Array(200);
 
     for (let chip = 0; chip < 200; chip++) {
@@ -1565,12 +1596,15 @@ class TilesetCache {
       palettesByMode[modeKey] = palettes;
     }
 
-    return { gfxBank, bankSpan: 1, tiles, conv56, palettesByMode };
+    return { gfxBank, bankSpan: 1, tiles, conv56, maskMeta, palettesByMode };
   }
 
   _decodeMsx2(gfxBank) {
     const base = gfxBank * 0x2000;
+    const maskRaw = this.rom.subarray(base + 0x3800, base + 0x3E48);
+    const maskIndex = this.rom.subarray(base + 0x3F00, base + 0x3FC8);
     const conv56 = this.rom.subarray(base + 0x3FC8, base + 0x4000);
+    const maskMeta = this._buildMaskMeta(maskIndex, maskRaw);
     const tiles = new Array(200);
 
     for (let chip = 0; chip < 200; chip++) {
@@ -1615,7 +1649,7 @@ class TilesetCache {
       palettes[timeKey] = pal;
     }
 
-    return { gfxBank, bankSpan: 2, tiles, conv56, palettes };
+    return { gfxBank, bankSpan: 2, tiles, conv56, maskMeta, palettes };
   }
 
   getAtlas(gfxBank, timeKey) {
@@ -1652,6 +1686,67 @@ class TilesetCache {
     }
     ctx.putImageData(img, 0, 0);
     this.atlases.set(cacheKey, cvs);
+    return cvs;
+  }
+
+  getMaskAtlas(gfxBank) {
+    if (this.maskAtlases.has(gfxBank)) return this.maskAtlases.get(gfxBank);
+    const decoded = this.decodeBank(gfxBank);
+    const cvs = document.createElement("canvas");
+    cvs.width = 32 * 16;
+    cvs.height = 7 * 16;
+    const ctx = cvs.getContext("2d");
+    const img = ctx.createImageData(cvs.width, cvs.height);
+    const d = img.data;
+
+    for (let chip = 0; chip < 200; chip++) {
+      const mm = decoded.maskMeta[chip];
+      if (mm.kind === "none") continue;
+      const isFull = (mm.kind === "full");
+      const fr = isFull ? 255 : 0;
+      const fg = isFull ? 136 : 216;
+      const fb = isFull ? 0 : 255;
+      const fa = isFull ? 128 : 116;
+      const ba = isFull ? 172 : 148;
+      const tx = (chip % 32) * 16;
+      const ty = Math.floor(chip / 32) * 16;
+
+      for (let sy = 0; sy < 8; sy++) {
+        const byte = mm.bytes[sy];
+        const y0 = ty + sy * 2;
+        for (let sx = 0; sx < 8; sx++) {
+          if (((byte >> (7 - sx)) & 1) !== 0) continue;
+          const x0 = tx + sx * 2;
+          for (let dy = 0; dy < 2; dy++) {
+            const rowOff = ((y0 + dy) * cvs.width + x0) * 4;
+            for (let dx = 0; dx < 2; dx++) {
+              const o = rowOff + dx * 4;
+              d[o] = fr;
+              d[o + 1] = fg;
+              d[o + 2] = fb;
+              d[o + 3] = fa;
+            }
+          }
+        }
+      }
+      // 外周1px枠で区分（<78H 水色 / >=78H 橙）を明示
+      for (let k = 0; k < 16; k++) {
+        const edges = [
+          (ty * cvs.width + (tx + k)) * 4,
+          ((ty + 15) * cvs.width + (tx + k)) * 4,
+          ((ty + k) * cvs.width + tx) * 4,
+          ((ty + k) * cvs.width + (tx + 15)) * 4
+        ];
+        for (const o of edges) {
+          d[o] = fr;
+          d[o + 1] = fg;
+          d[o + 2] = fb;
+          if (d[o + 3] < ba) d[o + 3] = ba;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    this.maskAtlases.set(gfxBank, cvs);
     return cvs;
   }
 }
@@ -3708,6 +3803,7 @@ const state = {
 
   ovWall: false,
   ovEvent: false,
+  ovMask: false,
   ovFrame: true,
   ovGrid: false,
   ovCursor: true,
@@ -4217,6 +4313,30 @@ function renderMap(opts = {}) {
   }
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
+
+  // 背景マスク（スプライト遮蔽区分）オーバーレイ
+  if (state.ovMask) {
+    const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+    const maskAtlas = state.tilesetCache.getMaskAtlas(gfxBank);
+    const { maskMeta } = state.tilesetCache.decodeBank(gfxBank);
+    for (const pl of geo.placements) {
+      const scr = screenMap.get(pl.key);
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const cm = pl.cellMask;
+      for (let r = 0; r < 22; r++) {
+        const dy = oy + r * 16;
+        const rowOff = r * 22;
+        for (let c = 0; c < 22; c++) {
+          const idx = rowOff + c;
+          if (cm && !cm[idx]) continue;
+          const chip = scr.effDisp[idx];
+          if (maskMeta[chip].kind === "none") continue;
+          ctx.drawImage(maskAtlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, ox + c * 16, dy, 16, 16);
+        }
+      }
+    }
+  }
 
   // 1セルグリッド
   if (state.ovGrid) {
@@ -4875,13 +4995,30 @@ function renderCellInfo() {
   const attr = scr.attr[idx];
   const effAttr = scr.effAttr[idx];
 
-  // チップ拡大プレビュー
+  // チップ拡大プレビュー＆背景マスクプレビュー
   const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
   const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
   const pCtx = $("chipPreview").getContext("2d");
   pCtx.imageSmoothingEnabled = false;
   pCtx.clearRect(0, 0, 16, 16);
   pCtx.drawImage(atlas, (disp % 32) * 16, Math.floor(disp / 32) * 16, 16, 16, 0, 0, 16, 16);
+
+  const gfxInfo = state.tilesetCache.decodeBank(gfxBank);
+  const mm = gfxInfo.maskMeta[disp];
+  const mCtx = $("maskPreview").getContext("2d");
+  mCtx.imageSmoothingEnabled = false;
+  for (let sy = 0; sy < 8; sy++) {
+    const b = mm ? mm.bytes[sy] : 0xFF;
+    for (let sx = 0; sx < 8; sx++) {
+      const occluded = (((b >> (7 - sx)) & 1) === 0);
+      if (occluded) {
+        mCtx.fillStyle = (mm.kind === "full") ? "#ff9020" : "#00d8ff";
+      } else {
+        mCtx.fillStyle = ((sx + sy) & 1) ? "#161e36" : "#222c4a";
+      }
+      mCtx.fillRect(sx * 2, sy * 2, 2, 2);
+    }
+  }
 
   const setTxt = (id, t) => {
     const el = $(id);
@@ -4939,6 +5076,30 @@ function renderCellInfo() {
   setTxt("ci_cellCR", `col=${target.col}, row=${target.row} [idx:${idx}]`);
   setTxt("ci_raw", `${hex2(raw)}H (${raw})`);
   setTxt("ci_disp", `${hex2(disp)}H (${disp})`);
+  const maskEl = $("ci_mask");
+  if (mm && maskEl) {
+    const bytesHex = Array.from(mm.bytes, b => hex2(b)).join(" ");
+    let maskLabel, maskCls;
+    if (mm.kind === "none") {
+      maskLabel = "透過 (遮蔽なし)";
+      maskCls = "v";
+    } else if (mm.kind === "foot") {
+      maskLabel = (mm.coverage === "solid")
+        ? "足元のみ (<78H) 完全"
+        : `足元のみ (<78H) 部分 ${mm.zeroBits}/64`;
+      maskCls = "v cyan";
+    } else {
+      maskLabel = (mm.coverage === "solid")
+        ? "全身遮蔽 (>=78H) 完全"
+        : `全身遮蔽 (>=78H) 部分 ${mm.zeroBits}/64`;
+      maskCls = "v warn";
+    }
+    const maskTip = `マスク番号 ${hex2(mm.m)}H (${mm.m}) / ${maskLabel}\n8B: ${bytesHex} (bit0=遮蔽, bit1=透過)`;
+    maskEl.className = maskCls;
+    maskEl.textContent = maskLabel;
+    maskEl.title = maskTip;
+    $("maskPreview").title = maskTip;
+  }
   setTxt("ci_romOff", `Bank ${scr.loc.realBank} (${hex2(scr.loc.realBank)}H) +${scr.loc.bankOff.toString(16).toUpperCase().padStart(4, "0")}H (ROM ${hex5(scr.loc.romOff)}H)`);
   renderCellAnnotations(target, scr);
 }
@@ -5733,6 +5894,23 @@ function renderPaletteAndTileset() {
     const dx = (chip % cols) * 16;
     const dy = Math.floor(chip / cols) * 16;
     ctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, dx, dy, 16, 16);
+  }
+  if (state.ovMask) {
+    const maskAtlas = state.tilesetCache.getMaskAtlas(gfxBank);
+    const { maskMeta } = state.tilesetCache.decodeBank(gfxBank);
+    for (let chip = 0; chip < 200; chip++) {
+      if (maskMeta[chip].kind === "none") continue;
+      const dx = (chip % cols) * 16;
+      const dy = Math.floor(chip / cols) * 16;
+      ctx.drawImage(maskAtlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, dx, dy, 16, 16);
+    }
+    // 78H 境界マーカー（足元のみ <78H と 全身遮蔽 >=78H の境目）
+    const bx = (0x78 % cols) * 16;
+    const by = Math.floor(0x78 / cols) * 16;
+    ctx.fillStyle = "#ff9020";
+    ctx.fillRect(bx, by, 2, 16);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(bx + 2, by, 1, 16);
   }
 
   for (const chip of state.pinnedChips) {
@@ -6678,6 +6856,7 @@ function syncControls() {
   $("btnFullLoop").disabled = (!canUseLoopMap() || state.viewMode !== "full");
   $("btnOvWall").classList.toggle("active", state.ovWall);
   $("btnOvEvent").classList.toggle("active", state.ovEvent);
+  $("btnOvMask").classList.toggle("active", state.ovMask);
   $("btnOvFrame").classList.toggle("active", state.ovFrame);
   $("btnOvGrid").classList.toggle("active", state.ovGrid);
   $("btnOvCursor").classList.toggle("active", state.ovCursor);
@@ -6977,6 +7156,7 @@ function initUI() {
   // オーバーレイトグル
   $("btnOvWall").addEventListener("click", () => { state.ovWall = !state.ovWall; syncAndRender(); });
   $("btnOvEvent").addEventListener("click", () => { state.ovEvent = !state.ovEvent; syncAndRender(); });
+  $("btnOvMask").addEventListener("click", () => { state.ovMask = !state.ovMask; syncAndRender(); });
   $("btnOvFrame").addEventListener("click", () => { state.ovFrame = !state.ovFrame; syncAndRender(); });
   $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRender(); });
   $("btnOvAnnot").addEventListener("click", () => { state.ovAnnot = !state.ovAnnot; syncAndRender(); });
@@ -7521,6 +7701,31 @@ function initUI() {
   });
   window.addEventListener("mouseup", endTilesetDrag);
   window.addEventListener("blur", endTilesetDrag);
+  const tsDefaultTitle = tsCanvas.title;
+  let tsHoverChip = null;
+  tsCanvas.addEventListener("mousemove", e => {
+    if (!state.rom || tsDragMode) return;
+    const chip = hitTestTilesetChip(e.clientX, e.clientY);
+    if (chip === tsHoverChip) return;
+    tsHoverChip = chip;
+    if (chip === null) {
+      tsCanvas.title = tsDefaultTitle;
+      return;
+    }
+    const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+    const mm = state.tilesetCache.decodeBank(gfxBank).maskMeta[chip];
+    const mDesc = (mm.kind === "none")
+      ? "透過 (遮蔽なし)"
+      : (mm.kind === "foot"
+          ? `足元のみ (<78H) ${mm.coverage === "solid" ? "完全" : `部分 ${mm.zeroBits}/64`}`
+          : `全身遮蔽 (>=78H) ${mm.coverage === "solid" ? "完全" : `部分 ${mm.zeroBits}/64`}`);
+    const bytesHex = Array.from(mm.bytes, b => hex2(b)).join(" ");
+    tsCanvas.title = `チップ ${hex2(chip)}H (${chip}) / マスク: ${mDesc}\n8B: ${bytesHex}\n${tsDefaultTitle}`;
+  });
+  tsCanvas.addEventListener("mouseleave", () => {
+    tsHoverChip = null;
+    tsCanvas.title = tsDefaultTitle;
+  });
 
   $("btnClearHl").addEventListener("click", () => {
     state.pinnedChips.clear();
