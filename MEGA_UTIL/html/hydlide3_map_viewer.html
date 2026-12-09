@@ -1123,8 +1123,8 @@
           <span class="ctrl-pair">
             <span class="ctrl-lbl">表示</span>
             <span class="seg">
-              <button id="btnModeUnfold" class="active" title="移動可能範囲の閉空間（ループ・行またぎ）を非矩形に展開したゲームマップを表示">ゲームマップ</button>
-              <button id="btnModeFull" title="データ配列順の矩形グリッドで連結した全体RAWマップを表示">全体RAW</button>
+              <button id="btnModeUnfold" class="active" title="移動可能範囲の閉空間（ループ・行またぎ）を非矩形に展開したゲームマップを表示（Wキーで全体RAWとトグル）">ゲームマップ</button>
+              <button id="btnModeFull" title="データ配列順の矩形グリッドで連結した全体RAWマップを表示（Wキーでゲームマップとトグル）">全体RAW</button>
               <button id="btnModeSingle" title="選択中の1画面（22×22セル）を表示（Mキー / ダブルクリックで直前モードとトグル）">画面単位</button>
             </span>
           </span>
@@ -1166,8 +1166,8 @@
         </div>
 
         <div class="ctrl-grp">
-          <span class="ctrl-lbl">時間帯</span>
-          <div class="seg" id="timeSeg">
+          <span class="ctrl-lbl" title="時間帯パレットを切り替え（T / Shift+T キー）">時間帯</span>
+          <div class="seg" id="timeSeg" title="時間帯パレットを切り替え（T / Shift+T キー）">
             <button data-time="day" class="active">昼</button>
             <button data-time="dusk">朝夕</button>
             <button data-time="night">夜</button>
@@ -1178,15 +1178,15 @@
         <div class="ctrl-flow">
           <span class="ctrl-pair">
             <span class="ctrl-lbl">表示重ね</span>
-            <button id="btnOvWall" class="mini" title="通行不可の壁・障害物チップ（属性 20H）を赤枠表示">壁(20H)</button>
+            <button id="btnOvWall" class="mini" title="通行不可の壁・障害物チップ（属性 20H）を赤枠表示（1キー）">壁(20H)</button>
           </span>
-          <button id="btnOvEvent" class="mini" title="接触イベント発生床・扉・階段等（属性 40H）を黄枠表示">イベント(40H)</button>
-          <button id="btnOvMask" class="mini" title="背景マスク（スプライト遮蔽）をマップとチップセットへ重ね表示（水色:足元のみ <78H / 橙:全身 >=78H）">マスク</button>
-          <button id="btnOvFrame" class="mini active" title="画面区切り線とエリア番号（D09EH）を表示">画面枠</button>
-          <button id="btnOvGrid" class="mini" title="1セル単位の補助グリッド線を表示">グリッド</button>
-          <button id="btnOvCursor" class="mini active" title="選択セルの外側カーソル（点滅）を表示">カーソル</button>
-          <button id="btnOvAnnot" class="mini active" title="宝箱・出入口・ワープ・施設・罠などのマップ注釈マーカーを表示">注釈</button>
-          <button id="btnOvSprite" class="mini active" title="ON: NPC・出現敵を2.5D背景マスク付き実スプライトで描画 / OFF: 注釈ON時は従来の枠・ラベル表示">SPR</button>
+          <button id="btnOvEvent" class="mini" title="接触イベント発生床・扉・階段等（属性 40H）を黄枠表示（2キー）">イベント(40H)</button>
+          <button id="btnOvMask" class="mini" title="背景マスク（スプライト遮蔽）をマップとチップセットへ重ね表示（水色:足元のみ <78H / 橙:全身 >=78H / 3キー）">マスク</button>
+          <button id="btnOvFrame" class="mini active" title="画面区切り線とエリア番号（D09EH）を表示（4キー）">画面枠</button>
+          <button id="btnOvGrid" class="mini" title="1セル単位の補助グリッド線を表示（5キー）">グリッド</button>
+          <button id="btnOvCursor" class="mini active" title="選択セルの外側カーソル（点滅）を表示（6キー）">カーソル</button>
+          <button id="btnOvAnnot" class="mini active" title="宝箱・出入口・ワープ・施設・罠などのマップ注釈マーカーを表示（7キー）">注釈</button>
+          <button id="btnOvSprite" class="mini active" title="ON: NPC・出現敵を2.5D背景マスク付き実スプライトで描画 / OFF: 注釈ON時は従来の枠・ラベル表示（8キー）">SPR</button>
           <select id="selOvNpc" class="sel-ov-npc active" title="キャラ表示モード（なし / 固定NPCのみ / 固定＋ランダムNPC＋出現敵すべて / Nキーで切替）">
             <option value="none">キャラ:なし</option>
             <option value="fixed" selected>キャラ:固定NPC</option>
@@ -1198,8 +1198,8 @@
         </div>
 
         <div class="ctrl-grp">
-          <span class="ctrl-lbl" title="ゲームマップ展開時に、同一画面内の別区画を隠蔽マスクする対象マップを選択します">視界マスク</span>
-          <select id="selRegionMask">
+          <span class="ctrl-lbl" title="ゲームマップ展開時に、同一画面内の別区画を隠蔽マスクする対象マップを選択します（Q / Shift+Q キー）">視界マスク</span>
+          <select id="selRegionMask" title="視界マスク対象を切り替え（Q / Shift+Q キー）">
             <option value="none">なし</option>
             <option value="dungeon" selected>ダンジョン</option>
             <option value="all">すべて</option>
@@ -1207,8 +1207,8 @@
         </div>
 
         <div class="ctrl-grp">
-          <span class="ctrl-lbl" title="暗い洞窟（14H–16H）の実機可視範囲テーブルを、選択セルをプレイヤー位置としてプレビューします">可視範囲</span>
-          <select id="selSight">
+          <span class="ctrl-lbl" title="暗い洞窟（14H–16H）の実機可視範囲テーブルを、選択セルをプレイヤー位置としてプレビューします（V / Shift+V キー）">可視範囲</span>
+          <select id="selSight" title="可視範囲を切り替え（V / Shift+V キー）">
             <option value="0">なし (全表示)</option>
             <option value="1">1: スーパーオイル</option>
             <option value="2">2: オイル</option>
@@ -1264,7 +1264,7 @@
             <label class="chk-inline" title="戦士の石相当：ONのとき攻撃キー (Z / Space) または攻撃ボタン押しっぱなしで自動連射します">
               <input type="checkbox" id="chkPlayerRapid" checked>連射
             </label>
-            <label class="chk-inline" title="ON: 実機準拠2.5D当たり判定（Shift+カーソルキーで一時的にすり抜け可） / OFF: 常時壁すり抜け自由歩行">
+            <label class="chk-inline" title="ON: 実機準拠2.5D当たり判定（Shift+カーソルキーで一時的にすり抜け可 / Xキーで切替） / OFF: 常時壁すり抜け自由歩行">
               <input type="checkbox" id="chkPlayerCollision" checked>当たり判定
             </label>
             <label class="chk-inline" title="ON: 足元左下で階段・出入口・ワープを踏んだ時に自動で移動先へ遷移 / OFF: 遷移せず通知のみ（Space/Enterで手動移動可）">
@@ -1330,7 +1330,7 @@
                 <span class="bdg warn hl-badge hidden" id="hlChipBadge"></span>
                 <button id="btnClearHl" class="mini warn hl-clear-btn hidden" title="固定中のチップ強調を解除">強調解除</button>
                 <span class="sub" id="tilesetSub">200チップ (00H–C7H)</span>
-                <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時の16色パレットを切り替えます" style="height:18px; font-size:10.5px; padding:0 3px;">
+                <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時の16色パレットを切り替えます（L / Shift+L キー）" style="height:18px; font-size:10.5px; padding:0 3px;">
                   <option value="v9938" selected>V9938</option>
                   <option value="tms9918">TMS9918</option>
                   <option value="pal_repro">PAL再現</option>
@@ -12131,7 +12131,7 @@ function updateTilesetHeaderBadge() {
     clrBtn.classList.toggle("hidden", !showClr);
     if (showClr) {
       const list = Array.from(state.pinnedChips).sort((a, b) => a - b).map(c => `${hex2(c)}H`).join(", ");
-      clrBtn.title = `固定強調中 (${pinnedCnt}件): ${list}\nクリックで解除`;
+      clrBtn.title = `固定強調中 (${pinnedCnt}件): ${list}\nクリックまたは Esc キーで解除`;
     }
   }
   $("selMsx1Pal").classList.toggle("hidden", !isMsx1);
@@ -12362,7 +12362,7 @@ function initUI() {
     syncAndRender();
     ensureSelectedCellVisible();
   });
-  $("btnModeFull").addEventListener("click", () => {
+  const switchToFullMode = () => {
     if (state.viewMode === "full") return;
     const fromSingle = (state.viewMode === "single");
     state.viewMode = "full";
@@ -12375,20 +12375,20 @@ function initUI() {
       else if (v.cols >= 3 && state.zoom === "2") state.zoom = "1";
     }
     state.prevMultiZoom = null;
-    if (state.centerScroll && state.viewMode === "full" && (state.zoom === "fit" || state.zoom === "fit-w")) {
+    if (useInfiniteLoopBufferInCenter() && (state.zoom === "fit" || state.zoom === "fit-w")) {
       state.zoom = "1";
     }
     centerLoopOriginOnKey(state.curKey);
     syncAnnotScopeForViewMode();
     syncAndRender();
     scrollToSelectedScreen(true);
-  });
-  $("btnModeUnfold").addEventListener("click", () => {
+  };
+  const switchToUnfoldMode = () => {
     if (state.viewMode === "unfold" || !canUseUnfoldMap()) return;
     const fromSingle = (state.viewMode === "single");
     state.viewMode = "unfold";
     state.prevMultiMode = "unfold";
-    if (state.centerScroll && isInfiniteLoopMapForCenter()) {
+    if (useInfiniteLoopBufferInCenter()) {
       if (state.zoom === "fit" || state.zoom === "fit-w") state.zoom = "1";
       centerLoopOriginOnKey(state.curKey);
     } else if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
@@ -12402,7 +12402,27 @@ function initUI() {
     syncAnnotScopeForViewMode();
     syncAndRender();
     scrollToSelectedScreen(true);
-  });
+  };
+  const toggleMultiViewMode = () => {
+    if (!state.rom) return;
+    if (state.viewMode === "unfold") {
+      switchToFullMode();
+    } else if (state.viewMode === "full") {
+      if (!canUseUnfoldMap()) {
+        setStatus("このマップはゲームマップ展開に非対応のため、全体RAWのまま維持します。", "");
+        return;
+      }
+      switchToUnfoldMode();
+    } else {
+      if (state.prevMultiMode === "unfold" || !canUseUnfoldMap()) {
+        switchToFullMode();
+      } else {
+        switchToUnfoldMode();
+      }
+    }
+  };
+  $("btnModeFull").addEventListener("click", switchToFullMode);
+  $("btnModeUnfold").addEventListener("click", switchToUnfoldMode);
   $("btnScrollAnim").addEventListener("click", () => {
     state.useScroll = !state.useScroll;
     syncControls();
@@ -13588,6 +13608,101 @@ function initUI() {
     if (e.key === "m" || e.key === "M") {
       e.preventDefault();
       toggleSingleViewMode();
+      return;
+    }
+    if (e.key === "w" || e.key === "W") {
+      e.preventDefault();
+      if (!e.repeat) toggleMultiViewMode();
+      return;
+    }
+    if (e.key === "t" || e.key === "T") {
+      e.preventDefault();
+      if (!e.repeat) {
+        const order = ["day", "dusk", "night"];
+        const step = e.shiftKey ? -1 : 1;
+        state.timeKey = order[(order.indexOf(state.timeKey) + step + order.length) % order.length];
+        syncAndRender();
+      }
+      return;
+    }
+    if (e.key === "l" || e.key === "L") {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (!state.profile || state.profile.version !== "MSX1") {
+          setStatus("MSX1パレット切替はMSX1版ROMの読み込み時のみ有効です。", "");
+          return;
+        }
+        const order = ["v9938", "tms9918", "pal_repro"];
+        const step = e.shiftKey ? -1 : 1;
+        state.msx1PalMode = order[(order.indexOf(state.msx1PalMode) + step + order.length) % order.length];
+        if (state.tilesetCache) state.tilesetCache.setMsx1PaletteMode(state.msx1PalMode);
+        syncAndRender();
+        const palLbl = (MSX1_PALETTE_PROFILES[state.msx1PalMode] && MSX1_PALETTE_PROFILES[state.msx1PalMode].label) || state.msx1PalMode;
+        setStatus(`MSX1パレットを切り替えました: ${palLbl}`, "ok");
+      }
+      return;
+    }
+    if (e.key === "v" || e.key === "V") {
+      e.preventDefault();
+      if (!e.repeat) {
+        const step = e.shiftKey ? -1 : 1;
+        state.sightMode = (state.sightMode + step + 4) % 4;
+        syncAndRender();
+      }
+      return;
+    }
+    if (e.key === "q" || e.key === "Q") {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (state.viewMode !== "unfold" || !canUseUnfoldMap() || useInfiniteLoopBufferInCenter()) {
+          setStatus("視界マスクはゲームマップ表示中（無限ループ中央スクロールOFF時）のみ有効です。", "");
+          return;
+        }
+        const order = ["none", "dungeon", "all"];
+        const step = e.shiftKey ? -1 : 1;
+        state.regionMaskMode = order[(order.indexOf(state.regionMaskMode) + step + order.length) % order.length];
+        syncAndRender();
+      }
+      return;
+    }
+    if (!e.shiftKey && e.key >= "1" && e.key <= "8") {
+      e.preventDefault();
+      if (!e.repeat) {
+        const idx = Number(e.key);
+        if (idx === 1) { state.ovWall = !state.ovWall; syncAndRender(); }
+        else if (idx === 2) { state.ovEvent = !state.ovEvent; syncAndRender(); }
+        else if (idx === 3) { state.ovMask = !state.ovMask; syncAndRender(); }
+        else if (idx === 4) { state.ovFrame = !state.ovFrame; syncAndRender(); }
+        else if (idx === 5) { state.ovGrid = !state.ovGrid; syncAndRender(); }
+        else if (idx === 6) {
+          state.ovCursor = !state.ovCursor;
+          syncControls();
+          updateCellCursors({ restartBlink: true });
+        }
+        else if (idx === 7) { state.ovAnnot = !state.ovAnnot; syncAndRender(); }
+        else if (idx === 8) { state.ovSprite = !state.ovSprite; syncAndRender(); }
+      }
+      return;
+    }
+    if (e.key === "x" || e.key === "X") {
+      if (state.playerMode !== "none") {
+        e.preventDefault();
+        if (!e.repeat) {
+          state.playerCollision = !state.playerCollision;
+          syncPlayerBarControls();
+          showMapToast(`当たり判定: ${state.playerCollision ? "ON" : "OFF"}`, state.playerCollision ? "warp" : "event", 1300);
+        }
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      if (state.pinnedChips.size > 0 || state.dragHighlightChip !== null) {
+        e.preventDefault();
+        state.pinnedChips.clear();
+        state.dragHighlightChip = null;
+        if (!scrollAnim) renderDynamicLayer({ full: false });
+        renderPaletteAndTileset();
+      }
       return;
     }
     if (e.key === "Home" && !e.shiftKey) {
