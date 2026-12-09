@@ -3690,6 +3690,21 @@ const MapDataLoader = {
     return { mapId, key, loc, raw, disp, attr, effDisp, effAttr, dynKind };
   },
 
+  // 暗い洞窟の可視範囲テーブルをプレイヤー左上基準の相対スパン配列として取得
+  getSightSpans(rom, profile, sightMode) {
+    if (!sightMode || !profile.sightTables[sightMode]) return null;
+    const spans = [];
+    let p = profile.sightTables[sightMode];
+    for (let D = 10; D >= 1; D--) {
+      const b = rom[p++];
+      if (b === 0xFF) continue;
+      const leftOffset = b;
+      const width = rom[p++];
+      spans.push({ dy: 6 - D, dxStart: leftOffset - 4, width });
+    }
+    return spans;
+  },
+
   // 暗い洞窟の可視範囲 (22×22 セルに対する 0/1 マスク)
   buildSightMask(rom, profile, sightMode, playerX, playerY) {
     if (!sightMode || !profile.sightTables[sightMode]) return null;
@@ -6465,6 +6480,7 @@ function findPlacementForCell(geo, cell) {
 let lastBaseCanvas = null;
 let lastBaseKey = "";
 let staticLayerCanvas = null;
+let sightMaskCanvas = null;
 let scrollPrevCanvas = null;
 let scrollNextCanvas = null;
 let dynamicLoopRafId = null;
@@ -7362,29 +7378,52 @@ function renderMap(opts = {}) {
     ctx.restore();
   }
 
-  // 可視範囲（スポット表示プレビュー）
+  // 可視範囲（スポット表示プレビュー：画面単位表示時のみ 22×22 内で区切り、それ以外は境界をまたいで表示）
   if (state.sightMode > 0 && state.selectedCell) {
     const targetPl = findPlacementForCell(geo, state.selectedCell) || geo.placements[0];
     if (targetPl) {
-      const px = state.selectedCell.col + 3;
-      const py = state.selectedCell.row + 3;
-      const mask = MapDataLoader.buildSightMask(state.rom, state.profile, state.sightMode, px, py);
-      if (mask) {
-        const maskCanvas = document.createElement("canvas");
-        maskCanvas.width = wPx;
-        maskCanvas.height = hPx;
-        const mctx = maskCanvas.getContext("2d");
+      const spans = (geo.mode !== "single")
+        ? MapDataLoader.getSightSpans(state.rom, state.profile, state.sightMode)
+        : null;
+      const mask = (geo.mode === "single")
+        ? MapDataLoader.buildSightMask(state.rom, state.profile, state.sightMode, state.selectedCell.col + 3, state.selectedCell.row + 3)
+        : null;
+      if (mask || spans) {
+        if (!sightMaskCanvas) sightMaskCanvas = document.createElement("canvas");
+        if (sightMaskCanvas.width !== wPx || sightMaskCanvas.height !== hPx) {
+          sightMaskCanvas.width = wPx;
+          sightMaskCanvas.height = hPx;
+        }
+        const mctx = sightMaskCanvas.getContext("2d");
+        mctx.globalCompositeOperation = "source-over";
+        mctx.clearRect(0, 0, wPx, hPx);
         mctx.fillStyle = "rgba(0,0,0,0.88)";
         mctx.fillRect(0, 0, wPx, hPx);
         mctx.globalCompositeOperation = "destination-out";
+
         const ox = targetPl.cellX * 16;
         const oy = targetPl.cellY * 16;
-        for (let r = 0; r < 22; r++) {
-          for (let c = 0; c < 22; c++) {
-            if (mask[r * 22 + c]) mctx.fillRect(ox + c * 16, oy + r * 16, 16, 16);
+        if (geo.mode === "single" && mask) {
+          for (let r = 0; r < 22; r++) {
+            for (let c = 0; c < 22; c++) {
+              if (mask[r * 22 + c]) mctx.fillRect(ox + c * 16, oy + r * 16, 16, 16);
+            }
+          }
+        } else if (spans) {
+          const pgX = targetPl.cellX + state.selectedCell.col;
+          const pgY = targetPl.cellY + state.selectedCell.row;
+          for (const sp of spans) {
+            const gr = pgY + sp.dy;
+            if (gr < 0 || gr >= geo.totalRows) continue;
+            const gc0 = Math.max(0, pgX + sp.dxStart);
+            const gc1 = Math.min(geo.totalCols, pgX + sp.dxStart + sp.width);
+            if (gc1 > gc0) {
+              mctx.fillRect(gc0 * 16, gr * 16, (gc1 - gc0) * 16, 16);
+            }
           }
         }
-        ctx.drawImage(maskCanvas, 0, 0);
+        mctx.globalCompositeOperation = "source-over";
+        ctx.drawImage(sightMaskCanvas, 0, 0);
 
         ctx.save();
         ctx.strokeStyle = "#30d0ff";
@@ -9791,7 +9830,8 @@ function applyGimmickRenderAndFocus(shouldFocus) {
   const isSameArea = !!(spot && state.curKey === spot.key);
   const allowMove = !!(
     spot && state.rom &&
-    (isSameArea || state.playerMode === "none" || state.playerAutoWarp)
+    !isSameArea &&
+    (state.playerMode === "none" || state.playerAutoWarp)
   );
   if (allowMove) {
     const valid = getValidKeys(getVariant());
@@ -9839,10 +9879,6 @@ function applyGimmickRenderAndFocus(shouldFocus) {
         return;
       }
     }
-  }
-  if (state.selectedCell) {
-    delete state.selectedCell.gx;
-    delete state.selectedCell.gy;
   }
   syncAndRender();
   ensureSelectedCellVisible({ instant: true });
@@ -11604,7 +11640,9 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
 
 function isShotWallAtGlobal(geo, gx, gy) {
   if (geo.mode === "single") {
-    if (gx < 0 || gx >= 22 || gy < 0 || gy >= 22) return true;
+    if (gx < 0 || gx >= 22 || gy < 0) return true;
+    // 実機 D43CH の下側外周行 (C=25, cell row=22) は壁ビットなし
+    if (gy >= 22) return false;
     const scr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
     return (scr.effAttr[gy * 22 + gx] & 0x20) !== 0;
   }
@@ -11614,18 +11652,28 @@ function isShotWallAtGlobal(geo, gx, gy) {
   return (nScr.effAttr[hit.row * 22 + hit.col] & 0x20) !== 0;
 }
 
-function hitActorsInGlobalRect(geo, gx0, gy0, gx1, gy1) {
-  if (state.npcMode === "none" && !state.ovEnemy) return false;
+function hitActorsInGlobalLine(geo, gCol, gRow, dir, meleeRange) {
+  if ((state.npcMode === "none" && !state.ovEnemy) || meleeRange <= 0) return false;
   const globalActors = getGeoGlobalActors(geo);
+  const d = DIR_INFO[dir];
+  if (!d) return false;
+  // 実機バンク13 4824H-4873H 準拠: 幅1セルの直線ライン上のみを走査（壁は無視・複数体ヒット可）
+  // 上(01H): (X+1, Y-1..Y-R) / 下(02H): (X, Y+2..Y+1+R) / 左(04H): (X-1..X-R, Y) / 右(08H): (X+2..X+1+R, Y)
+  let sx = gCol, sy = gRow;
+  if (dir === 0x01) { sx = gCol + 1; sy = gRow - 1; }
+  else if (dir === 0x02) { sx = gCol; sy = gRow + 2; }
+  else if (dir === 0x04) { sx = gCol - 1; sy = gRow; }
+  else { sx = gCol + 2; sy = gRow; }
+
   let hitAny = false;
-  for (const a of globalActors) {
-    if (a.entityKind !== "enemy" && a.entityKind !== "npc_random") continue;
-    const ax0 = a.gx;
-    const ax1 = a.gx + 1;
-    const ay0 = a.gy;
-    const ay1 = a.gy + a.hCells - 1;
-    if (ax0 <= gx1 && ax1 >= gx0 && ay0 <= gy1 && ay1 >= gy0) {
-      if (defeatActor(a)) hitAny = true;
+  for (let step = 0; step < meleeRange; step++) {
+    const tx = sx + d.dx * step;
+    const ty = sy + d.dy * step;
+    for (const a of globalActors) {
+      if (a.entityKind !== "enemy" && a.entityKind !== "npc_random") continue;
+      if (tx >= a.gx && tx <= a.gx + 1 && ty >= a.gy && ty <= a.gy + a.hCells - 1) {
+        if (defeatActor(a)) hitAny = true;
+      }
     }
   }
   return hitAny;
@@ -11634,9 +11682,10 @@ function hitActorsInGlobalRect(geo, gx0, gy0, gx1, gy1) {
 function hitShotActorAtGlobal(geo, sgx, sgy) {
   if (state.npcMode === "none" && !state.ovEnemy) return false;
   const globalActors = getGeoGlobalActors(geo);
+  // 実機バンク13 4458H/4495H/44A4H 準拠: 弾の座標 (sgx, sgy) の1セルのみで敵占有ビットを判定（先着1体）
   for (const a of globalActors) {
     if (a.entityKind !== "enemy" && a.entityKind !== "npc_random") continue;
-    if (sgx <= a.gx + 1 && sgx + 1 >= a.gx && sgy <= a.gy + a.hCells - 1 && sgy + 1 >= a.gy) {
+    if (sgx >= a.gx && sgx <= a.gx + 1 && sgy >= a.gy && sgy <= a.gy + a.hCells - 1) {
       return defeatActor(a);
     }
   }
@@ -11657,16 +11706,11 @@ function triggerPlayerAttack() {
   const meleeRange = wMeta ? (wMeta.meleeRange || 0) : 1; // 武器なし(素手)は実機539BH準拠で直接距離1
   let defeatedAny = false;
 
-  // 1. 近接攻撃の命中判定（邪魔なランダムNPC・敵を消去）
+  // 1. 近接攻撃の命中判定（実機 4824H 準拠: 幅1セル直線で邪魔なランダムNPC・敵を消去）
   if (pPl && meleeRange > 0) {
     const gCol = pPl.cellX + state.selectedCell.col;
     const gRow = pPl.cellY + state.selectedCell.row;
-    let ax0 = gCol, ax1 = gCol + 1, ay0 = gRow, ay1 = gRow + 1;
-    if (state.playerDir === 0x01) { ay0 = gRow - meleeRange; ay1 = gRow - 1; }
-    else if (state.playerDir === 0x02) { ay0 = gRow + 2; ay1 = gRow + 1 + meleeRange; }
-    else if (state.playerDir === 0x04) { ax0 = gCol - meleeRange; ax1 = gCol - 1; }
-    else { ax0 = gCol + 2; ax1 = gCol + 1 + meleeRange; }
-    if (hitActorsInGlobalRect(geo, ax0, ay0, ax1, ay1)) defeatedAny = true;
+    if (hitActorsInGlobalLine(geo, gCol, gRow, state.playerDir, meleeRange)) defeatedAny = true;
   }
 
   // 2. 飛び道具発射（画面単位は現在画面内、それ以外は自機を中心とした1画面[22×22セル]範囲内の弾数で同時発射数を制限）
@@ -11699,8 +11743,7 @@ function triggerPlayerAttack() {
 
       if (canSpawn) {
         if (geo.mode === "single") {
-          if (sgx < 0 || sgx > 20 || sgy < 0 || sgy > 20) {
-            if (hitShotActorAtGlobal(geo, sgx, sgy)) defeatedAny = true;
+          if (sgx < 0 || sgx > 21 || sgy < 0 || sgy > 21) {
             canSpawn = false;
           }
         } else if (!resolveGlobalCell(geo, sgx, sgy)) {
@@ -11740,6 +11783,11 @@ function stepPlayerShots() {
 
   for (const s of state.playerShots) {
     if (s.remain <= 1) continue;
+    // 実機 4458H: 移動前の現在座標 (s.gx, s.gy) でも敵ビットを検査
+    if (hitShotActorAtGlobal(geo, s.gx, s.gy)) {
+      defeatedAny = true;
+      continue;
+    }
     const d = DIR_INFO[s.dir];
     if (!d) continue;
 
@@ -11747,8 +11795,7 @@ function stepPlayerShots() {
     const ngY = s.gy + d.dy;
 
     if (geo.mode === "single") {
-      if (ngX < 0 || ngX > 20 || ngY < 0 || ngY > 20) {
-        if (hitShotActorAtGlobal(geo, ngX, ngY)) defeatedAny = true;
+      if (ngX < 0 || ngX > 21 || ngY < 0 || ngY > 21) {
         continue;
       }
     } else if (!resolveGlobalCell(geo, ngX, ngY)) {
