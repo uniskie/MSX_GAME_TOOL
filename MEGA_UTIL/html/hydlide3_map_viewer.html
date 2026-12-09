@@ -1194,7 +1194,11 @@
           </select>
           <button id="btnRerollSpawn" class="mini" disabled title="ランダム歩行NPC・出現敵の配置を再抽選します（攻撃で消したキャラも復活 / Rキー）">↻</button>
           <button id="btnPlayerMode" class="mini" title="自機の表示・歩行・攻撃モードを切り替え（Pキーで切替）">自機</button>
-          <button id="btnAnimMode" class="mini" title="NPC・敵・妖精のアニメーション（移動・足踏み・羽ばたき）を切り替え（Aキーで切替）">アニメ</button>
+        </div>
+
+        <div class="ctrl-grp">
+          <span class="ctrl-lbl" title="アクション設定（停止 / 動く / 攻撃 / A・Shift+Aキーで切替）">アクション</span>
+          <button id="btnActionMode" class="mini" title="アクション設定: 停止（クリックまたはA・Shift+Aキーで 動く→攻撃 を切替）">動く</button>
         </div>
 
         <div class="ctrl-grp">
@@ -2989,6 +2993,72 @@ const SpritePoseResolver = {
  * 1. 定数・全34マップレイアウト定義 (MapLayout)
  * ============================================================================ */
 
+const TIMER_SPEC = Object.freeze({
+  baseTickMs: 60,     // 基準1ゲームループ時間 (ms: 変更すると全進行タイマーが比例)
+  precisionMs: 5,     // タイマー丸め精度 (ms: 1で1ms単位、16で60Hz枠相当)
+  speedScale: 1.0     // ゲーム進行の追加速度倍率 (小さいほど高速)
+});
+
+function calcGameTimerMs(baseMs, minMs = TIMER_SPEC.precisionMs) {
+  const ratio = (TIMER_SPEC.baseTickMs / 60) * TIMER_SPEC.speedScale;
+  const step = Math.max(1, TIMER_SPEC.precisionMs);
+  return Math.max(minMs, Math.round((baseMs * ratio) / step) * step);
+}
+
+const TIMER = Object.freeze({
+  // --- ゲーム進行・アニメーション周期（ベースティック連動） ---
+  actorStepMs:           calcGameTimerMs(60),   // 敵・NPC移動 / 攻撃判定 / 敵弾移動
+  playerShotStepMs:      calcGameTimerMs(65),   // 自機飛び道具移動
+  idleAnimMs:            calcGameTimerMs(240),  // 妖精・足踏みアニメ
+  loopResumeResetMs:     1000,                  // 非アクティブ復帰時の経過時刻リセット閾値
+
+  // --- 戦闘・ヒット演出（ベースティック連動） ---
+  playerHitBlinkMs:      calcGameTimerMs(70),   // 自機被弾時の赤表示時間
+  playerAtkHoldMs:       calcGameTimerMs(220),  // 自機攻撃ポーズ持続（通常）
+  playerAtkRapidHoldMs:  calcGameTimerMs(140),  // 自機攻撃ポーズ持続（連射中）
+  playerRapidIntervalMs: calcGameTimerMs(220),  // 自機連射間隔
+  enemyAtkPoseMaxMs:     calcGameTimerMs(180),  // 敵攻撃ポーズ維持の上限保険
+  enemyMeleeFxMs:        calcGameTimerMs(160),  // 敵近接攻撃エフェクト持続
+  enemyDieFlashMs:       calcGameTimerMs(150),  // 敵・ランダムNPC消去時の赤表示時間
+  hitFxDelayMs:          calcGameTimerMs(50),   // ヒットエフェクト開始遅延
+  hitFxEndMs:            calcGameTimerMs(250),  // ヒットエフェクト終了時刻
+
+  // --- スクロール・イージング（UI固定ms） ---
+  rafDtMinMs:            4,     // フレーム経過時間(dt)下限ガード
+  rafDtDefaultMs:        16,    // 初回フレーム想定(60Hz)
+  rafDtMaxMs:            50,    // タブ切替復帰等のdt上限キャップ
+  mapScrollBaseMs:       260,   // 1画面スクロール演出の基準時間
+  mapScrollMinMs:        70,    // 縮小表示時の最短スクロール演出時間
+  glideTauMs:            85,    // 追跡イージングの時定数
+
+  // --- キー・マウス操作ウェイト（UI固定ms） ---
+  keyScrollResumeWaitMs: 24,    // スクロール演出完了後の待機
+  keyRepeatInitCellMs:   180,   // カーソル移動 初回リピート遅延
+  keyRepeatInitAreaMs:   220,   // エリア移動 初回リピート遅延
+  keyRepeatCellMs:       50,    // カーソル移動 連続間隔
+  keyRepeatAreaMs:       110,   // エリア移動 連続間隔
+  boundaryWarpCoolMs:    300,   // キー・歩行の境界ワープ後クールダウン
+  dragWarpCoolMs:        450,   // ドラッグ境界ワープ後クールダウン
+  dragAreaScrollCoolMs:  1000,  // ドラッグ時エリア単位スクロール後の待機
+  dragGlideSuppressMs:   180,   // ドラッグ中イージング再判定待機
+  dragRecheckMinMs:      16,    // ドラッグ再判定タイマー下限
+  dragRecheckPadMs:      8,     // クールダウン解除余裕ms
+  outDragPollMs:         30,    // 枠外ドラッグ監視間隔
+  outDragMinWaitMs:      10,    // 枠外ドラッグ最小待機
+  outDragMinMs:          250,   // 枠外ドラッグ連続移動 最短間隔
+  outDragMaxMs:          900,   // 枠外ドラッグ連続移動 最長間隔
+  dblClickMaxMs:         500,   // ダブルクリック有効判定時間
+
+  // --- トースト表示時間（UI固定ms） ---
+  toastDefaultMs:        1800,
+  toastShortMs:          1300,
+  toastDefeatMs:         1400,
+  toastWarpDoneMs:       1500,
+  toastActorHitMs:       1600,
+  toastEventMs:          2000,
+  toastWarpPromptMs:     2200
+});
+
 const DEFAULT_START = Object.freeze({
   mapId: 0x00,
   key: 0x09,
@@ -3790,7 +3860,7 @@ const ScreenEntityPlacer = {
     return true;
   },
 
-  canRerollMap(rom, profile, mapId, variant, timeKey, npcMode, ovEnemy, loadOpts, animMode = "none") {
+  canRerollMap(rom, profile, mapId, variant, timeKey, npcMode, ovEnemy, loadOpts, actionMode = "none") {
     const keys = getValidKeys(variant);
     if (ovEnemy) {
       for (const k of keys) {
@@ -3806,7 +3876,7 @@ const ScreenEntityPlacer = {
         if (info.random.length > 0) return true;
       }
     }
-    if (npcMode === "fixed" && animMode === "move") {
+    if (npcMode === "fixed" && (actionMode === "move" || actionMode === "attack")) {
       for (const k of keys) {
         const info = EncounterResolver.getScreenNpcs(rom, profile, mapId, k, timeKey, loadOpts);
         if (info.fixed.some(n => !n.stationary)) return true;
@@ -3947,8 +4017,13 @@ const ScreenEntityPlacer = {
             initDir: npc.dir,
             initWalkStep: 0,
             homePl: pl,
+            attackMask: npc.aux ?? 0xFF,
+            straightBase: npc.animParam || 0,
+            atkState: 0,
+            atkPoseUntil: 0,
             tickCounter: (npc.slot * 3) & 0xFF,
-            straightLeft: (npc.straightSteps || 0) + (npc.slot & 3),
+            initStraightLeft: npc.straightSteps || 0,
+            straightLeft: npc.straightSteps || 0,
             homeKey: pl.key,
             homePlGx: pl.gx,
             homePlGy: pl.gy,
@@ -4006,8 +4081,13 @@ const ScreenEntityPlacer = {
             initDir: rDir,
             initWalkStep: rStep,
             homePl: pl,
+            attackMask: rNpc.aux ?? 0xFF,
+            straightBase: rNpc.animParam || 0,
+            atkState: 0,
+            atkPoseUntil: 0,
             tickCounter: (rNpc.k * 5) & 0xFF,
-            straightLeft: (rNpc.straightSteps || 0) + Math.floor(rng() * 4),
+            initStraightLeft: rNpc.straightSteps || 0,
+            straightLeft: rNpc.straightSteps || 0,
             note: "ランダム歩行NPC（グローバル重複抑止・攻撃で消去可 / Rキー・↻で再配置）",
             homeKey: pl.key,
             homePlGx: pl.gx,
@@ -4064,8 +4144,13 @@ const ScreenEntityPlacer = {
               initDir: eDir,
               initWalkStep: eStep,
               homePl: pl,
-              tickCounter: (slotIdx * 3) & 0xFF,
-              straightLeft: (m.straightSteps || 0) + Math.floor(rng() * 4),
+              attackMask: m.aux ?? 0xFF,
+              straightBase: m.animParam || 0,
+              atkState: 0,
+              atkPoseUntil: 0,
+              tickCounter: (5 - slotIdx) & 0xFF,
+              initStraightLeft: m.straightSteps || 0,
+              straightLeft: m.straightSteps || 0,
               homeKey: pl.key,
               homePlGx: pl.gx,
               homePlGy: pl.gy,
@@ -5852,13 +5937,16 @@ const state = {
   playerRapidNextAt: 0,
   playerAtkHeld: false,
   playerAtkUntil: 0,
+  playerBlinkUntil: 0,
   playerShots: [],
+  enemyShots: [],
+  enemyMeleeEffects: [],
   defeatedActors: new Set(),
   dyingActors: new Map(),
   defeatedVersion: 0,
   actorMoveVersion: 0,
   hitEffects: [],
-  animMode: "none",   // "none" | "step" | "move"
+  actionMode: "none", // "none" | "move" | "attack"
   animPhase: 0,
   waterCastleBridge: false,
   castleVaultOpen: false,
@@ -6051,7 +6139,7 @@ function tickKeyNav(now) {
 
   if (keyNav.wasScrollAnim) {
     keyNav.wasScrollAnim = false;
-    keyNav.nextAt = now + 24;
+    keyNav.nextAt = now + TIMER.keyScrollResumeWaitMs;
     keyNav.rafId = requestAnimationFrame(tickKeyNav);
     return;
   }
@@ -6062,7 +6150,7 @@ function tickKeyNav(now) {
     if (scrollAnim) {
       keyNav.wasScrollAnim = true;
     } else {
-      const interval = keyNav.areaMod ? 110 : 50;
+      const interval = keyNav.areaMod ? TIMER.keyRepeatAreaMs : TIMER.keyRepeatCellMs;
       keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + interval);
     }
   }
@@ -6546,9 +6634,11 @@ function stepViewportGlide(ts) {
   const targetL = Math.max(0, Math.min(maxL, vpGlideTarget.left));
   const targetT = Math.max(0, Math.min(maxT, vpGlideTarget.top));
 
-  const dt = vpGlideLastTs ? Math.min(50, Math.max(4, ts - vpGlideLastTs)) : 16;
+  const dt = vpGlideLastTs
+    ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - vpGlideLastTs))
+    : TIMER.rafDtDefaultMs;
   vpGlideLastTs = ts;
-  const alpha = 1 - Math.exp(-dt / 85);
+  const alpha = 1 - Math.exp(-dt / TIMER.glideTauMs);
 
   const dl = targetL - vp.scrollLeft;
   const dtY = targetT - vp.scrollTop;
@@ -6737,17 +6827,17 @@ function defeatActor(actor) {
   const now = performance.now();
   state.dyingActors.set(actor.uid, {
     startedAt: now,
-    disappearAt: now + 150
+    disappearAt: now + TIMER.enemyDieFlashMs
   });
   state.hitEffects.push({
     gx: actor.gx,
     gy: actor.isLarge ? (actor.gy + 1) : actor.gy,
-    startAt: now + 50,
-    until: now + 250,
+    startAt: now + TIMER.hitFxDelayMs,
+    until: now + TIMER.hitFxEndMs,
     shown: false
   });
   const kindLbl = (actor.entityKind === "enemy") ? "敵" : "ランダムNPC";
-  showMapToast(`消去: ${actor.jp} (${kindLbl})`, "event", 1400);
+  showMapToast(`消去: ${actor.jp} (${kindLbl})`, "event", TIMER.toastDefeatMs);
   return true;
 }
 
@@ -6776,14 +6866,306 @@ function resetWorldActorPositions() {
       wa.gy = wa.initGy;
       wa.dir = wa.initDir;
       wa.walkStep = wa.initWalkStep;
+      wa.atkState = 0;
+      wa.atkPoseUntil = 0;
+      wa.straightLeft = wa.initStraightLeft || 0;
       changed = true;
     }
   }
   if (changed) state.actorMoveVersion++;
 }
 
-function stepWorldActors() {
-  if (!state.rom || state.animMode !== "move") return false;
+const ENEMY_DIR_IDX_TO_BIT = [0x01, 0x02, 0x04, 0x08];
+const ENEMY_DIR_BIT_TO_IDX = { 0x01: 0, 0x02: 1, 0x04: 2, 0x08: 3 };
+const ENEMY_DIR_IDX_VECS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+// 実機バンク14 6A49H / 6A51H: 敵近接走査・遠距離弾発射の開始オフセット (上, 下, 左, 右)
+const ENEMY_ATK_SCAN_OFFSETS = {
+  normal: [[1, -1], [0, 2], [-1, 0], [2, 0]],
+  large:  [[1, -1], [0, 3], [-1, 1], [2, 1]]
+};
+
+function isWorldShotWall(worldGeo, screenMap, gx, gy) {
+  if (state.viewMode === "single" && !state.centerScroll) {
+    const pPl = findPlacementForCell(worldGeo, state.selectedCell);
+    if (!pPl) return true;
+    const lx = gx - pPl.cellX;
+    const ly = gy - pPl.cellY;
+    if (lx < 0 || lx >= 22 || ly < 0) return true;
+    if (ly >= 22) return false;
+    const scr = screenMap.get(pPl.key) || loadScreenWithState(state.mapId, pPl.key);
+    return (scr.effAttr[ly * 22 + lx] & 0x20) !== 0;
+  }
+  const hit = resolveGlobalCell(worldGeo, gx, gy);
+  if (!hit) return true;
+  const scr = screenMap.get(hit.key) || loadScreenWithState(state.mapId, hit.key);
+  return (scr.effAttr[hit.row * 22 + hit.col] & 0x20) !== 0;
+}
+
+// 実機バンク14 6B72H (6B7AH / 6BBEH / 6BFDH / 6C40H): 16方向敵弾コード (00H〜13H) を算出
+function resolveEnemyShotKindCode(dirIdx, bx, by, pgX, pgY) {
+  if (dirIdx === 0) {
+    if (pgY > by) return -1;
+    const dy = Math.abs(pgY - by);
+    const dx = Math.abs(pgX - bx);
+    if (dx >= dy + 3) return -1;
+    const thr = (dy >> 2) | 1;
+    if (dx < thr || pgX + 1 === bx) return 0x08;
+    return (pgX >= bx) ? 0x0C : 0x04;
+  }
+  if (dirIdx === 1) {
+    if (pgY < by) return -1;
+    const dy = Math.abs(pgY - by);
+    const dx = Math.abs(pgX - bx);
+    if (dx >= dy + 3) return -1;
+    const thr = (dy >> 2) | 1;
+    if (dx < thr || pgX + 1 === bx) return 0x09;
+    return (pgX >= bx) ? 0x0D : 0x05;
+  }
+  if (dirIdx === 2) {
+    if (pgX > bx) return -1;
+    const dx = Math.abs(pgX - bx);
+    const dy = Math.abs(pgY - by);
+    if (dy >= dx + 3) return -1;
+    const thr = (dx >> 2) | 1;
+    if (dy < thr || pgY + 1 === by) return 0x0A;
+    return (pgY >= by) ? 0x0E : 0x06;
+  }
+  if (pgX < bx) return -1;
+  const dx = Math.abs(pgX - bx);
+  const dy = Math.abs(pgY - by);
+  if (dy >= dx + 3) return -1;
+  const thr = (dx >> 2) | 1;
+  if (dy < thr || pgY + 1 === by) return 0x0B;
+  return (pgY >= by) ? 0x0F : 0x07;
+}
+
+function hitPlayerByEnemy(src, kindLabel, nowTs) {
+  if (nowTs < state.playerBlinkUntil) return;
+  state.playerBlinkUntil = nowTs + TIMER.playerHitBlinkMs;
+  showMapToast(`被弾: ${src.jp} の${kindLabel}`, "trap", TIMER.toastActorHitMs);
+}
+
+function tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs) {
+  if (state.playerMode === "none" || state.actionMode !== "attack" || !state.selectedCell) return false;
+  if ((wa.flg & 0x80) === 0 || wa.isGood) return false;
+  const reach = wa.reach || 0;
+  if (reach <= 0) return false;
+  if (state.enemyShots.some(s => s.ownerUid === wa.uid)) return false;
+
+  const isSingleView = (state.viewMode === "single" && !state.centerScroll);
+  if (isSingleView && wa.homeKey !== state.curKey) return false;
+  if (isSingleView) {
+    const minCol = wa.isLarge ? -2 : -1;
+    if (wa.homeCol < minCol || wa.homeCol > 21 || wa.homeRow < -1 || wa.homeRow > 21) return false;
+  }
+
+  const pPlWorld = findPlacementForCell(worldGeo, state.selectedCell);
+  if (!pPlWorld) return false;
+  const pgX = pPlWorld.cellX + state.selectedCell.col;
+  const pgY = pPlWorld.cellY + state.selectedCell.row;
+  if (Math.abs(wa.gx - pgX) > 21 || Math.abs(wa.gy - pgY) > 21) return false;
+
+  const W = worldGeo.totalCols;
+  const H = worldGeo.totalRows;
+  const aimBit = ((wa.flg & 0x02) !== 0);
+  const scanTbl = wa.isLarge ? ENEMY_ATK_SCAN_OFFSETS.large : ENEMY_ATK_SCAN_OFFSETS.normal;
+
+  const pickNearestAxisDir = () => (
+    (Math.abs(pgX - wa.gx) < Math.abs(pgY - wa.gy))
+      ? (pgY < wa.gy ? 0 : 1)
+      : (pgX < wa.gx ? 2 : 3)
+  );
+
+  // 近接攻撃 (reach < 4: 68DDH-6962H)
+  if (reach < 4) {
+    const dirIdx = aimBit ? pickNearestAxisDir() : (ENEMY_DIR_BIT_TO_IDX[wa.dir] ?? 1);
+    const [ox, oy] = scanTbl[dirIdx];
+    const bx = wa.gx + ox;
+    const by = wa.gy + oy;
+    const [dx, dy] = ENEMY_DIR_IDX_VECS[dirIdx];
+    let firstOccStep = -1;
+    let hitPlayer = false;
+    for (let step = 0; step < reach; step++) {
+      const tx = bx + dx * step;
+      const ty = by + dy * step;
+      if (tx < 0 || tx >= W || ty < 0 || ty >= H) break;
+      if (isSingleView) {
+        const lx = tx - wa.homePl.cellX;
+        const ly = ty - wa.homePl.cellY;
+        if (lx < 0 || lx >= 22 || ly < 0 || ly >= 22) break;
+      }
+      if (tx >= pgX && tx <= pgX + 1 && ty >= pgY && ty <= pgY + 1) {
+        if (firstOccStep < 0) firstOccStep = step;
+        hitPlayer = true;
+        break;
+      }
+      if (occGrid[ty * W + tx] >= 0 && firstOccStep < 0) {
+        firstOccStep = step;
+      }
+    }
+    if (!hitPlayer) return false;
+
+    const dirBit = ENEMY_DIR_IDX_TO_BIT[dirIdx];
+    if (aimBit) wa.dir = dirBit;
+    wa.atkPoseUntil = nowTs + TIMER.enemyAtkPoseMaxMs;
+
+    // 実機 6993H: 2セル目以降で最初の接触が発生した場合のみ近接攻撃エフェクトを表示
+    if (firstOccStep >= 1 && wa.bulletId !== null && wa.bulletId !== undefined) {
+      const effTbl = wa.isLarge ? HYD3_SPRITE_DB.attackOffsets.enemyLargeMelee : HYD3_SPRITE_DB.attackOffsets.melee;
+      const [eox, eoy] = effTbl[dirBit] || [0, 2];
+      state.enemyMeleeEffects.push({
+        ownerKey: wa.homeKey,
+        ownerPlGx: wa.homePlGx,
+        ownerPlGy: wa.homePlGy,
+        relX: wa.homeCol + eox,
+        relY: wa.homeRow + eoy,
+        bulletId: wa.bulletId,
+        dir: dirBit,
+        until: nowTs + TIMER.enemyMeleeFxMs
+      });
+    }
+    hitPlayerByEnemy(wa, "近接攻撃", nowTs);
+    return true;
+  }
+
+  // 遠距離攻撃 (reach >= 4: 685EH-68A8H / 6AADH-6B72H)
+  // bit1=1 は常時狙い撃ち、bit1=0 は夜間(20:00〜4:59)のみ狙い撃ちし、昼/朝夕は現在向き(wa.dir)の前方のみ撃つ
+  const shouldTurnAndAim = aimBit || (state.timeKey === "night");
+  const dirIdx = shouldTurnAndAim ? pickNearestAxisDir() : (ENEMY_DIR_BIT_TO_IDX[wa.dir] ?? 1);
+  const [ox, oy] = scanTbl[dirIdx];
+  const bx = wa.gx + ox;
+  const by = wa.gy + oy;
+
+  if (bx < 0 || bx >= W || by < 0 || by >= H) return false;
+  if (isSingleView) {
+    const lx = bx - wa.homePl.cellX;
+    const ly = by - wa.homePl.cellY;
+    if (lx < 0 || lx >= 22 || ly < 0 || ly >= 22) return false;
+  }
+  if (occGrid[by * W + bx] >= 0) return false;
+  if (isWorldShotWall(worldGeo, screenMap, bx, by + 1)) return false;
+  if (dirIdx === 1 && isWorldShotWall(worldGeo, screenMap, bx, by)) return false;
+  if (Math.max(Math.abs(pgX - bx), Math.abs(pgY - by)) > reach - 1) return false;
+
+  const kindCode = resolveEnemyShotKindCode(dirIdx, bx, by, pgX, pgY);
+  if (kindCode < 0) return false;
+
+  const dirBit = ENEMY_DIR_IDX_TO_BIT[dirIdx];
+  if (shouldTurnAndAim) wa.dir = dirBit;
+  wa.atkPoseUntil = nowTs + TIMER.enemyAtkPoseMaxMs;
+
+  state.enemyShots.push({
+    ownerUid: wa.uid,
+    ownerKey: wa.homeKey,
+    ownerPlGx: wa.homePlGx,
+    ownerPlGy: wa.homePlGy,
+    baseCellX: wa.homePl.cellX,
+    baseCellY: wa.homePl.cellY,
+    gx: bx,
+    gy: by,
+    kindCode,
+    bulletId: (wa.bulletId !== null && wa.bulletId !== undefined) ? wa.bulletId : 0,
+    dir: dirBit,
+    halfCnt: 2,
+    remain: reach,
+    jp: wa.jp,
+    en: wa.en
+  });
+  return true;
+}
+
+function stepEnemyShots(nowTs) {
+  if (!state.rom || state.enemyShots.length === 0) return false;
+  if (state.playerMode === "none" || state.actionMode !== "attack" || !state.selectedCell) {
+    state.enemyShots = [];
+    return true;
+  }
+
+  const { worldGeo, worldActors, screenMap } = getWorldEntitiesCached();
+  const pPlWorld = findPlacementForCell(worldGeo, state.selectedCell);
+  if (!pPlWorld) {
+    state.enemyShots = [];
+    return true;
+  }
+  const pgX = pPlWorld.cellX + state.selectedCell.col;
+  const pgY = pPlWorld.cellY + state.selectedCell.row;
+  const isSingleView = (state.viewMode === "single" && !state.centerScroll);
+
+  const isEnemyOccAt = (gx, gy, ownerUid) => {
+    for (const wa of worldActors) {
+      if (wa.uid === ownerUid) continue;
+      if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
+      if (gx >= wa.gx && gx <= wa.gx + 1 && gy >= wa.gy && gy <= wa.gy + wa.hCells - 1) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const nextShots = [];
+  for (const s of state.enemyShots) {
+    // 1. 移動前座標のプレイヤー当たり判定 (6CC5H)
+    if (s.gx >= pgX && s.gx <= pgX + 1 && s.gy >= pgY && s.gy <= pgY + 1) {
+      hitPlayerByEnemy(s, "遠距離攻撃", nowTs);
+      continue;
+    }
+
+    s.remain--;
+    if (s.remain <= 0) continue;
+
+    // 2. 16方向移動ステップ (6CDDH-6D43H)
+    const mainDir = s.kindCode & 3;
+    const subCode = (s.kindCode >> 2) & 7;
+    let nx = s.gx;
+    let ny = s.gy;
+    if (mainDir === 0) ny -= 1;
+    else if (mainDir === 1) ny += 1;
+    else if (mainDir === 2) nx -= 1;
+    else nx += 1;
+
+    let deltaSub = 0;
+    if (subCode === 0) deltaSub = -1;
+    else if (subCode === 4) deltaSub = 1;
+    else if (subCode === 1 || subCode === 3) {
+      s.halfCnt--;
+      if (s.halfCnt <= 0) {
+        s.halfCnt = 2;
+        deltaSub = (subCode === 1) ? -1 : 1;
+      }
+    }
+    if (mainDir === 0 || mainDir === 1) nx += deltaSub;
+    else ny += deltaSub;
+
+    // 3. 範囲外判定 (6D44H-6D54H)
+    if (isSingleView) {
+      const lx = nx - s.baseCellX;
+      const ly = ny - s.baseCellY;
+      if (lx < 0 || lx >= 22 || ly < 0 || ly >= 22) continue;
+    } else if (!resolveGlobalCell(worldGeo, nx, ny)) {
+      continue;
+    }
+
+    // 4. 移動後 (nx, ny+1) の壁判定 (6D59H-6D6AH)
+    if (isWorldShotWall(worldGeo, screenMap, nx, ny + 1)) continue;
+
+    // 5. 移動後のプレイヤー・他敵ヒット判定 (6D6DH-6D76H)
+    if (nx >= pgX && nx <= pgX + 1 && ny >= pgY && ny <= pgY + 1) {
+      hitPlayerByEnemy(s, "遠距離攻撃", nowTs);
+      continue;
+    }
+    if (isEnemyOccAt(nx, ny, s.ownerUid)) continue;
+
+    s.gx = nx;
+    s.gy = ny;
+    nextShots.push(s);
+  }
+
+  state.enemyShots = nextShots;
+  return true;
+}
+
+function stepWorldActors(nowTs = performance.now()) {
+  if (!state.rom || state.actionMode === "none") return false;
   if (state.npcMode === "none" && !state.ovEnemy) return false;
   const { worldGeo, worldActors, screenMap, loopPlsByKey } = getWorldEntitiesCached();
   if (!worldActors.length) return false;
@@ -6927,10 +7309,43 @@ function stepWorldActors() {
     return canStepTo(wa, idx, wa.homeCol + d.dx, wa.homeRow + d.dy);
   };
 
+  const pPlWorld = (state.playerMode !== "none" && state.selectedCell)
+    ? findPlacementForCell(worldGeo, state.selectedCell)
+    : null;
+  const pgX = pPlWorld ? (pPlWorld.cellX + state.selectedCell.col) : 0;
+  const pgY = pPlWorld ? (pPlWorld.cellY + state.selectedCell.row) : 0;
+  const isSingleView = (state.viewMode === "single" && !state.centerScroll);
+
   let movedAny = false;
   for (let i = 0; i < worldActors.length; i++) {
     const wa = worldActors[i];
     if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
+
+    // 1. 攻撃ポーズ硬直維持 (6306H -> 66FBH -> 6750H)
+    if (wa.atkState === 2) {
+      wa.atkState = 1;
+      wa.tickCounter = (wa.tickCounter + 1) & 0xFF;
+      continue;
+    }
+    const justEndedAtkPose = (wa.atkState === 1);
+    if (justEndedAtkPose) {
+      wa.atkState = 0;
+      wa.atkPoseUntil = 0;
+      movedAny = true;
+    }
+
+    // 2. 攻撃判定 (630FH -> 67DEH: +01H加算前に +3EH マスクで判定)
+    const atkMask = (wa.attackMask !== undefined) ? wa.attackMask : 0xFF;
+    if (!justEndedAtkPose && (wa.tickCounter & atkMask) === 0) {
+      if (tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs)) {
+        wa.atkState = 2;
+        wa.tickCounter = (wa.tickCounter + 1) & 0xFF;
+        movedAny = true;
+        continue;
+      }
+    }
+
+    // 3. +01H カウンタ更新 & 移動周期判定 (6316H-631AH)
     wa.tickCounter = (wa.tickCounter + 1) & 0xFF;
     if ((wa.tickCounter & (wa.moveMask || 0)) !== 0) continue;
 
@@ -6965,15 +7380,17 @@ function stepWorldActors() {
 
       // 最初から直進歩数 0 のときのみ追跡判定 (6F27H-6FA7H)
       if (!triedStraight) {
-        const hasPlayer = (state.playerMode !== "none" && state.selectedCell && wa.homeKey === state.selectedCell.key);
+        const hasPlayer = !!(pPlWorld && (isSingleView
+          ? (wa.homeKey === state.curKey)
+          : (Math.abs(pgX - wa.gx) <= 21 && Math.abs(pgY - wa.gy) <= 21)));
         const isChase = !wa.isNpc && !wa.isGood && ((wa.flg & 0x80) !== 0);
         if (isChase && hasPlayer) {
           if (isVertical) {
-            if (state.selectedCell.col > wa.homeCol) candDir = 0x08;
-            else if (state.selectedCell.col < wa.homeCol) candDir = 0x04;
+            if (pgX > wa.gx) candDir = 0x08;
+            else if (pgX < wa.gx) candDir = 0x04;
           } else {
-            if (state.selectedCell.row > wa.homeRow) candDir = 0x02;
-            else if (state.selectedCell.row < wa.homeRow) candDir = 0x01;
+            if (pgY > wa.gy) candDir = 0x02;
+            else if (pgY < wa.gy) candDir = 0x01;
           }
         }
       }
@@ -6984,8 +7401,8 @@ function stepWorldActors() {
         candDir = ortho[Math.floor(Math.random() * 2)];
       }
 
-      // 6FCEH-7012H: 候補 -> 元の向き -> 候補の逆 -> 元の向きの逆 の順に試行
-      const nextSteps = (wa.straightSteps || 0) + Math.floor(Math.random() * 4);
+      // 6FCEH-7012H: +23H (straightBase) + RND(4) を設定して 4段階で試行
+      const nextSteps = (wa.straightBase || 0) + Math.floor(Math.random() * 4);
       wa.straightLeft = nextSteps;
       let res = tryDir(wa, i, candDir);
       if (res.ok) {
@@ -7045,6 +7462,9 @@ function rerollSpawns() {
   state.defeatedVersion++;
   state.actorMoveVersion++;
   state.hitEffects = [];
+  state.enemyShots = [];
+  state.enemyMeleeEffects = [];
+  state.playerBlinkUntil = 0;
   renderMap();
   renderCellInfo();
   renderAreaAnnotationList();
@@ -7602,6 +8022,8 @@ function renderDynamicLayer(opts = {}) {
         return (px0 + 22 * 16 + 64 >= vis.x0 && px0 <= vis.x1 && py0 + 22 * 16 + 64 >= vis.y0 && py0 <= vis.y1);
       });
 
+  const nowTs = performance.now();
+
   // 1. NPC・出現敵オーバーレイ（グローバル座標で一意に描画）
   if (state.npcMode !== "none" || state.ovEnemy) {
     const drawActors = state.ovSprite || state.ovAnnot;
@@ -7623,12 +8045,13 @@ function renderDynamicLayer(opts = {}) {
         if (state.ovSprite && state.spriteCatalog && state.spriteCache) {
           const ent = state.spriteCatalog.getEnemyByMonster(actor.mid);
           if (ent) {
-            const canAnimate = !actor.stationary || !!actor.animOnStop;
-            const isStepOnly = (state.animMode === "step") && canAnimate;
-            const walkStep = (state.animMode === "move")
-              ? (actor.walkStep || 0)
-              : (isStepOnly ? ((actor.walkStep || 0) ^ state.animPhase) : (actor.walkStep || 0));
-            const frameIdx = SpritePoseResolver.resolveFrameIndex(ent, { dirBit: actor.dir, walkStep });
+            const walkStep = actor.walkStep || 0;
+            const isEnemyAtk = (actor.atkState > 0) || !!(actor.atkPoseUntil && actor.atkPoseUntil > nowTs);
+            const frameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+              dirBit: actor.dir,
+              poseAttack: isEnemyAtk,
+              walkStep
+            });
             drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, frameIdx, actor.gx, actor.gy, null, !actor.noMask, isDying);
 
             if (actor.special && state.ovAnnot) {
@@ -7709,7 +8132,7 @@ function renderDynamicLayer(opts = {}) {
           if (cm && !cm[cl.repRow * 22 + cl.repCol]) continue;
           const fc = Math.max(0, Math.min(20, cl.repCol));
           const fr = Math.max(0, Math.min(20, cl.repRow - 1));
-          const fFrame = (state.animMode !== "none") ? state.animPhase : 0;
+          const fFrame = (state.actionMode !== "none") ? state.animPhase : 0;
           drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, fairyEnt, fFrame, pl.cellX + fc, pl.cellY + fr);
         }
       }
@@ -7726,13 +8149,14 @@ function renderDynamicLayer(opts = {}) {
       // プレイヤー本体
       const pEnt = state.spriteCatalog.getPlayer(state.playerEquipCfg);
       const isAtk = isPlayerAttackingNow();
+      const isPlayerBlink = (state.playerBlinkUntil > nowTs);
       if (pEnt) {
         const pFrame = SpritePoseResolver.resolveFrameIndex(pEnt, {
           dirBit: state.playerDir,
           poseAttack: isAtk,
           walkStep: state.playerWalkStep & 1
         });
-        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, pEnt, pFrame, pgX, pgY);
+        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, pEnt, pFrame, pgX, pgY, null, true, isPlayerBlink);
       }
 
       // 装備武器（攻撃モーション中）
@@ -7758,10 +8182,60 @@ function renderDynamicLayer(opts = {}) {
     }
   }
 
+  // 2.2 敵の近接攻撃エフェクト・遠距離飛び道具（ワールド座標を現在geoへ投影して2.5D背景マスク付き描画）
+  if (state.playerMode !== "none" && state.ovSprite && state.spriteCatalog && state.spriteCache &&
+      (state.enemyMeleeEffects.length > 0 || state.enemyShots.length > 0)) {
+    const findAnchorPls = (key, plGx, plGy) => {
+      if (geo.mode === "unfold") {
+        return geo.placements.filter(p => p.key === key && p.gx === plGx && p.gy === plGy && !p.hiddenByMask);
+      }
+      if (geo.isInfBuf) {
+        let best = null, bestD = Infinity;
+        for (const p of geo.placements) {
+          if (p.key !== key || p.hiddenByMask) continue;
+          const d = Math.abs(p.gx - geo.midX) + Math.abs(p.gy - geo.midY);
+          if (d < bestD) { bestD = d; best = p; }
+        }
+        return best ? [best] : [];
+      }
+      return geo.placements.filter(p => p.key === key && !p.hiddenByMask);
+    };
+
+    for (const me of state.enemyMeleeEffects) {
+      if (me.until <= nowTs) continue;
+      const bulEnt = state.spriteCatalog.getBullet(me.bulletId);
+      if (!bulEnt) continue;
+      const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: me.dir });
+      for (const pl of findAnchorPls(me.ownerKey, me.ownerPlGx, me.ownerPlGy)) {
+        const gx = pl.cellX + me.relX;
+        const gy = pl.cellY + me.relY;
+        if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
+        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
+      }
+    }
+
+    for (const es of state.enemyShots) {
+      const bulEnt = state.spriteCatalog.getBullet(es.bulletId);
+      if (!bulEnt) continue;
+      const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: es.dir });
+      const relX = es.gx - es.baseCellX;
+      const relY = es.gy - es.baseCellY;
+      const mainDir = es.kindCode & 3;
+      // 実機 6C81H: 上向き系(0)は Y-1、左向き系(2)は X-1 へずらして描画
+      const drawOffX = (mainDir === 2) ? -1 : 0;
+      const drawOffY = (mainDir === 0) ? -1 : 0;
+      for (const pl of findAnchorPls(es.ownerKey, es.ownerPlGx, es.ownerPlGy)) {
+        const gx = pl.cellX + relX + drawOffX;
+        const gy = pl.cellY + relY + drawOffY;
+        if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
+        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
+      }
+    }
+  }
+
   // 2.5 ヒットエフェクト（攻撃による消去演出）
   if (state.hitEffects.length > 0 && state.spriteCatalog && state.spriteCache) {
     const hitEnt = state.spriteCatalog.getHitEffect();
-    const nowTs = performance.now();
     if (hitEnt) {
       for (const he of state.hitEffects) {
         if (nowTs < he.startAt || he.until <= nowTs) continue;
@@ -9895,7 +10369,7 @@ function tryActivateGimmickAt(key, col, row, opts = {}) {
   const finishActivate = (flagName, toastMsg) => {
     state[flagName] = true;
     applyGimmickRenderAndFocus(false);
-    showMapToast(toastMsg, "warp", 2000);
+    showMapToast(toastMsg, "warp", TIMER.toastEventMs);
     setStatus(toastMsg, "ok");
     return true;
   };
@@ -10331,7 +10805,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
 
   const dispW = parseFloat(canvas.style.width) || canvas.width;
   const scale = (canvas.width > 0) ? (dispW / canvas.width) : 1;
-  const duration = Math.max(70, Math.round(260 * Math.min(1, scale))); // 1x未満の縮小表示時は縮小率に応じて高速化
+  const duration = Math.max(TIMER.mapScrollMinMs, Math.round(TIMER.mapScrollBaseMs * Math.min(1, scale))); // 1x未満の縮小表示時は縮小率に応じて高速化
   const t0 = performance.now();
 
   const tick = now => {
@@ -10967,7 +11441,7 @@ function handlePlayerStepEvent(mapId, key, scr, col, row, opts = {}) {
   const list = annotData.byCell.get(fIdx) || [];
   if (list.length === 0) {
     if ((mapId === 0x10 || mapId === 0x11 || mapId === 0x12 || mapId === 0x13) && dispR === 0x1E) {
-      showMapToast("雲の切れ目（即死落下） — 足元右下も1EHで即死落下 5149H", "trap", 2000);
+      showMapToast("雲の切れ目（即死落下） — 足元右下も1EHで即死落下 5149H", "trap", TIMER.toastEventMs);
     }
     return false;
   }
@@ -10977,16 +11451,16 @@ function handlePlayerStepEvent(mapId, key, scr, col, row, opts = {}) {
       executeJump(jumpAnnot.jump);
       return true;
     }
-    showMapToast(`${jumpAnnot.title}（Space / Enter で移動）`, "warp", 2200);
+    showMapToast(`${jumpAnnot.title}（Space / Enter で移動）`, "warp", TIMER.toastWarpPromptMs);
     return false;
   }
   const first = list[0];
   if (first.kind === "足もと" || first.category === "chest") {
-    showMapToast(`足もと: ${first.title}`, "event", 2000);
+    showMapToast(`足もと: ${first.title}`, "event", TIMER.toastEventMs);
   } else if (first.category === "trap" || first.category === "hole") {
-    showMapToast(`${first.title} — ${first.detail.split("\n")[0]}`, "trap", 2000);
+    showMapToast(`${first.title} — ${first.detail.split("\n")[0]}`, "trap", TIMER.toastEventMs);
   } else {
-    showMapToast(`${first.title} — ${first.detail.split("\n")[0]}`, "event", 2000);
+    showMapToast(`${first.title} — ${first.detail.split("\n")[0]}`, "event", TIMER.toastEventMs);
   }
   return false;
 }
@@ -11317,7 +11791,7 @@ function findBoundaryWarpForCell(geo, pl, hitCol, hitRow) {
 function applyUnfoldBoundaryWarp(geo, res) {
   if (!res) return false;
   if (keyNav.dirs.length > 0) {
-    keyNav.nextAt = performance.now() + 300;
+    keyNav.nextAt = performance.now() + TIMER.boundaryWarpCoolMs;
   }
   const prevKey = state.curKey;
   state.playerShots = [];
@@ -11354,7 +11828,7 @@ function applyUnfoldBoundaryWarp(geo, res) {
     eventHandled = handlePlayerStepEvent(state.mapId, res.key, res.scr, res.col, res.row);
   }
   if (!eventHandled && (state.playerMode === "none" || ((res.scr.effAttr[(res.row + 1) * 22 + res.col] & 0x40) === 0))) {
-    showMapToast(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", 1500);
+    showMapToast(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", TIMER.toastWarpDoneMs);
   }
   return true;
 }
@@ -11535,7 +12009,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
     syncPlayerBarControls();
     if (dirChanged || shouldAnim) renderDynamicLayer({ full: false });
     if (hitActor && attempt.actor) {
-      showMapToast(`接触: ${attempt.actor.jp} (${attempt.actor.en})`, "actor", 1600);
+      showMapToast(`接触: ${attempt.actor.jp} (${attempt.actor.en})`, "actor", TIMER.toastActorHitMs);
     }
     return false;
   }
@@ -11590,7 +12064,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
   if (isWarp) {
     state.playerShots = [];
     if (keyNav.dirs.length > 0) {
-      keyNav.nextAt = performance.now() + 300;
+      keyNav.nextAt = performance.now() + TIMER.boundaryWarpCoolMs;
     }
   }
   state.selectedCell = {
@@ -11633,7 +12107,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
     eventHandled = handlePlayerStepEvent(state.mapId, res.key, res.scr, res.col, res.row);
   }
   if (isWarp && !eventHandled && ((res.scr.effAttr[(res.row + 1) * 22 + res.col] & 0x40) === 0)) {
-    showMapToast(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", 1500);
+    showMapToast(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", TIMER.toastWarpDoneMs);
   }
   return true;
 }
@@ -11695,7 +12169,7 @@ function hitShotActorAtGlobal(geo, sgx, sgy) {
 function triggerPlayerAttack() {
   if (!state.rom || state.playerMode !== "attack" || !state.selectedCell) return;
   const now = performance.now();
-  state.playerAtkUntil = now + (state.playerRapid ? 140 : 220);
+  state.playerAtkUntil = now + (state.playerRapid ? TIMER.playerAtkRapidHoldMs : TIMER.playerAtkHoldMs);
 
   const geo = state.renderGeo || computeRenderGeometry();
   const pPl = findPlacementForCell(geo, state.selectedCell);
@@ -11832,8 +12306,11 @@ function stopDynamicLoop() {
 
 function needsDynamicLoop() {
   return !!(state.rom && (
-    state.animMode !== "none" ||
+    state.actionMode !== "none" ||
     state.playerShots.length > 0 ||
+    state.enemyShots.length > 0 ||
+    state.enemyMeleeEffects.length > 0 ||
+    state.playerBlinkUntil > 0 ||
     state.dyingActors.size > 0 ||
     state.hitEffects.length > 0 ||
     state.playerAtkUntil > 0 ||
@@ -11850,13 +12327,24 @@ function tickDynamicLoop(now) {
   let movedActors = false;
   let disappearedActors = false;
   if (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld && now >= state.playerRapidNextAt) {
-    state.playerRapidNextAt = now + 220;
+    state.playerRapidNextAt = now + TIMER.playerRapidIntervalMs;
     triggerPlayerAttack();
     dirty = true;
   }
   if (state.playerAtkUntil > 0 && now >= state.playerAtkUntil) {
     state.playerAtkUntil = 0;
     dirty = true;
+  }
+  if (state.playerBlinkUntil > 0) {
+    if (now >= state.playerBlinkUntil) state.playerBlinkUntil = 0;
+    dirty = true;
+  }
+  if (state.enemyMeleeEffects.length > 0) {
+    const nextMe = state.enemyMeleeEffects.filter(me => me.until > now);
+    if (nextMe.length !== state.enemyMeleeEffects.length) {
+      state.enemyMeleeEffects = nextMe;
+      dirty = true;
+    }
   }
   if (state.dyingActors.size > 0) {
     for (const [uid, info] of state.dyingActors.entries()) {
@@ -11884,21 +12372,22 @@ function tickDynamicLoop(now) {
     }
     state.hitEffects = nextEffects;
   }
-  if (state.playerShots.length > 0 && now - lastShotTick >= 65) {
+  if (state.playerShots.length > 0 && now - lastShotTick >= TIMER.playerShotStepMs) {
     lastShotTick = now;
     if (stepPlayerShots()) dirty = true;
   }
-  if (state.animMode === "move" && now - lastActorMoveTick >= 60) {
+  if (state.actionMode !== "none" && now - lastActorMoveTick >= TIMER.actorStepMs) {
     lastActorMoveTick = now;
-    if (stepWorldActors()) {
+    if (stepEnemyShots(now)) dirty = true;
+    if (stepWorldActors(now)) {
       dirty = true;
       movedActors = true;
     }
   }
-  if (state.animMode !== "none" && now - lastAnimTick >= 240) {
+  if (state.actionMode !== "none" && now - lastAnimTick >= TIMER.idleAnimMs) {
     lastAnimTick = now;
     state.animPhase ^= 1;
-    if (state.animMode === "step" || state.mapId === 0x1E) dirty = true;
+    if (state.mapId === 0x1E) dirty = true;
   }
   if (dirty && !scrollAnim) {
     renderDynamicLayer({ full: false });
@@ -11915,9 +12404,9 @@ function syncDynamicLoop() {
   if (needsDynamicLoop()) {
     if (dynamicLoopRafId === null) {
       const now = performance.now();
-      if (!lastAnimTick || now - lastAnimTick > 1000) lastAnimTick = now;
-      if (!lastActorMoveTick || now - lastActorMoveTick > 1000) lastActorMoveTick = now;
-      if (!lastShotTick || now - lastShotTick > 1000) lastShotTick = now;
+      if (!lastAnimTick || now - lastAnimTick > TIMER.loopResumeResetMs) lastAnimTick = now;
+      if (!lastActorMoveTick || now - lastActorMoveTick > TIMER.loopResumeResetMs) lastActorMoveTick = now;
+      if (!lastShotTick || now - lastShotTick > TIMER.loopResumeResetMs) lastShotTick = now;
       dynamicLoopRafId = requestAnimationFrame(tickDynamicLoop);
     }
   } else {
@@ -11929,7 +12418,17 @@ function syncPlayerBarControls() {
   const isActive = (state.playerMode !== "none");
   $("playerBar").classList.toggle("hidden", !isActive);
   $("btnPlayerMode").classList.toggle("active", isActive);
-  $("btnAnimMode").classList.toggle("active", state.animMode !== "none");
+  const btnAct = $("btnActionMode");
+  if (btnAct) {
+    const isActOn = (state.actionMode !== "none");
+    btnAct.textContent = (state.actionMode === "attack") ? "攻撃" : "動く";
+    btnAct.classList.toggle("active", isActOn);
+    btnAct.title = (state.actionMode === "attack")
+      ? "アクション設定: 攻撃（徘徊＋アニメ＋敵攻撃 / A・Shift+Aキーで切替）"
+      : (isActOn
+          ? "アクション設定: 動く（徘徊＋アニメ / A・Shift+Aキーで切替）"
+          : "アクション設定: 停止（クリックまたはA・Shift+Aキーで 動く→攻撃 を切替）");
+  }
   $("selPlayerEquip").value = String(state.playerEquipCfg);
   $("selPlayerWeapon").value = String(state.playerWeaponNum);
   $("chkPlayerRapid").checked = state.playerRapid;
@@ -11951,6 +12450,9 @@ function setPlayerMode(nextMode) {
   if (isNone) {
     hideMapToast();
     state.playerShots = [];
+    state.enemyShots = [];
+    state.enemyMeleeEffects = [];
+    state.playerBlinkUntil = 0;
   }
   if (!isNone && state.selectedCell) {
     state.selectedCell.col = Math.max(0, Math.min(20, state.selectedCell.col));
@@ -12010,6 +12512,9 @@ function selectMap(mapId, opts = {}) {
   };
   state.hoverCell = null;
   state.playerShots = [];
+  state.enemyShots = [];
+  state.enemyMeleeEffects = [];
+  state.playerBlinkUntil = 0;
   state.defeatedActors.clear();
   state.dyingActors.clear();
   state.defeatedVersion++;
@@ -12094,7 +12599,7 @@ function syncControls() {
   $("selOvNpc").classList.toggle("active", charSelVal !== "none");
   const canReroll = !!(state.rom && ScreenEntityPlacer.canRerollMap(
     state.rom, state.profile, state.mapId, getVariant(),
-    state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.animMode
+    state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.actionMode
   ));
   $("btnRerollSpawn").disabled = !canReroll;
   syncPlayerBarControls();
@@ -12196,7 +12701,7 @@ function hideMapToast() {
   if (el) el.classList.remove("show");
 }
 
-function showMapToast(text, kind = "", durationMs = 1800) {
+function showMapToast(text, kind = "", durationMs = TIMER.toastDefaultMs) {
   const el = $("mapToast");
   if (!el) return;
   if (mapToastTimer !== null) {
@@ -12282,6 +12787,9 @@ function openRomFile(file) {
       resetKeyNav();
       clearMapCaches("all");
       state.playerShots = [];
+      state.enemyShots = [];
+      state.enemyMeleeEffects = [];
+      state.playerBlinkUntil = 0;
       state.defeatedActors.clear();
       state.dyingActors.clear();
       state.defeatedVersion++;
@@ -12622,9 +13130,22 @@ function initUI() {
     e.currentTarget.blur();
     setPlayerMode(state.playerMode === "none" ? "attack" : "none");
   });
-  const setAnimMode = nextMode => {
-    if (state.animMode === nextMode) return;
-    state.animMode = nextMode;
+  const ACTION_ORDER = ["none", "move", "attack"];
+  const setActionMode = nextMode => {
+    if (state.actionMode === nextMode) return;
+    state.actionMode = nextMode;
+    if (nextMode !== "attack") {
+      state.enemyShots = [];
+      state.enemyMeleeEffects = [];
+      state.playerBlinkUntil = 0;
+      if (state.rom) {
+        const { worldActors } = getWorldEntitiesCached();
+        for (const wa of worldActors) {
+          wa.atkState = 0;
+          wa.atkPoseUntil = 0;
+        }
+      }
+    }
     if (nextMode === "none") {
       state.animPhase = 0;
       resetWorldActorPositions();
@@ -12636,8 +13157,13 @@ function initUI() {
       renderCellInfo();
     }
   };
-  $("btnAnimMode").addEventListener("click", e => {
-    setAnimMode(state.animMode === "none" ? "move" : "none");
+  const cycleActionMode = (step = 1) => {
+    const idx = ACTION_ORDER.indexOf(state.actionMode);
+    const next = ACTION_ORDER[(Math.max(0, idx) + step + ACTION_ORDER.length) % ACTION_ORDER.length];
+    setActionMode(next);
+  };
+  $("btnActionMode").addEventListener("click", e => {
+    cycleActionMode(1);
     e.currentTarget.blur();
   });
   $("selPlayerEquip").addEventListener("change", e => {
@@ -12666,7 +13192,7 @@ function initUI() {
     e.preventDefault();
     atkBtnPointerHeld = true;
     state.playerAtkHeld = true;
-    state.playerRapidNextAt = performance.now() + 220;
+    state.playerRapidNextAt = performance.now() + TIMER.playerRapidIntervalMs;
     triggerPlayerAttack();
   });
   $("btnPlayerAttack").addEventListener("mouseleave", () => {
@@ -12786,8 +13312,8 @@ function initUI() {
     pendingDragScroll = scrollInfo;
     if (dragCooldownTimer !== null) return;
     const waitMs = (delayOverride !== null)
-      ? Math.max(16, delayOverride)
-      : Math.max(16, dragAreaScrollCoolUntil - performance.now() + 8);
+      ? Math.max(TIMER.dragRecheckMinMs, delayOverride)
+      : Math.max(TIMER.dragRecheckMinMs, dragAreaScrollCoolUntil - performance.now() + TIMER.dragRecheckPadMs);
     dragCooldownTimer = setTimeout(() => {
       dragCooldownTimer = null;
       const info = pendingDragScroll;
@@ -12816,7 +13342,7 @@ function initUI() {
         if (dragPointer) dragScrollAnchor = { x: dragPointer.x, y: dragPointer.y };
         const curPl = findPlacementForCell(state.renderGeo, state.selectedCell);
         if (res.areaTriggered || (info && info.plChanged)) {
-          dragAreaScrollCoolUntil = now + 1000;
+          dragAreaScrollCoolUntil = now + TIMER.dragAreaScrollCoolMs;
           dragCooldownPl = computePredictedCooldownPl(curPl);
         }
       }
@@ -12913,7 +13439,7 @@ function initUI() {
       const forceHoldScroll = !!(opts.fromScrollSync && isCanvasDragging);
       const dragCooldownActive = forceHoldScroll || !!(isCanvasDragging && nowTs < dragAreaScrollCoolUntil);
       if (suppressGlideChurn && !forceHoldScroll) {
-        scheduleDragCooldownRecheck({ dx: mdx, dy: mdy, plChanged }, dragCooldownActive ? null : 180);
+        scheduleDragCooldownRecheck({ dx: mdx, dy: mdy, plChanged }, dragCooldownActive ? null : TIMER.dragGlideSuppressMs);
       } else {
         const scrollRes = ensureSelectedCellVisible({
           dx: mdx,
@@ -12926,7 +13452,7 @@ function initUI() {
           stopDragCooldownTimer();
           if (dragPointer) dragScrollAnchor = { x: dragPointer.x, y: dragPointer.y };
           if (isCanvasDragging && (scrollRes.areaTriggered || plChanged)) {
-            dragAreaScrollCoolUntil = nowTs + 1000;
+            dragAreaScrollCoolUntil = nowTs + TIMER.dragAreaScrollCoolMs;
             dragCooldownPl = computePredictedCooldownPl(nextPl);
           }
         } else if (isCanvasDragging && scrollRes && scrollRes.blockedByCooldown) {
@@ -13054,13 +13580,11 @@ function initUI() {
   };
 
   const OUT_DRAG_MAX_DIST = 180;
-  const OUT_DRAG_MAX_MS = 900;
-  const OUT_DRAG_MIN_MS = 250;
 
   const calcOutDragInterval = dist => {
     const clamped = Math.max(0, Math.min(OUT_DRAG_MAX_DIST, dist));
     return Math.round(
-      OUT_DRAG_MAX_MS - (clamped / OUT_DRAG_MAX_DIST) * (OUT_DRAG_MAX_MS - OUT_DRAG_MIN_MS)
+      TIMER.outDragMaxMs - (clamped / OUT_DRAG_MAX_DIST) * (TIMER.outDragMaxMs - TIMER.outDragMinMs)
     );
   };
 
@@ -13075,7 +13599,7 @@ function initUI() {
     }
     if (scrollAnim) {
       outDragIdleSince = 0;
-      outDragTimer = setTimeout(processOutDrag, 30);
+      outDragTimer = setTimeout(processOutDrag, TIMER.outDragPollMs);
       return;
     }
     const now = performance.now();
@@ -13085,7 +13609,7 @@ function initUI() {
         moveAdjacentKey(info.dx, info.dy);
       }
       outDragIdleSince = scrollAnim ? 0 : now;
-      outDragTimer = setTimeout(processOutDrag, 30);
+      outDragTimer = setTimeout(processOutDrag, TIMER.outDragPollMs);
       return;
     }
     if (!outDragIdleSince) {
@@ -13098,9 +13622,12 @@ function initUI() {
         moveAdjacentKey(info.dx, info.dy);
       }
       outDragIdleSince = scrollAnim ? 0 : performance.now();
-      outDragTimer = setTimeout(processOutDrag, 30);
+      outDragTimer = setTimeout(processOutDrag, TIMER.outDragPollMs);
     } else {
-      outDragTimer = setTimeout(processOutDrag, Math.min(30, Math.max(10, interval - elapsed)));
+      outDragTimer = setTimeout(
+        processOutDrag,
+        Math.min(TIMER.outDragPollMs, Math.max(TIMER.outDragMinWaitMs, interval - elapsed))
+      );
     }
   };
 
@@ -13134,7 +13661,9 @@ function initUI() {
       return;
     }
 
-    const dt = autoScrollLastTs ? Math.min(50, Math.max(4, ts - autoScrollLastTs)) : 16;
+    const dt = autoScrollLastTs
+      ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - autoScrollLastTs))
+      : TIMER.rafDtDefaultMs;
     autoScrollLastTs = ts;
 
     const prevL = vp.scrollLeft;
@@ -13202,7 +13731,7 @@ function initUI() {
       canDblClick: !!(
         hit && prevMeta && prevMeta.hit &&
         !prevMeta.triggeredScroll && !triggeredScroll &&
-        (performance.now() - prevMeta.time < 500) &&
+        (performance.now() - prevMeta.time < TIMER.dblClickMaxMs) &&
         isSameHit(hit, prevMeta.hit)
       )
     };
@@ -13316,9 +13845,9 @@ function initUI() {
             if (shouldWarp) {
               const nowTs = performance.now();
               applyUnfoldBoundaryWarp(geo, warpRes);
-              dragBoundaryWarpCoolUntil = nowTs + 450;
+              dragBoundaryWarpCoolUntil = nowTs + TIMER.dragWarpCoolMs;
               dragScrollAnchor = { x: e.clientX, y: e.clientY };
-              dragAreaScrollCoolUntil = nowTs + 1000;
+              dragAreaScrollCoolUntil = nowTs + TIMER.dragAreaScrollCoolMs;
               dragCooldownPl = computePredictedCooldownPl(warpRes.pl);
               if (vpGlideRafId === null) {
                 const afterHit = hitTestCell(e.clientX, e.clientY);
@@ -13629,7 +14158,7 @@ function initUI() {
         if (scrollAnim) {
           keyNav.wasScrollAnim = true;
         } else {
-          keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + (keyNav.areaMod ? 220 : 180));
+          keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + (keyNav.areaMod ? TIMER.keyRepeatInitAreaMs : TIMER.keyRepeatInitCellMs));
         }
       } else {
         keyNav.wasScrollAnim = true;
@@ -13737,7 +14266,7 @@ function initUI() {
         if (!e.repeat) {
           state.playerCollision = !state.playerCollision;
           syncPlayerBarControls();
-          showMapToast(`当たり判定: ${state.playerCollision ? "ON" : "OFF"}`, state.playerCollision ? "warp" : "event", 1300);
+          showMapToast(`当たり判定: ${state.playerCollision ? "ON" : "OFF"}`, state.playerCollision ? "warp" : "event", TIMER.toastShortMs);
         }
       }
       return;
@@ -13809,7 +14338,7 @@ function initUI() {
     if (e.key === "a" || e.key === "A") {
       e.preventDefault();
       if (!e.repeat) {
-        setAnimMode(state.animMode === "none" ? "move" : "none");
+        cycleActionMode(e.shiftKey ? -1 : 1);
       }
       return;
     }
@@ -13818,7 +14347,7 @@ function initUI() {
         e.preventDefault();
         if (!e.repeat) {
           state.playerAtkHeld = true;
-          state.playerRapidNextAt = performance.now() + 220;
+          state.playerRapidNextAt = performance.now() + TIMER.playerRapidIntervalMs;
           triggerPlayerAttack();
         }
       }
@@ -13834,7 +14363,7 @@ function initUI() {
         return;
       } else if (state.playerMode === "attack" && !e.repeat) {
         state.playerAtkHeld = true;
-        state.playerRapidNextAt = performance.now() + 220;
+        state.playerRapidNextAt = performance.now() + TIMER.playerRapidIntervalMs;
         triggerPlayerAttack();
       }
       return;
