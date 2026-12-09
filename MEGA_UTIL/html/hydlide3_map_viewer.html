@@ -527,6 +527,9 @@
   .main-grid.wide-side .side-col{
     grid-template-columns:292px minmax(0, 1fr);
   }
+  .main-grid.tall-side #sideSubcol2{
+    display:none;
+  }
   .main-grid.stacked-2col .side-col{
     grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -715,7 +718,7 @@
     display:flex;
     flex-direction:column;
     gap:4px;
-    height:76px;
+    height:96px;
     overflow-y:auto;
   }
   .annot-empty{
@@ -1129,7 +1132,7 @@
 
         <div class="ctrl-grp">
           <span class="ctrl-lbl">移動</span>
-          <div class="nav-pad" title="隣接エリアへ移動（Shift/Ctrl+カーソルキーでも移動可能、ループ対応マップはループ移動対応）">
+          <div class="nav-pad" title="隣接エリアへ移動（Ctrl+カーソルキー、または自機非表示時のShift+カーソルキーでも移動可能）">
             <button id="btnNavL" class="mini">←</button>
             <button id="btnNavU" class="mini">↑</button>
             <button id="btnNavD" class="mini">↓</button>
@@ -1170,19 +1173,14 @@
           <button id="btnOvGrid" class="mini" title="1セル単位の補助グリッド線を表示">グリッド</button>
           <button id="btnOvCursor" class="mini active" title="選択セルの外側カーソル（点滅）を表示">カーソル</button>
           <button id="btnOvAnnot" class="mini active" title="宝箱・出入口・ワープ・施設・罠などのマップ注釈マーカーを表示">注釈</button>
-          <button id="btnOvSprite" class="mini active" title="ON: NPC・出現敵を2.5D背景マスク付き実スプライトで描画 / OFF: 注釈ON時は従来の枠・ラベル表示">実絵</button>
-          <select id="selOvNpc" class="sel-ov-npc active" title="街・城・天空の街のNPC表示モード（なし / 固定のみ / 固定＋ランダム歩行すべて）">
-            <option value="none">NPC:なし</option>
-            <option value="fixed" selected>NPC:固定のみ</option>
-            <option value="all">NPC:すべて</option>
+          <button id="btnOvSprite" class="mini active" title="ON: NPC・出現敵を2.5D背景マスク付き実スプライトで描画 / OFF: 注釈ON時は従来の枠・ラベル表示">SPR</button>
+          <select id="selOvNpc" class="sel-ov-npc active" title="キャラ表示モード（なし / 固定NPCのみ / 固定＋ランダムNPC＋出現敵すべて）">
+            <option value="none">キャラ:なし</option>
+            <option value="fixed" selected>キャラ:固定NPC</option>
+            <option value="all">キャラ:すべて</option>
           </select>
-          <button id="btnOvEnemy" class="mini" title="フィールド・ダンジョンの出現敵（最大5体・障害物重なり時は不登場）を2.5D背景マスク付きで配置表示">敵</button>
           <button id="btnRerollSpawn" class="mini" disabled title="ランダム歩行NPC・出現敵の配置を再抽選します（攻撃で消したキャラも復活 / Rキー）">↻</button>
-          <select id="selPlayerMode" class="sel-ov-npc" title="自機の表示・歩行モード（自機:なし / 自機:表示 / 自機:攻撃 / Pキーで切替）">
-            <option value="none" selected>自機:なし</option>
-            <option value="show">自機:表示</option>
-            <option value="attack">自機:攻撃</option>
-          </select>
+          <button id="btnPlayerMode" class="mini" title="自機の表示・歩行・攻撃モードを切り替え（Pキーで切替）">自機</button>
           <select id="selAnimMode" class="sel-ov-npc" title="NPC・敵・妖精の動作モード（なし / 足踏のみ / 実機準拠の移動＋足踏 / Aキーで切替）">
             <option value="none" selected>アニメ:なし</option>
             <option value="step">アニメ:足踏</option>
@@ -1257,7 +1255,7 @@
             <label class="chk-inline" title="戦士の石相当：ONのとき攻撃キー (Z / Space) または攻撃ボタン押しっぱなしで自動連射します">
               <input type="checkbox" id="chkPlayerRapid" checked>連射
             </label>
-            <label class="chk-inline" title="ON: 実機準拠2.5D当たり判定（足元2セル壁20H・NPC/敵衝突・壁沿い補正） / OFF: 壁すり抜け自由歩行">
+            <label class="chk-inline" title="ON: 実機準拠2.5D当たり判定（Shift+カーソルキーで一時的にすり抜け可） / OFF: 常時壁すり抜け自由歩行">
               <input type="checkbox" id="chkPlayerCollision" checked>当たり判定
             </label>
             <label class="chk-inline" title="ON: 足元左下で階段・出入口・ワープを踏んだ時に自動で移動先へ遷移 / OFF: 遷移せず通知のみ（Space/Enterで手動移動可）">
@@ -1291,8 +1289,7 @@
               <tr><td class="k">エリア番号</td><td class="v cyan" id="ci_key">---</td></tr>
               <tr><td class="k">実機座標(X,Y)</td><td class="v green" id="ci_gameXY">---</td></tr>
               <tr><td class="k">セル(col,row)</td><td class="v" id="ci_cellCR">---</td></tr>
-              <tr><td class="k">生チップ番号</td><td class="v" id="ci_raw">---</td></tr>
-              <tr><td class="k">表示チップ</td><td class="v" id="ci_disp">---</td></tr>
+              <tr><td class="k">チップ番号</td><td class="v" id="ci_chip">---</td></tr>
               <tr><td class="k">背景マスク</td><td class="v" id="ci_mask">---</td></tr>
               <tr><td class="k">配置ROM位置</td><td class="v" id="ci_romOff">---</td></tr>
             </table>
@@ -1325,8 +1322,8 @@
                 <button id="btnClearHl" class="mini warn hl-clear-btn hidden" title="固定中のチップ強調を解除">強調解除</button>
                 <span class="sub" id="tilesetSub">200チップ (00H–C7H)</span>
                 <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時の16色パレットを切り替えます" style="height:18px; font-size:10.5px; padding:0 3px;">
+                  <option value="v9938" selected>V9938</option>
                   <option value="tms9918">TMS9918</option>
-                  <option value="v9938">V9938</option>
                   <option value="pal_repro">PAL再現</option>
                 </select>
               </span>
@@ -2633,8 +2630,8 @@ const SpriteRomResolver = {
 /* ---------- 5. SpriteCodec & SpriteCache ---------- */
 
 const SpriteCodec = {
-  getRawMsx1Palette(msx1PalMode = "tms9918") {
-    const prof = MSX1_PALETTE_PROFILES[msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
+  getRawMsx1Palette(msx1PalMode = "v9938") {
+    const prof = MSX1_PALETTE_PROFILES[msx1PalMode] || MSX1_PALETTE_PROFILES.v9938;
     return prof.rgb.map(([r, g, b], idx) => ({ r, g, b, rawLabel: `${hex2(idx)}H` }));
   },
 
@@ -2799,7 +2796,7 @@ const SpriteMaskComposer = {
   FULL_TRANSPARENT_BYTES: new Uint8Array(8).fill(0xFF),
   FULL_OCCLUDED_BYTES: new Uint8Array(8).fill(0x00),
 
-  // 列単位で段別実効マスク番号を算出 (segRows: 通常=2, 大型=4)
+  // 列単位で段別実効マスク番号を算出 (segRows: 通常16×16=2, 大型16×24[データ32]=4)
   computeColumnEffectiveMasks(rawM, maskLowerMode = 0x00) {
     const segRows = rawM.length;
     const effM = new Array(segRows).fill(0x00);
@@ -2809,9 +2806,8 @@ const SpriteMaskComposer = {
         ? (rawM[1] >= 0x78 ? rawM[1] : 0x00)
         : rawM[1];
     } else {
-      effM[1] = (effM[0] !== 0)
-        ? rawM[1]
-        : (rawM[1] >= 0x78 ? rawM[1] : 0x00);
+      // 大型(16×24): 上2段(16×16: sr=0,1)が上半身用マスク(>=78Hのみ)、3段目(16×8: sr=2)が足元マスク
+      effM[1] = (rawM[1] >= 0x78) ? rawM[1] : 0x00;
       if (segRows > 2) effM[2] = rawM[2];
       if (segRows > 3) effM[3] = rawM[3];
     }
@@ -3186,7 +3182,7 @@ function selectMapListIndex(listIdx) {
  * ============================================================================ */
 
 class TilesetCache {
-  constructor(rom, profile, msx1PalMode = "tms9918") {
+  constructor(rom, profile, msx1PalMode = "v9938") {
     this.rom = rom;
     this.profile = profile;
     this.msx1PalMode = msx1PalMode;
@@ -3203,7 +3199,7 @@ class TilesetCache {
   getPalette(gfxBank, timeKey) {
     const decoded = this.decodeBank(gfxBank);
     if (this.profile.version === "MSX1") {
-      const modeMap = decoded.palettesByMode[this.msx1PalMode] || decoded.palettesByMode.tms9918;
+      const modeMap = decoded.palettesByMode[this.msx1PalMode] || decoded.palettesByMode.v9938;
       return modeMap[timeKey];
     }
     return decoded.palettes[timeKey];
@@ -4263,9 +4259,9 @@ const MAP_ANNOT_DB = {
     { key: 0x33, disp: 0x49, nth: 2, staticOnly: true, when: ctx => !ctx.waterCastleBridge,
       cat: "event", badge: "橋", kind: "接触+道具", title: "水のお城前（暗証カード）",
       detail: "暗証カード使用で水路に橋が架かる（未架設時は警告メッセージ／特殊切替「橋架設後」で開通確認可）" },
-    { key: 0x33, anchorDisp: 0x49, anchorNth: 2, dx: 0, dy: -2, when: ctx => !!ctx.waterCastleBridge,
+    { key: 0x33, anchorDisp: 0x49, anchorNth: 2, dx: 0, dy: -3, spanCols: 2, spanRows: 3, when: ctx => !!ctx.waterCastleBridge,
       cat: "info", badge: "橋", kind: "架設済", title: "水のお城前の橋（架設後）",
-      detail: "暗証カード使用 (56AAH) により 49H#2 のイベント判定が消え、上 2×3 マスが壁解除＋橋チップ(64H)へ変化して通行可能" },
+      detail: "暗証カード使用／水のお城脱出時の自動架設 (56AAH) により 49H#2 のイベント判定が消え、上 2×3 マス (dy=-3..-1) が壁解除＋橋チップ(64H)へ変化して通行可能" },
     { key: 0x36, disp: 0x49, cat: "warp", badge: "ワ", title: "ワープ地点 → 地上 1DH",
       detail: "地上 (00H/1DH) チップ49H#1 右向きへワープ",
       jump: { mapId: 0x00, key: 0x1D, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 1DH" } },
@@ -4374,8 +4370,8 @@ const MAP_ANNOT_DB = {
     { key: 0x00, disp: 0x4E, cat: "info", badge: "王", title: "玉座の間（イベントなし）", detail: "接触ハンドラ 53D8H (RET)" },
     { key: 0x06, disp: 0x0A, pickup: ["暗証カード", "D08DH", "水のお城前の橋架設に必要"] },
     { key: 0x07, disp: 0x37, cat: "warp", badge: "出", title: "水のお城 出口",
-      detail: "地上 (00H/33H) チップ4DH#1 へ脱出",
-      jump: { mapId: 0x00, key: 0x33, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 33H" } }
+      detail: "地上 (00H/33H) チップ4DH#1 へ脱出（脱出時に 56AAH で水のお城前の橋 dy=-3..-1 が自動架設される）",
+      jump: { mapId: 0x00, key: 0x33, findChip: 0x4D, findNth: 1, dir: 0x02, autoWaterBridge: true, label: "地上 33H" } }
   ],
 
   0x05: [ // 幻想の街
@@ -4936,18 +4932,26 @@ const AnnotationResolver = {
         if (rule.when && !rule.when(opts, { key, disp: rule.anchorDisp, nth: 0 })) continue;
         const item = this.materializeRule(rule, 0, opts);
         if (!item) continue;
+        const spanC = rule.spanCols || 1;
+        const spanR = rule.spanRows || 1;
         let hitCnt = 0;
         for (let i = 0; i < 484; i++) {
           if (scr.attr[i] === 0x40 && scr.disp[i] === rule.anchorDisp) {
             hitCnt++;
             if (rule.anchorNth !== undefined && hitCnt !== rule.anchorNth) continue;
-            const tc = (i % 22) + (rule.dx || 0);
-            const tr = Math.floor(i / 22) + (rule.dy || 0);
-            if (tc >= 0 && tc < 22 && tr >= 0 && tr < 22) {
-              const tIdx = tr * 22 + tc;
-              const cur = byCell.get(tIdx) || [];
-              cur.push({ ...item, col: tc, row: tr, disp: scr.disp[tIdx], raw: scr.raw[tIdx], nth: 0 });
-              byCell.set(tIdx, cur);
+            const baseC = (i % 22) + (rule.dx || 0);
+            const baseR = Math.floor(i / 22) + (rule.dy || 0);
+            for (let sr = 0; sr < spanR; sr++) {
+              for (let sc = 0; sc < spanC; sc++) {
+                const tc = baseC + sc;
+                const tr = baseR + sr;
+                if (tc >= 0 && tc < 22 && tr >= 0 && tr < 22) {
+                  const tIdx = tr * 22 + tc;
+                  const cur = byCell.get(tIdx) || [];
+                  cur.push({ ...item, col: tc, row: tr, disp: scr.disp[tIdx], raw: scr.raw[tIdx], nth: 0 });
+                  byCell.set(tIdx, cur);
+                }
+              }
             }
           }
         }
@@ -5721,7 +5725,7 @@ const state = {
   floor: DEFAULT_START.floor,
 
   timeKey: "day",     // "day" | "dusk" | "night"
-  msx1PalMode: "tms9918", // "tms9918" | "v9938" | "pal_repro"
+  msx1PalMode: "v9938", // "v9938" | "tms9918" | "pal_repro"
   zoom: "fit",        // "fit" | "0.5" | "1" | "2"
   regionMaskMode: "dungeon", // "none" | "dungeon" | "all"
   sightMode: 0,       // 0..3
@@ -5784,6 +5788,8 @@ const state = {
   annotTab: "all",       // "all" | "item" | "event" | "npc" | "trap"
   lastAnnotRenderSig: "",
   lastAnnotScopeSig: "",
+  lastCellAnnotSig: "",
+  lastCellTargetSig: "",
 
   tilesetCols: 0,
   tilesetRows: 0,
@@ -5893,10 +5899,17 @@ const KEY_DIR_MAP = {
 const keyNav = {
   dirs: [],
   areaMod: false,
+  forceNoClip: false,
   rafId: null,
   nextAt: 0,
   wasScrollAnim: false
 };
+
+function syncKeyNavModifiers(e) {
+  const isPlayer = (state.playerMode !== "none");
+  keyNav.areaMod = isPlayer ? !!e.ctrlKey : !!(e.ctrlKey || e.shiftKey);
+  keyNav.forceNoClip = isPlayer && !!e.shiftKey && !e.ctrlKey;
+}
 
 function stopKeyNavLoop() {
   if (keyNav.rafId !== null) {
@@ -5908,6 +5921,7 @@ function stopKeyNavLoop() {
 function resetKeyNav() {
   keyNav.dirs.length = 0;
   keyNav.areaMod = false;
+  keyNav.forceNoClip = false;
   keyNav.nextAt = 0;
   keyNav.wasScrollAnim = false;
   stopKeyNavLoop();
@@ -5922,7 +5936,7 @@ function stepKeyNav(isRepeat) {
   }
   if (state.playerMode !== "none") {
     const alt = (keyNav.dirs.length >= 2) ? KEY_DIR_MAP[keyNav.dirs[keyNav.dirs.length - 2]] : null;
-    return movePlayerStep(d[0], d[1], alt);
+    return movePlayerStep(d[0], d[1], alt, { forceNoClip: keyNav.forceNoClip });
   }
   return moveSelectedCell(d[0], d[1]);
 }
@@ -6086,7 +6100,38 @@ let vpScrollRedrawRaf = null;
 let vpGlideRafId = null;
 let vpGlideTarget = null;
 let vpGlideLastTs = 0;
+let onViewportGlideScrollHook = null;
+let lastMouseClient = null;
 const offActorCanvas = document.createElement("canvas");
+
+function syncHoverWithPointer() {
+  if (!state.rom || !state.renderGeo || scrollAnim || isCanvasDragging || !lastMouseClient) return;
+  const canvas = $("mapCanvas");
+  const vp = $("viewport");
+  if (!canvas || !vp) return;
+  const vRect = vp.getBoundingClientRect();
+  const cRect = canvas.getBoundingClientRect();
+  const vl = vRect.left + vp.clientLeft;
+  const vt = vRect.top + vp.clientTop;
+  const vr = vl + vp.clientWidth;
+  const vb = vt + vp.clientHeight;
+  const { x, y } = lastMouseClient;
+  const inBounds = (
+    x >= Math.max(vl, cRect.left) && x < Math.min(vr, cRect.right) &&
+    y >= Math.max(vt, cRect.top) && y < Math.min(vb, cRect.bottom)
+  );
+  const hit = inBounds ? hitTestCell(x, y) : null;
+  const prev = state.hoverCell;
+  const same = (hit === prev) || !!(hit && prev &&
+    hit.key === prev.key && hit.col === prev.col && hit.row === prev.row &&
+    hit.gx === prev.gx && hit.gy === prev.gy
+  );
+  if (!same) {
+    state.hoverCell = hit;
+    updateCellCursors();
+    renderCellInfo();
+  }
+}
 
 function cancelViewportGlide() {
   if (vpGlideRafId !== null) {
@@ -6141,8 +6186,12 @@ function stepViewportGlide(ts) {
   if (doneL && doneT) {
     vpGlideTarget = null;
     vpGlideLastTs = 0;
+    if (onViewportGlideScrollHook) onViewportGlideScrollHook(true);
+    syncHoverWithPointer();
     return;
   }
+  if (onViewportGlideScrollHook) onViewportGlideScrollHook(false);
+  syncHoverWithPointer();
   vpGlideRafId = requestAnimationFrame(stepViewportGlide);
 }
 
@@ -6155,8 +6204,13 @@ function setViewportScroll(left, top, useGlide) {
   const tT = Math.max(0, Math.min(maxT, Math.round(top)));
   if (!useGlide) {
     cancelViewportGlide();
+    const moved = (vp.scrollLeft !== tL || vp.scrollTop !== tT);
     vp.scrollLeft = tL;
     vp.scrollTop = tT;
+    if (moved) {
+      if (onViewportGlideScrollHook) onViewportGlideScrollHook(true);
+      syncHoverWithPointer();
+    }
     return;
   }
   if (Math.abs(tL - vp.scrollLeft) <= 0.75 && Math.abs(tT - vp.scrollTop) <= 0.75) {
@@ -7482,22 +7536,37 @@ function updateResponsiveLayout() {
   const wideSideW = 636;
   const singleSideThreshold = reqMapW + 44 + 8 + singleSideW;
   // マップ側に十分な表示幅(最低560px以上)を確保した上でサイド2列(636px)が入る場合は2列化
+  // ただしクライアント領域の高さが 1280px 以上ある場合は、4パネルを右サイド縦一列(tall-side)に並べてマップ横幅を広く取る
   const wideSideThreshold = Math.max(reqMapW, 560) + 44 + 8 + wideSideW;
   const isStacked = gridW < singleSideThreshold;
-  const isWideSide = !isStacked && (gridW >= wideSideThreshold);
+  const isTallSingleCol = !isStacked && (window.innerHeight >= 1280);
+  const isWideSide = !isStacked && !isTallSingleCol && (gridW >= wideSideThreshold);
   const isStackedTwoCol = isStacked && (gridW >= wideSideW);
   grid.classList.toggle("stacked", isStacked);
   grid.classList.toggle("wide-side", isWideSide);
+  grid.classList.toggle("tall-side", isTallSingleCol);
   grid.classList.toggle("stacked-2col", isStackedTwoCol);
 
-  // パレット＆チップセットを広幅時はマップ情報の下、中・狭幅時はマップビューの下へ移動
+  const sub1 = $("sideSubcol1");
+  const sub2 = $("sideSubcol2");
+  const winAnnot = $("winAnnot");
   const winTs = $("winTileset");
-  const targetParent = isWideSide ? $("sideSubcol1") : $("mapCol");
   let moved = false;
-  if (winTs && targetParent && winTs.parentElement !== targetParent) {
-    targetParent.appendChild(winTs);
+
+  // 注釈・NPCは tall-side 時のみ sideSubcol1（マップ情報の直下）へ集約、それ以外は sideSubcol2
+  const targetAnnotParent = isTallSingleCol ? sub1 : sub2;
+  if (winAnnot && targetAnnotParent && winAnnot.parentElement !== targetAnnotParent) {
+    targetAnnotParent.appendChild(winAnnot);
     moved = true;
   }
+
+  // パレット＆チップセットは wide-side / tall-side 時は sideSubcol1 末尾、中・狭幅時はマップビュー直下へ配置
+  const targetTsParent = (isWideSide || isTallSingleCol) ? sub1 : $("mapCol");
+  if (winTs && targetTsParent && (winTs.parentElement !== targetTsParent || (targetTsParent === sub1 && sub1.lastElementChild !== winTs))) {
+    targetTsParent.appendChild(winTs);
+    moved = true;
+  }
+
   const tsChanged = updateTilesetLayout();
   return moved || tsChanged;
 }
@@ -7513,6 +7582,7 @@ function syncViewportHeight() {
 
   const isStacked = mainGridEl.classList.contains("stacked");
   const isWideSide = mainGridEl.classList.contains("wide-side");
+  const isTallSide = mainGridEl.classList.contains("tall-side");
   const isStackedTwoCol = mainGridEl.classList.contains("stacked-2col");
   const canvasRect = canvasWinEl.getBoundingClientRect();
   const mainGridRect = mainGridEl.getBoundingClientRect();
@@ -7524,7 +7594,7 @@ function syncViewportHeight() {
   const edgeFitH = Math.floor(window.innerHeight - canvasTop - 2);
 
   const MIN_ANNOT_LIST_H = 124; // サブ見出し＋リスト最低4行分
-  const MIN_CELL_ANNOT_H = 76;  // セル情報注釈枠の基本高
+  const MIN_CELL_ANNOT_H = 96;  // セル情報注釈枠の基本高
   const winAnnot = $("winAnnot");
   const annotList = $("areaAnnotList");
   const winCell = $("winCellInfo");
@@ -7568,6 +7638,17 @@ function syncViewportHeight() {
         if (annotList.style.height !== listPx) annotList.style.height = listPx;
       }
       sideActualH = Math.max(sub1H, (winAnnot ? winAnnot.offsetHeight : 0));
+    } else if (isTallSide) {
+      // クライアント高 1280px 以上の縦一列レイアウト: セル情報 + マップ情報 + 注釈・NPC + チップセットを縦1列に配置
+      const otherH = (winCell ? winCell.offsetHeight : 0) + 7 +
+                     (winMap ? winMap.offsetHeight : 0) + 7 +
+                     (winTs ? winTs.offsetHeight : 0) + 7;
+      const targetListH = Math.max(MIN_ANNOT_LIST_H, fullFitH - otherH - annotChromeH);
+      if (annotList) {
+        const listPx = targetListH + "px";
+        if (annotList.style.height !== listPx) annotList.style.height = listPx;
+      }
+      sideActualH = otherH + annotChromeH + targetListH;
     } else {
       const aboveH = (winCell ? winCell.offsetHeight : 0) + 7 + (winMap ? winMap.offsetHeight : 0) + 7;
       const targetListH = Math.max(MIN_ANNOT_LIST_H, fullFitH - aboveH - annotChromeH);
@@ -7720,18 +7801,35 @@ function resolveGlobalCell(geo, gc, gr, preferPl = null) {
   return null;
 }
 
-// キャンバス座標 -> { key, col, row }
-function hitTestCell(clientX, clientY) {
+// 指定したスクロール位置 (scrollL, scrollT) におけるキャンバス座標 -> { key, col, row, gx, gy, isLoop }
+function hitTestCellAtScroll(clientX, clientY, scrollL = null, scrollT = null, preferPl = null) {
   const geo = state.renderGeo;
   if (!geo) return null;
   const canvas = $("mapCanvas");
+  const vp = $("viewport");
   const rect = canvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
-  const px = (clientX - rect.left) * (canvas.width / rect.width);
-  const py = (clientY - rect.top) * (canvas.height / rect.height);
+  const dL = (scrollL !== null && vp) ? (scrollL - vp.scrollLeft) : 0;
+  const dT = (scrollT !== null && vp) ? (scrollT - vp.scrollTop) : 0;
+  const px = (clientX - (rect.left - dL)) * (canvas.width / rect.width);
+  const py = (clientY - (rect.top - dT)) * (canvas.height / rect.height);
   const gc = Math.floor(px / 16);
   const gr = Math.floor(py / 16);
-  return resolveGlobalCell(geo, gc, gr);
+  return resolveGlobalCell(geo, gc, gr, preferPl);
+}
+
+// 現在の表示位置におけるキャンバス座標 -> { key, col, row, gx, gy, isLoop }
+function hitTestCell(clientX, clientY) {
+  return hitTestCellAtScroll(clientX, clientY, null, null);
+}
+
+// イージングスクロールの最終到達地点 (vpGlideTarget) における予測ヒットセル
+function hitTestCellAtPredictedScroll(clientX, clientY, preferPl = null) {
+  const vp = $("viewport");
+  if (!vp) return hitTestCell(clientX, clientY);
+  const targetL = vpGlideTarget ? vpGlideTarget.left : vp.scrollLeft;
+  const targetT = vpGlideTarget ? vpGlideTarget.top : vp.scrollTop;
+  return hitTestCellAtScroll(clientX, clientY, targetL, targetT, preferPl);
 }
 
 /* ============================================================================
@@ -7861,8 +7959,10 @@ function renderCellInfo() {
       ? `col=${inspectCell.col}, row=${inspectCell.row} [idx:${idx}] (左上:${target.col},${target.row})`
       : `col=${inspectCell.col}, row=${inspectCell.row} [idx:${idx}]`
   );
-  setTxt("ci_raw", `${hex2(raw)}H (${raw})`);
-  setTxt("ci_disp", `${hex2(disp)}H (${disp})`);
+  const chipTxt = (disp !== staticDisp)
+    ? `${hex2(raw)}H(${raw}) / 表示 ${hex2(disp)}H(${disp}) [元:${hex2(staticDisp)}H]`
+    : `${hex2(raw)}H(${raw}) / 表示 ${hex2(disp)}H(${disp})`;
+  setTxt("ci_chip", chipTxt);
   const maskEl = $("ci_mask");
   if (mm && maskEl) {
     const bytesHex = Array.from(mm.bytes, b => hex2(b)).join(" ");
@@ -7902,6 +8002,11 @@ function executeJump(jump) {
     row: state.selectedCell ? state.selectedCell.row : 10
   });
   if (state.jumpHistory.length > 30) state.jumpHistory.shift();
+
+  // 水のお城 (04H/07H) 出口から地上 (00H/33H) へ脱出した際、実機 56AAH 同様に水のお城前の橋を自動架設
+  if (jump.autoWaterBridge && !state.waterCastleBridge) {
+    state.waterCastleBridge = true;
+  }
 
   const land = AnnotationResolver.resolveJumpLanding(state.rom, state.profile, state.tilesetCache, jump);
   if (!land) return;
@@ -8172,10 +8277,13 @@ function cycleEventTarget(dir = 1) {
 function renderCellAnnotations(target, scr, inspectCell = target) {
   const box = $("ci_annotBox");
   if (!box) return;
-  box.innerHTML = "";
-  box.scrollTop = 0;
   if (!state.rom || !target || !inspectCell) {
-    box.innerHTML = `<div class="annot-empty">注釈・NPCなし</div>`;
+    if (state.lastCellAnnotSig !== "empty_no_rom") {
+      state.lastCellAnnotSig = "empty_no_rom";
+      state.lastCellTargetSig = "";
+      box.innerHTML = `<div class="annot-empty">注釈・NPCなし</div>`;
+      box.scrollTop = 0;
+    }
     return;
   }
 
@@ -8202,8 +8310,42 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
     });
   }
 
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
+  const lot = state.profile ? state.profile.lot : "early";
+  const cellTargetSig = `${state.mapId}:${inspectCell.key}:${inspectCell.col},${inspectCell.row}:${target.col},${target.row}:${isPlayerBody ? 1 : 0}`;
+  const actorContentSig = hitActors.map(a => `${a.uid}@${a.x},${a.y}:${a.dir}`).join("|");
+  const contentSig = `${cellTargetSig}:${lot}:${getGimmickFlagsKey()}:${sprPalKey}:${dispAnnots.length}:${actorContentSig}`;
+
+  if (contentSig === state.lastCellAnnotSig) {
+    // 表示テキスト構成が同一ならスクロール位置を維持し、足踏みコマが変わったミニスプライトのみインプレース更新
+    if (hitActors.length > 0 && state.spriteCatalog) {
+      const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
+      const cvsList = box.querySelectorAll(".cell-actor-cvs");
+      hitActors.forEach((actor, i) => {
+        const oldCvs = cvsList[i];
+        const ent = state.spriteCatalog.getEnemyByMonster(actor.mid);
+        if (!oldCvs || !ent) return;
+        const frIdx = SpritePoseResolver.resolveFrameIndex(ent, { dirBit: actor.dir, walkStep: actor.walkStep || 0 });
+        if (oldCvs.dataset.frIdx === String(frIdx)) return;
+        const fresh = makeSpriteMiniCanvas(ent, frIdx, sprPal, sprPalKey, 24, ent.isLarge ? 32 : 24);
+        const cctx = oldCvs.getContext("2d");
+        cctx.clearRect(0, 0, oldCvs.width, oldCvs.height);
+        cctx.drawImage(fresh, 0, 0);
+        oldCvs.dataset.frIdx = String(frIdx);
+      });
+    }
+    return;
+  }
+
+  const prevScrollTop = (cellTargetSig === state.lastCellTargetSig) ? box.scrollTop : 0;
+  state.lastCellAnnotSig = contentSig;
+  state.lastCellTargetSig = cellTargetSig;
+  box.innerHTML = "";
+
   if (dispAnnots.length === 0 && hitActors.length === 0) {
     box.innerHTML = `<div class="annot-empty">注釈・キャラなし</div>`;
+    box.scrollTop = 0;
     return;
   }
 
@@ -8253,6 +8395,7 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
           const frIdx = SpritePoseResolver.resolveFrameIndex(ent, { dirBit: actor.dir, walkStep: actor.walkStep || 0 });
           const mini = makeSpriteMiniCanvas(ent, frIdx, sprPal, sprPalKey, 24, ent.isLarge ? 32 : 24);
           mini.className = "cell-actor-cvs";
+          mini.dataset.frIdx = String(frIdx);
           rowWrap.appendChild(mini);
         }
       }
@@ -8295,6 +8438,7 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
       box.appendChild(item);
     }
   }
+  box.scrollTop = prevScrollTop;
 }
 
 function classifyAnnotTab(annot) {
@@ -8709,9 +8853,11 @@ function renderAreaAnnotationList(resetScroll = false) {
       if (entry.isNpc) {
         if (state.npcMode === "none") {
           state.npcMode = "fixed";
+          state.ovEnemy = false;
           needSync = true;
         }
       } else if (!state.ovEnemy) {
+        state.npcMode = "all";
         state.ovEnemy = true;
         needSync = true;
       }
@@ -8734,6 +8880,7 @@ function renderAreaAnnotationList(resetScroll = false) {
       let matches = collectMatches();
       if (matches.length === 0 && entry.isNpc && state.npcMode === "fixed") {
         state.npcMode = "all";
+        state.ovEnemy = true;
         state.entityCache.clear();
         syncAndRender();
         matches = collectMatches();
@@ -9126,7 +9273,7 @@ function cycleMapVariant(dir = 1) {
 
 function getTerrainGimmickSpot(mapId = state.mapId) {
   if (mapId === 0x00) {
-    return { key: 0x33, disp: 0x49, nth: 2, dx: 0, dy: state.waterCastleBridge ? -2 : 0, alignFoot: true };
+    return { key: 0x33, disp: 0x49, nth: 2, dx: 0, dy: state.waterCastleBridge ? -3 : 0, alignFoot: true };
   }
   if (mapId === 0x02) {
     return { key: 0x00, disp: 0x0A, nth: 1, dx: 0, dy: state.forestHolyWaterUsed ? -2 : 0, alignFoot: true };
@@ -9676,6 +9823,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
       scrollAnim = null;
       renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo });
       ensureSelectedCellVisible({ dx, dy, instant: true });
+      syncHoverWithPointer();
       return;
     }
     scrollAnim = { rafId: requestAnimationFrame(tick) };
@@ -9788,6 +9936,9 @@ function ensureSelectedCellVisible(opts = {}) {
   const baseTop  = (cRect.top  - (vRect.top  + vp.clientTop))  + vp.scrollTop;
 
   const hasMoveDir = (opts.dx !== undefined || opts.dy !== undefined);
+  const inAreaCooldown = !!opts.dragCooldownActive;
+  let areaTriggered = false;
+  let blockedByCooldown = false;
   const computeAxis = (scrollPos, vpSize, maxScroll, baseOff, scrStart, scrSize, actStart, actSize, cellSize, movedDir) => {
     if (maxScroll <= 0) return scrollPos;
     if (hasMoveDir && movedDir === 0) return scrollPos;
@@ -9811,21 +9962,34 @@ function ensureSelectedCellVisible(opts = {}) {
       const clamped = Math.max(0, Math.min(maxScroll, rawTarget));
       if (hasMoveDir && movedDir > 0 && clamped < scrollPos) return scrollPos;
       if (hasMoveDir && movedDir < 0 && clamped > scrollPos) return scrollPos;
+      if (Math.abs(clamped - scrollPos) < 1) return scrollPos;
+      if (inAreaCooldown) {
+        blockedByCooldown = true;
+        return scrollPos;
+      }
+      areaTriggered = true;
       return clamped;
     }
 
     // 1画面に満たない軸（拡大表示・狭小枠）または画面単位表示時：
     // エリア跨ぎ時は進行方向を最大可視化する先送り、エリア内は2キャラ（4セル）余白追従
-    const margin = Math.max(cellSize, Math.min(4 * cellSize, Math.floor((vpSize - actSize) / 3)));
+    const baseMargin = Math.max(cellSize, Math.min(4 * cellSize, Math.floor((vpSize - actSize) / 3)));
+    const margin = inAreaCooldown ? 0 : baseMargin;
     const actL = baseOff + actStart;
     const actR = actL + actSize;
     if (opts.plChanged && movedDir !== 0 && geo.mode !== "single") {
       const rawTarget = (movedDir > 0)
-        ? Math.round(actL - margin)
-        : Math.round(actR + margin - vpSize);
+        ? Math.round(actL - baseMargin)
+        : Math.round(actR + baseMargin - vpSize);
       const clamped = Math.max(0, Math.min(maxScroll, rawTarget));
       if (movedDir > 0 && clamped < scrollPos) return scrollPos;
       if (movedDir < 0 && clamped > scrollPos) return scrollPos;
+      if (Math.abs(clamped - scrollPos) < 1) return scrollPos;
+      if (inAreaCooldown) {
+        blockedByCooldown = true;
+        return scrollPos;
+      }
+      areaTriggered = true;
       return clamped;
     }
     if ((!hasMoveDir || movedDir < 0) && actL - margin < scrollPos) {
@@ -9833,6 +9997,13 @@ function ensureSelectedCellVisible(opts = {}) {
     }
     if ((!hasMoveDir || movedDir > 0) && actR + margin > scrollPos + vpSize) {
       return Math.max(0, Math.min(maxScroll, Math.ceil(actR + margin - vpSize)));
+    }
+    if (inAreaCooldown) {
+      if ((!hasMoveDir || movedDir < 0) && actL - baseMargin < scrollPos && Math.floor(actL - baseMargin) < scrollPos) {
+        blockedByCooldown = true;
+      } else if ((!hasMoveDir || movedDir > 0) && actR + baseMargin > scrollPos + vpSize && Math.ceil(actR + baseMargin - vpSize) > scrollPos) {
+        blockedByCooldown = true;
+      }
     }
     return scrollPos;
   };
@@ -9852,9 +10023,12 @@ function ensureSelectedCellVisible(opts = {}) {
     (pl.cellY + state.selectedCell.row) * cellH, actorH, cellH, opts.dy || 0
   );
 
-  if (Math.abs(nextL - refL) < 1 && Math.abs(nextT - refT) < 1) return;
+  if (Math.abs(nextL - refL) < 1 && Math.abs(nextT - refT) < 1) {
+    return { moved: false, areaTriggered: false, blockedByCooldown };
+  }
   const useGlide = !opts.instant && state.useScroll;
   setViewportScroll(nextL, nextT, useGlide);
+  return { moved: true, areaTriggered, blockedByCooldown };
 }
 
 function moveSelectedCell(dx, dy) {
@@ -10181,8 +10355,104 @@ function resolvePlayerStepTarget(geo, curPl, baseCol, baseRow, dx, dy) {
   return { kind: "blocked", reason: "wall" };
 }
 
-function resolveUnfoldBoundaryWarp(geo, curPl, baseCol, baseRow, dx, dy, opts = {}) {
+function getUnfoldWalkGraph(geo) {
+  if (!geo || geo.mode !== "unfold") return null;
+  const gKey = `${state.mapId}:${state.variantIdx}:${getGimmickFlagsKey()}`;
+  if (geo._walkGraph && geo._walkGraphKey === gKey) return geo._walkGraph;
+
+  const variant = getVariant();
+  const validKeys = getValidKeys(variant);
+  const validSet = new Set(validKeys);
+  const isPalace = (state.mapId === 0x00 && variant.id === "palace");
+  const loadOpts = getLoadOpts();
+
+  const screens = new Map();
+  const regs = new Map();
+  const adj = new Map();
+
+  for (const k of validKeys) {
+    const scr = (geo.screenMap && geo.screenMap.get(k)) || loadScreenWithState(state.mapId, k);
+    screens.set(k, scr);
+    const wg = UnfoldBuilder.buildSecretWalkGrid(state.mapId, k, scr, loadOpts);
+    const { reg, sizes } = UnfoldBuilder.extractRegions(wg);
+    regs.set(k, reg);
+    for (let rid = 0; rid < sizes.length; rid++) {
+      adj.set(`${k}:${rid}`, []);
+    }
+  }
+
+  const addEdge = (k1, r1, k2, r2, dx, dy) => {
+    const id1 = `${k1}:${r1}`, id2 = `${k2}:${r2}`;
+    const list1 = adj.get(id1);
+    if (!list1.some(e => e.nk === k2 && e.nrid === r2 && e.dx === dx && e.dy === dy)) {
+      list1.push({ nk: k2, nrid: r2, dx, dy });
+    }
+    const list2 = adj.get(id2);
+    if (!list2.some(e => e.nk === k1 && e.nrid === r1 && e.dx === -dx && e.dy === -dy)) {
+      list2.push({ nk: k1, nrid: r1, dx: -dx, dy: -dy });
+    }
+  };
+
+  for (const k of validKeys) {
+    const rawA = screens.get(k).raw;
+    const regA = regs.get(k);
+
+    const kr = UnfoldBuilder.nextKeyHw(state.mapId, k, variant.cols, validSet, "R", isPalace);
+    if (kr !== null && UnfoldBuilder.overlapMatchH(rawA, screens.get(kr).raw) >= 42) {
+      const regB = regs.get(kr);
+      for (let r = 0; r < 21; r++) {
+        const ra = regA[r][20], rb = regB[r][0];
+        if (ra !== -1 && rb !== -1) addEdge(k, ra, kr, rb, 1, 0);
+      }
+    }
+
+    const kd = UnfoldBuilder.nextKeyHw(state.mapId, k, variant.cols, validSet, "D", isPalace);
+    if (kd !== null && UnfoldBuilder.overlapMatchV(rawA, screens.get(kd).raw) >= 42) {
+      const regB = regs.get(kd);
+      for (let c = 0; c < 21; c++) {
+        const ra = regA[20][c], rb = regB[0][c];
+        if (ra !== -1 && rb !== -1) addEdge(k, ra, kd, rb, 0, 1);
+      }
+    }
+  }
+
+  const graph = { screens, regs, adj };
+  geo._walkGraph = graph;
+  geo._walkGraphKey = gKey;
+  return graph;
+}
+
+// 境界ワープの自動判定ルール:
+// 1. 出発端セルと到着端セルの両方が実機2.5D判定(強制遷移イベント・落下穴除外、隠し通路含む)で歩行可能
+// 2. 到着したリージョンが行き止まりではなく、元の出発リージョン以外の別エリアへ抜けられる
+function isValidUnfoldWarpTransition(geo, fromKey, bc, br, toKey, tc, tr) {
+  const wg = getUnfoldWalkGraph(geo);
+  if (!wg) return false;
+  const regFrom = wg.regs.get(fromKey);
+  const regTo = wg.regs.get(toKey);
+  if (!regFrom || !regTo) return false;
+  if (bc < 0 || bc > 20 || br < 0 || br > 20) return false;
+  if (tc < 0 || tc > 20 || tr < 0 || tr > 20) return false;
+
+  const ridFrom = regFrom[br][bc];
+  const ridTo = regTo[tr][tc];
+  if (ridFrom === -1 || ridTo === -1) return false;
+
+  const edges = wg.adj.get(`${toKey}:${ridTo}`) || [];
+  return edges.some(e => !(e.nk === fromKey && e.nrid === ridFrom));
+}
+
+function hasPhysicalPlacementInDir(geo, curPl, dx, dy) {
+  if (!geo || !curPl) return false;
+  const tx = curPl.gx + dx;
+  const ty = curPl.gy + dy;
+  return geo.placements.some(p => p.gx === tx && p.gy === ty);
+}
+
+function resolveUnfoldBoundaryWarp(geo, curPl, baseCol, baseRow, dx, dy) {
   if ((dx !== 0 && dy !== 0) || (dx === 0 && dy === 0)) return null;
+  if (!geo || geo.mode !== "unfold" || !curPl) return null;
+  if (hasPhysicalPlacementInDir(geo, curPl, dx, dy)) return null;
   const variant = getVariant();
   if ((variant.overlap || 0) !== 2) return null;
 
@@ -10209,14 +10479,14 @@ function resolveUnfoldBoundaryWarp(geo, curPl, baseCol, baseRow, dx, dy, opts = 
   if (dy > 0 && UnfoldBuilder.overlapMatchV(curScr.raw, targetScr.raw) < 42) return null;
   if (dy < 0 && UnfoldBuilder.overlapMatchV(targetScr.raw, curScr.raw) < 42) return null;
 
-  const checkWall = (opts.checkWall !== undefined) ? opts.checkWall : state.playerCollision;
+  const exitCol = (dx > 0) ? 20 : (dx < 0 ? 0 : baseCol);
+  const exitRow = (dy > 0) ? 20 : (dy < 0 ? 0 : baseRow);
+  const entryCol = (dx > 0) ? 0 : (dx < 0 ? 20 : baseCol);
+  const entryRow = (dy > 0) ? 0 : (dy < 0 ? 20 : baseRow);
 
-  // 当たり判定ON時は、出発境界側の通行可能チェック（壁20Hを越えてワープする誤発動を防止）
-  if (checkWall) {
-    if (dx > 0 && (curScr.effAttr[(baseRow + 1) * 22 + 21] & 0x20)) return null;
-    if (dx < 0 && (curScr.effAttr[(baseRow + 1) * 22 + 0] & 0x20)) return null;
-    if (dy > 0 && ((curScr.effAttr[21 * 22 + baseCol] & 0x20) || (curScr.effAttr[21 * 22 + baseCol + 1] & 0x20))) return null;
-    if (dy < 0 && ((curScr.effAttr[0 * 22 + baseCol] & 0x20) || (curScr.effAttr[0 * 22 + baseCol + 1] & 0x20))) return null;
+  // ゲームマップ生成ルール: 出発・到着とも2.5D歩行可能かつ、到着した区画が行き止まりではないこと
+  if (!isValidUnfoldWarpTransition(geo, curPl.key, exitCol, exitRow, targetKey, entryCol, entryRow)) {
+    return null;
   }
 
   const colCands = (dx > 0) ? [1, 0] : (dx < 0 ? [19, 20] : [baseCol]);
@@ -10226,27 +10496,18 @@ function resolveUnfoldBoundaryWarp(geo, curPl, baseCol, baseRow, dx, dy, opts = 
     .filter(p => p.key === targetKey)
     .sort((a, b) => (a.isLoop === b.isLoop ? 0 : (a.isLoop ? 1 : -1)));
 
-  const checkFootWall = (tc, tr) => {
-    const fRow = tr + 1;
-    return ((targetScr.effAttr[fRow * 22 + tc] & 0x20) !== 0) ||
-           ((targetScr.effAttr[fRow * 22 + tc + 1] & 0x20) !== 0);
-  };
+  const wg = getUnfoldWalkGraph(geo);
+  const regTo = wg ? wg.regs.get(targetKey) : null;
+  const entryRid = regTo ? regTo[entryRow][entryCol] : -1;
   const checkMask = (pl, tc, tr) => !pl.cellMask || !!(pl.cellMask[(tr + 1) * 22 + tc] || pl.cellMask[(tr + 1) * 22 + tc + 1]);
 
   for (const pl of targetPls) {
     for (const tc of colCands) {
       for (const tr of rowCands) {
         if (!checkMask(pl, tc, tr)) continue;
-        if (checkWall && checkFootWall(tc, tr)) continue;
+        if (regTo && regTo[tr][tc] !== entryRid) continue;
         return { kind: "unfold_warp", pl, key: targetKey, scr: targetScr, col: tc, row: tr };
       }
-    }
-  }
-
-  if (!checkWall) {
-    const pl = targetPls[0];
-    if (pl) {
-      return { kind: "unfold_warp", pl, key: targetKey, scr: targetScr, col: colCands[0], row: rowCands[0] };
     }
   }
   return null;
@@ -10269,25 +10530,11 @@ function findBoundaryWarpForCell(geo, pl, hitCol, hitRow) {
   }
   if (dirs.length === 0) return null;
 
-  const hasPhysicalAdj = (bc, br, dx, dy) => {
-    const gc = pl.cellX + bc + dx;
-    const gr = pl.cellY + br + dy;
-    for (const other of geo.placements) {
-      if (other === pl) continue;
-      const lc = gc - other.cellX;
-      const lr = gr - other.cellY;
-      if (lc < 0 || lc > 20 || lr < 0 || lr > 20) continue;
-      if (other.cellMask && !(other.cellMask[(lr + 1) * 22 + lc] || other.cellMask[(lr + 1) * 22 + lc + 1])) continue;
-      return true;
-    }
-    return false;
-  };
-
   for (const d of dirs) {
-    if (hasPhysicalAdj(d.baseCols[0], d.baseRows[0], d.dx, d.dy)) continue;
+    if (hasPhysicalPlacementInDir(geo, pl, d.dx, d.dy)) continue;
     for (const bc of d.baseCols) {
       for (const br of d.baseRows) {
-        const res = resolveUnfoldBoundaryWarp(geo, pl, bc, br, d.dx, d.dy, { checkWall: true });
+        const res = resolveUnfoldBoundaryWarp(geo, pl, bc, br, d.dx, d.dy);
         if (res) return res;
       }
     }
@@ -10325,6 +10572,7 @@ function applyUnfoldBoundaryWarp(geo, res) {
   renderCellInfo();
   updateAnnotRowHighlights(true);
   scrollToSelectedScreen(!state.useScroll);
+  syncHoverWithPointer();
 
   let eventHandled = false;
   if (state.playerMode !== "none" && state.playerCollision) {
@@ -10365,45 +10613,10 @@ function resolveUnfoldDragBoundaryWarp(geo, curPl, rawGc, rawGr) {
   else if (overR === maxOver) dx = 1;
   else dx = -1;
 
-  const validKeys = getValidKeys(variant);
-  const validSet = new Set(validKeys);
-  const isPalace = (state.mapId === 0x00 && variant.id === "palace");
-  const rawK = (state.mapId === 0x00 && isPalace && curPl.key === 0x3F) ? 0x3E : curPl.key;
-
-  let nk;
-  if (dx !== 0) {
-    nk = (state.mapId === 0x00) ? ((rawK + dx + 63) % 63) : (rawK + dx);
-  } else {
-    nk = (state.mapId === 0x00) ? ((rawK + dy * variant.cols + 63) % 63) : (rawK + dy * variant.cols);
-  }
-  const targetKey = (state.mapId === 0x00 && isPalace && nk === 0x3E) ? 0x3F : nk;
-  if (!validSet.has(targetKey)) return null;
-
-  const curScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
-  const targetScr = (geo.screenMap && geo.screenMap.get(targetKey)) || loadScreenWithState(state.mapId, targetKey);
-
-  // 2セル重複境界が実機上も接続しているか検証 (>= 42/44 一致)
-  if (dx > 0 && UnfoldBuilder.overlapMatchH(curScr.raw, targetScr.raw) < 42) return null;
-  if (dx < 0 && UnfoldBuilder.overlapMatchH(targetScr.raw, curScr.raw) < 42) return null;
-  if (dy > 0 && UnfoldBuilder.overlapMatchV(curScr.raw, targetScr.raw) < 42) return null;
-  if (dy < 0 && UnfoldBuilder.overlapMatchV(targetScr.raw, curScr.raw) < 42) return null;
+  if (hasPhysicalPlacementInDir(geo, curPl, dx, dy)) return null;
 
   const prefCol = Math.max(0, Math.min(20, rawGc - curPl.cellX));
   const prefRow = Math.max(0, Math.min(20, rawGr - curPl.cellY));
-
-  const targetPls = geo.placements
-    .filter(p => p.key === targetKey)
-    .sort((a, b) => (a.isLoop === b.isLoop ? 0 : (a.isLoop ? 1 : -1)));
-  if (targetPls.length === 0) return null;
-
-  const checkMask = (pl, tc, tr) => !pl.cellMask || !!(pl.cellMask[(tr + 1) * 22 + tc] || pl.cellMask[(tr + 1) * 22 + tc + 1]);
-
-  if (!state.playerCollision) {
-    const tc = (dx > 0) ? 1 : (dx < 0 ? 19 : prefCol);
-    const tr = (dy > 0) ? 1 : (dy < 0 ? 19 : prefRow);
-    const pl = targetPls.find(p => checkMask(p, tc, tr)) || targetPls[0];
-    return { kind: "unfold_warp", pl, key: targetKey, scr: targetScr, col: tc, row: tr };
-  }
 
   const sortByDist = (pref, max = 20) => {
     const arr = [];
@@ -10412,64 +10625,29 @@ function resolveUnfoldDragBoundaryWarp(geo, curPl, rawGc, rawGr) {
     return arr;
   };
 
-  const checkExitPassable = (bc, br) => {
-    if (curPl.cellMask) {
-      let mOk;
-      if (dy !== 0) {
-        const r0 = dy > 0 ? 20 : 0;
-        const r1 = dy > 0 ? 21 : 1;
-        mOk = curPl.cellMask[r1 * 22 + bc] || curPl.cellMask[r1 * 22 + bc + 1] ||
-              curPl.cellMask[r0 * 22 + bc] || curPl.cellMask[r0 * 22 + bc + 1];
-      } else {
-        const c0 = dx > 0 ? 20 : 0;
-        const c1 = dx > 0 ? 21 : 1;
-        mOk = curPl.cellMask[(br + 1) * 22 + c1] || curPl.cellMask[(br + 1) * 22 + c0];
-      }
-      if (!mOk) return false;
-    }
-    if (dx > 0) return (curScr.effAttr[(br + 1) * 22 + 21] & 0x20) === 0;
-    if (dx < 0) return (curScr.effAttr[(br + 1) * 22 + 0] & 0x20) === 0;
-    if (dy > 0) return ((curScr.effAttr[21 * 22 + bc] & 0x20) === 0) && ((curScr.effAttr[21 * 22 + bc + 1] & 0x20) === 0);
-    return ((curScr.effAttr[0 * 22 + bc] & 0x20) === 0) && ((curScr.effAttr[0 * 22 + bc + 1] & 0x20) === 0);
-  };
-
-  const checkFootWall = (tc, tr) => {
-    const fRow = tr + 1;
-    return ((targetScr.effAttr[fRow * 22 + tc] & 0x20) !== 0) ||
-           ((targetScr.effAttr[fRow * 22 + tc + 1] & 0x20) !== 0);
-  };
-
   if (dy !== 0) {
-    const colOrder = sortByDist(prefCol, 20);
-    const rowCands = (dy > 0) ? [1, 0] : [19, 20];
-    for (const tc of colOrder) {
-      if (!checkExitPassable(tc, 0)) continue;
-      for (const pl of targetPls) {
-        for (const tr of rowCands) {
-          if (!checkMask(pl, tc, tr)) continue;
-          if (checkFootWall(tc, tr)) continue;
-          return { kind: "unfold_warp", pl, key: targetKey, scr: targetScr, col: tc, row: tr };
-        }
+    const baseRow = (dy > 0) ? 20 : 0;
+    for (const bc of sortByDist(prefCol, 20)) {
+      if (curPl.cellMask && !(curPl.cellMask[(baseRow + 1) * 22 + bc] || curPl.cellMask[(baseRow + 1) * 22 + bc + 1])) {
+        continue;
       }
+      const res = resolveUnfoldBoundaryWarp(geo, curPl, bc, baseRow, 0, dy);
+      if (res) return res;
     }
   } else {
-    const rowOrder = sortByDist(prefRow, 20);
-    const colCands = (dx > 0) ? [1, 0] : [19, 20];
-    for (const tr of rowOrder) {
-      if (!checkExitPassable(0, tr)) continue;
-      for (const pl of targetPls) {
-        for (const tc of colCands) {
-          if (!checkMask(pl, tc, tr)) continue;
-          if (checkFootWall(tc, tr)) continue;
-          return { kind: "unfold_warp", pl, key: targetKey, scr: targetScr, col: tc, row: tr };
-        }
+    const baseCol = (dx > 0) ? 20 : 0;
+    for (const br of sortByDist(prefRow, 20)) {
+      if (curPl.cellMask && !(curPl.cellMask[(br + 1) * 22 + baseCol] || curPl.cellMask[(br + 1) * 22 + baseCol + 1])) {
+        continue;
       }
+      const res = resolveUnfoldBoundaryWarp(geo, curPl, baseCol, br, dx, 0);
+      if (res) return res;
     }
   }
   return null;
 }
 
-function movePlayerStep(dx, dy, altVec = null) {
+function movePlayerStep(dx, dy, altVec = null, opts = {}) {
   if (!state.rom || scrollAnim) return false;
   if (document.activeElement && document.activeElement.tagName === "BUTTON") {
     document.activeElement.blur();
@@ -10477,6 +10655,7 @@ function movePlayerStep(dx, dy, altVec = null) {
   const geo = state.renderGeo || computeRenderGeometry();
   if (!geo) return false;
 
+  const useCollision = state.playerCollision && !opts.forceNoClip;
   const baseSel = state.selectedCell || { key: state.curKey, col: 10, row: 10 };
   const baseCol = Math.max(0, Math.min(20, baseSel.col));
   const baseRow = Math.max(0, Math.min(20, baseSel.row));
@@ -10486,7 +10665,7 @@ function movePlayerStep(dx, dy, altVec = null) {
   if (!curPl) return false;
 
   const curScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
-  const curOv = state.playerCollision
+  const curOv = useCollision
     ? getPlayerOverlapState(geo, curPl, curPl.key, curScr, baseCol, baseRow)
     : null;
   const curActorMap = new Map();
@@ -10508,7 +10687,7 @@ function movePlayerStep(dx, dy, altVec = null) {
   const tryMove = (tdx, tdy, tDir) => {
     const res = resolvePlayerStepTarget(geo, curPl, baseCol, baseRow, tdx, tdy);
     if (res.kind === "blocked") return { ok: false, reason: res.reason };
-    if (state.playerCollision) {
+    if (useCollision) {
       const nextKey = res.key ?? res.nextKey;
       const isScrollJump = (res.kind === "single_scroll" || res.kind === "full_loop_scroll");
       const nextOv = getPlayerOverlapState(geo, res.pl || curPl, nextKey, res.scr, res.col, res.row, { useWorld: isScrollJump });
@@ -10546,7 +10725,7 @@ function movePlayerStep(dx, dy, altVec = null) {
   let finalDir = inDir;
 
   // 実機準拠の壁沿い補正 (45ADH/4646H/464BH): 地形壁で止まった場合のみ現在向いている方向へ再試行し、NPC・敵衝突時は向きのみ変更
-  if (!attempt.ok && attempt.reason === "wall" && state.playerCollision && inDir !== state.playerDir) {
+  if (!attempt.ok && attempt.reason === "wall" && useCollision && inDir !== state.playerDir) {
     const curD = DIR_INFO[state.playerDir];
     if (curD) {
       const retry = tryMove(curD.dx, curD.dy, state.playerDir);
@@ -10558,7 +10737,7 @@ function movePlayerStep(dx, dy, altVec = null) {
   }
 
   // 斜め2キー同時押し時: 地形壁で進めなければもう一方の押下方向を試行
-  if (!attempt.ok && attempt.reason === "wall" && state.playerCollision && altVec) {
+  if (!attempt.ok && attempt.reason === "wall" && useCollision && altVec) {
     const altDir = dirVecToBit(altVec[0], altVec[1]);
     if (altDir !== inDir && altDir !== state.playerDir) {
       const altTry = tryMove(altVec[0], altVec[1], altDir);
@@ -10669,7 +10848,7 @@ function movePlayerStep(dx, dy, altVec = null) {
   }
 
   let eventHandled = false;
-  if (state.playerCollision) {
+  if (useCollision) {
     eventHandled = handlePlayerStepEvent(state.mapId, res.key, res.scr, res.col, res.row);
   }
   if (isWarp && !eventHandled && ((res.scr.effAttr[(res.row + 1) * 22 + res.col] & 0x40) === 0)) {
@@ -10745,10 +10924,13 @@ function triggerPlayerAttack() {
     if (hitActorsInGlobalRect(geo, ax0, ay0, ax1, ay1)) defeatedAny = true;
   }
 
-  // 2. 飛び道具発射（実機 BANK_0D 47DFH-4800H 準拠・グローバル座標管理）
+  // 2. 飛び道具発射（実機 BANK_0D 47DFH-4800H 準拠・現在エリア内の弾数で同時発射数を制限）
   if (pPl && wMeta && (wMeta.kind === "ranged" || wMeta.kind === "both")) {
     const maxShots = wMeta.maxShots || 1;
-    if (state.playerShots.length < maxShots) {
+    const areaShotCount = state.playerShots.reduce((cnt, s) => (
+      cnt + ((s.gx >= pPl.cellX && s.gx < pPl.cellX + 22 && s.gy >= pPl.cellY && s.gy < pPl.cellY + 22) ? 1 : 0)
+    ), 0);
+    if (areaShotCount < maxShots) {
       const [ox, oy] = HYD3_SPRITE_DB.attackOffsets.playerShot[state.playerDir] || [0, 2];
       const sgx = pPl.cellX + state.selectedCell.col + ox;
       const sgy = pPl.cellY + state.selectedCell.row + oy;
@@ -10949,8 +11131,7 @@ function syncPlayerBarControls() {
   const showBar = (state.playerMode !== "none");
   const canAttack = (state.playerMode === "attack");
   $("playerBar").classList.toggle("hidden", !showBar);
-  $("selPlayerMode").value = state.playerMode;
-  $("selPlayerMode").classList.toggle("active", showBar);
+  $("btnPlayerMode").classList.toggle("active", showBar);
   $("selAnimMode").value = state.animMode;
   $("selAnimMode").classList.toggle("active", state.animMode !== "none");
   $("selPlayerEquip").value = String(state.playerEquipCfg);
@@ -11045,6 +11226,7 @@ function selectMap(mapId, opts = {}) {
 
   syncAndRender();
   scrollToSelectedScreen(true);
+  syncHoverWithPointer();
 }
 
 function toggleSingleViewMode() {
@@ -11101,9 +11283,11 @@ function syncControls() {
   $("btnOvCursor").classList.toggle("active", state.ovCursor);
   $("btnOvAnnot").classList.toggle("active", state.ovAnnot);
   $("btnOvSprite").classList.toggle("active", state.ovSprite);
-  $("selOvNpc").value = state.npcMode;
-  $("selOvNpc").classList.toggle("active", state.npcMode !== "none");
-  $("btnOvEnemy").classList.toggle("active", state.ovEnemy);
+  const charSelVal = (state.npcMode === "all" || state.ovEnemy)
+    ? "all"
+    : (state.npcMode === "fixed" ? "fixed" : "none");
+  $("selOvNpc").value = charSelVal;
+  $("selOvNpc").classList.toggle("active", charSelVal !== "none");
   const canReroll = !!(state.rom && ScreenEntityPlacer.canRerollMap(
     state.rom, state.profile, state.mapId, getVariant(),
     state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.animMode
@@ -11291,6 +11475,8 @@ function openRomFile(file) {
       state.mapHasEventsCache = new Map();
       state.entityCache = new Map();
       state.lastAnnotRenderSig = "";
+      state.lastCellAnnotSig = "";
+      state.lastCellTargetSig = "";
       state.tilesetCols = 0;
       state.pinnedChips.clear();
       state.dragHighlightChip = null;
@@ -11529,23 +11715,28 @@ function initUI() {
   $("btnOvAnnot").addEventListener("click", () => { state.ovAnnot = !state.ovAnnot; syncAndRender(); });
   $("btnOvSprite").addEventListener("click", () => { state.ovSprite = !state.ovSprite; syncAndRender(); });
   $("selOvNpc").addEventListener("change", e => {
-    state.npcMode = e.target.value;
+    const v = e.target.value;
+    if (v === "all") {
+      state.npcMode = "all";
+      state.ovEnemy = true;
+    } else if (v === "fixed") {
+      state.npcMode = "fixed";
+      state.ovEnemy = false;
+    } else {
+      state.npcMode = "none";
+      state.ovEnemy = false;
+    }
     state.entityCache.clear();
     syncAndRender();
     e.target.blur();
-  });
-  $("btnOvEnemy").addEventListener("click", () => {
-    state.ovEnemy = !state.ovEnemy;
-    state.entityCache.clear();
-    syncAndRender();
   });
   $("btnRerollSpawn").addEventListener("click", e => {
     e.currentTarget.blur();
     rerollSpawns();
   });
-  $("selPlayerMode").addEventListener("change", e => {
-    setPlayerMode(e.target.value);
-    e.target.blur();
+  $("btnPlayerMode").addEventListener("click", e => {
+    e.currentTarget.blur();
+    setPlayerMode(state.playerMode === "none" ? "attack" : "none");
   });
   const setAnimMode = nextMode => {
     if (state.animMode === nextMode) return;
@@ -11635,6 +11826,13 @@ function initUI() {
   });
   $("viewport").addEventListener("scroll", () => {
     if (!state.rom || scrollAnim) return;
+    if (vpGlideRafId === null) {
+      if (isCanvasDragging && onViewportGlideScrollHook) {
+        onViewportGlideScrollHook(true);
+      } else if (!isCanvasDragging) {
+        syncHoverWithPointer();
+      }
+    }
     if (state.animMode === "none" && state.playerMode === "none") return;
     if (vpScrollRedrawRaf !== null) return;
     vpScrollRedrawRaf = requestAnimationFrame(() => {
@@ -11676,8 +11874,70 @@ function initUI() {
   );
 
   let dragPointer = null;
-  let dragRelAnchor = null;
+  let dragStartClient = null;
+  let dragHasMoved = false;
+  let dragBoundaryWarpCoolUntil = 0;
   let dragScrollAnchor = null;
+  let dragAreaScrollCoolUntil = 0;
+  let dragCooldownPl = null;
+  let dragCooldownTimer = null;
+  let pendingDragScroll = null;
+
+  const stopDragCooldownTimer = () => {
+    if (dragCooldownTimer !== null) {
+      clearTimeout(dragCooldownTimer);
+      dragCooldownTimer = null;
+    }
+    pendingDragScroll = null;
+  };
+
+  // スクロール最終到達地点 (vpGlideTarget) においてマウスカーソル下に来る予測エリア枠を計算
+  const computePredictedCooldownPl = fallbackPl => {
+    if (!state.renderGeo || !dragPointer) return fallbackPl;
+    const predHit = hitTestCellAtPredictedScroll(dragPointer.x, dragPointer.y, fallbackPl);
+    return (predHit && findPlacementForCell(state.renderGeo, predHit)) || fallbackPl;
+  };
+
+  const scheduleDragCooldownRecheck = (scrollInfo, delayOverride = null) => {
+    pendingDragScroll = scrollInfo;
+    if (dragCooldownTimer !== null) return;
+    const waitMs = (delayOverride !== null)
+      ? Math.max(16, delayOverride)
+      : Math.max(16, dragAreaScrollCoolUntil - performance.now() + 8);
+    dragCooldownTimer = setTimeout(() => {
+      dragCooldownTimer = null;
+      const info = pendingDragScroll;
+      pendingDragScroll = null;
+      if (!isCanvasDragging || !state.rom || !state.renderGeo || state.renderGeo.mode === "single") return;
+      if (dragHasMoved && dragPointer && !scrollAnim) {
+        const curHit = hitTestCell(dragPointer.x, dragPointer.y);
+        if (curHit) {
+          state.hoverCell = curHit;
+          selectCellFromHit(curHit, { fromScrollSync: true, skipEnsureVisible: true });
+        }
+      }
+      const now = performance.now();
+      if (now < dragAreaScrollCoolUntil) {
+        scheduleDragCooldownRecheck(info);
+        return;
+      }
+      const res = ensureSelectedCellVisible({
+        dx: info ? info.dx : undefined,
+        dy: info ? info.dy : undefined,
+        plChanged: false,
+        instant: !state.useScroll,
+        dragCooldownActive: false
+      });
+      if (res && res.moved) {
+        if (dragPointer) dragScrollAnchor = { x: dragPointer.x, y: dragPointer.y };
+        const curPl = findPlacementForCell(state.renderGeo, state.selectedCell);
+        if (res.areaTriggered || (info && info.plChanged)) {
+          dragAreaScrollCoolUntil = now + 1000;
+          dragCooldownPl = computePredictedCooldownPl(curPl);
+        }
+      }
+    }, waitMs);
+  };
   let outDragWasOutside = false;
   let outDragIdleSince = 0;
   let outDragTimer = null;
@@ -11705,6 +11965,7 @@ function initUI() {
           isLoop: hit.isLoop
         };
     if (isSameHit(state.selectedCell, targetCell)) return;
+    if (isCanvasDragging && !opts.fromScrollSync) dragHasMoved = true;
     const prevCell = state.selectedCell;
     const prevKey = state.curKey;
     const prevPl = findPlacementForCell(state.renderGeo, prevCell);
@@ -11744,23 +12005,44 @@ function initUI() {
         mdx = Math.sign(ngx - pgx);
         mdy = Math.sign(ngy - pgy);
       }
+      const nowTs = performance.now();
+      // スクロール最終予測地点におけるマウス下のエリア枠を基準にクールダウンリセットを判定
+      if (!opts.fromScrollSync && isCanvasDragging && dragCooldownPl) {
+        const predictedPl = computePredictedCooldownPl(nextPl);
+        if (predictedPl && predictedPl !== dragCooldownPl) {
+          dragAreaScrollCoolUntil = 0;
+          dragCooldownPl = null;
+          stopDragCooldownTimer();
+        }
+      }
       const suppressGlideChurn = !!(
         isCanvasDragging &&
-        !dragRelAnchor &&
         vpGlideRafId !== null &&
         dragScrollAnchor &&
         dragPointer &&
         Math.hypot(dragPointer.x - dragScrollAnchor.x, dragPointer.y - dragScrollAnchor.y) < 8
       );
-      if (!suppressGlideChurn) {
-        const vp = $("viewport");
-        const prevTargetL = vpGlideTarget ? vpGlideTarget.left : vp.scrollLeft;
-        const prevTargetT = vpGlideTarget ? vpGlideTarget.top : vp.scrollTop;
-        ensureSelectedCellVisible({ dx: mdx, dy: mdy, plChanged: false, instant: !state.useScroll });
-        const nextTargetL = vpGlideTarget ? vpGlideTarget.left : vp.scrollLeft;
-        const nextTargetT = vpGlideTarget ? vpGlideTarget.top : vp.scrollTop;
-        if ((nextTargetL !== prevTargetL || nextTargetT !== prevTargetT) && dragPointer) {
-          dragScrollAnchor = { x: dragPointer.x, y: dragPointer.y };
+      const forceHoldScroll = !!(opts.fromScrollSync && isCanvasDragging);
+      const dragCooldownActive = forceHoldScroll || !!(isCanvasDragging && nowTs < dragAreaScrollCoolUntil);
+      if (suppressGlideChurn && !forceHoldScroll) {
+        scheduleDragCooldownRecheck({ dx: mdx, dy: mdy, plChanged }, dragCooldownActive ? null : 180);
+      } else {
+        const scrollRes = ensureSelectedCellVisible({
+          dx: mdx,
+          dy: mdy,
+          plChanged: false,
+          instant: !state.useScroll,
+          dragCooldownActive
+        });
+        if (scrollRes && scrollRes.moved) {
+          stopDragCooldownTimer();
+          if (dragPointer) dragScrollAnchor = { x: dragPointer.x, y: dragPointer.y };
+          if (isCanvasDragging && (scrollRes.areaTriggered || plChanged)) {
+            dragAreaScrollCoolUntil = nowTs + 1000;
+            dragCooldownPl = computePredictedCooldownPl(nextPl);
+          }
+        } else if (isCanvasDragging && scrollRes && scrollRes.blockedByCooldown) {
+          scheduleDragCooldownRecheck({ dx: mdx, dy: mdy, plChanged });
         }
       }
     }
@@ -11793,11 +12075,25 @@ function initUI() {
     autoScrollLastTs = 0;
   };
 
+  // イージングスクロール中・完了時の毎フレームでマウス真下のセルへカーソルを追従
+  onViewportGlideScrollHook = isDone => {
+    if (!isCanvasDragging || !dragHasMoved || !dragPointer || scrollAnim) return;
+    const hit = hitTestCell(dragPointer.x, dragPointer.y);
+    if (!hit) return;
+    state.hoverCell = hit;
+    selectCellFromHit(hit, { fromScrollSync: true, skipEnsureVisible: !isDone });
+  };
+
   const resetDragState = () => {
     isCanvasDragging = false;
     dragPointer = null;
-    dragRelAnchor = null;
+    dragStartClient = null;
+    dragHasMoved = false;
+    dragBoundaryWarpCoolUntil = 0;
     dragScrollAnchor = null;
+    dragAreaScrollCoolUntil = 0;
+    dragCooldownPl = null;
+    stopDragCooldownTimer();
     outDragWasOutside = false;
     outDragIdleSince = 0;
     stopOutDragTimer();
@@ -11979,10 +12275,16 @@ function initUI() {
     if (document.activeElement && document.activeElement.tagName === "BUTTON") {
       document.activeElement.blur();
     }
+    lastMouseClient = { x: e.clientX, y: e.clientY };
     isCanvasDragging = true;
     dragPointer = { x: e.clientX, y: e.clientY };
-    dragRelAnchor = null;
+    dragStartClient = { x: e.clientX, y: e.clientY };
+    dragHasMoved = false;
+    dragBoundaryWarpCoolUntil = 0;
     dragScrollAnchor = null;
+    dragAreaScrollCoolUntil = 0;
+    dragCooldownPl = null;
+    stopDragCooldownTimer();
     outDragWasOutside = false;
     outDragIdleSince = 0;
     stopOutDragTimer();
@@ -11999,65 +12301,28 @@ function initUI() {
     if (!isCanvasDragging) return;
     resetDragState();
     updateCellCursors({ restartBlink: true });
+    syncHoverWithPointer();
   });
   window.addEventListener("blur", () => {
+    lastMouseClient = null;
     if (!isCanvasDragging) return;
     resetDragState();
     updateCellCursors({ restartBlink: true });
   });
   window.addEventListener("mousemove", e => {
+    lastMouseClient = { x: e.clientX, y: e.clientY };
     if (!isCanvasDragging) return;
     if (e.buttons !== undefined && !(e.buttons & 1)) {
       resetDragState();
       updateCellCursors({ restartBlink: true });
+      syncHoverWithPointer();
       return;
     }
     dragPointer = { x: e.clientX, y: e.clientY };
-    if (scrollAnim) return;
-
-    if (dragRelAnchor) {
-      const geo = state.renderGeo;
-      const cRect = mapCanvas.getBoundingClientRect();
-      if (geo && cRect.width > 0 && cRect.height > 0) {
-        const cellPxW = (cRect.width / mapCanvas.width) * 16;
-        const cellPxH = (cRect.height / mapCanvas.height) * 16;
-        const dc = Math.round((e.clientX - dragRelAnchor.clientX) / cellPxW);
-        const dr = Math.round((e.clientY - dragRelAnchor.clientY) / cellPxH);
-        if (dc !== dragRelAnchor.lastDc || dr !== dragRelAnchor.lastDr) {
-          dragRelAnchor.lastDc = dc;
-          dragRelAnchor.lastDr = dr;
-          const tgc = dragRelAnchor.pl.cellX + dragRelAnchor.col + dc;
-          const tgr = dragRelAnchor.pl.cellY + dragRelAnchor.row + dr;
-          const relHit = resolveGlobalCell(geo, tgc, tgr, dragRelAnchor.pl);
-          const curPl = findPlacementForCell(geo, state.selectedCell) || dragRelAnchor.pl;
-          const isPlayer = (state.playerMode !== "none");
-          const outOfCurrentPlayerBounds = isPlayer && relHit && relHit.key === curPl.key && (
-            tgc > curPl.cellX + 20 || tgr > curPl.cellY + 20
-          );
-          if (relHit && !outOfCurrentPlayerBounds) {
-            state.hoverCell = null;
-            selectCellFromHit(relHit, { directPlayerCell: true });
-          } else if (performance.now() >= dragRelAnchor.warpCoolUntil && isPlayer && geo.mode === "unfold") {
-            const warpRes = resolveUnfoldDragBoundaryWarp(geo, curPl, tgc, tgr);
-            if (warpRes) {
-              applyUnfoldBoundaryWarp(geo, warpRes);
-              dragRelAnchor = {
-                clientX: e.clientX,
-                clientY: e.clientY,
-                pl: warpRes.pl,
-                col: warpRes.col,
-                row: warpRes.row,
-                lastDc: 0,
-                lastDr: 0,
-                warpCoolUntil: performance.now() + 260
-              };
-              dragScrollAnchor = { x: e.clientX, y: e.clientY };
-            }
-          }
-        }
-      }
-      return;
+    if (!dragHasMoved && dragStartClient && Math.hypot(e.clientX - dragStartClient.x, e.clientY - dragStartClient.y) >= 3) {
+      dragHasMoved = true;
     }
+    if (scrollAnim) return;
 
     const vr = getViewportInnerRect();
     const vp = vr.vp;
@@ -12102,7 +12367,12 @@ function initUI() {
     stopOutDragTimer();
 
     const rawHit = hitTestCell(e.clientX, e.clientY);
-    if (state.playerMode !== "none" && state.renderGeo && state.renderGeo.mode === "unfold" && state.selectedCell) {
+    if (
+      state.playerMode !== "none" &&
+      state.renderGeo && state.renderGeo.mode === "unfold" &&
+      state.selectedCell &&
+      performance.now() >= dragBoundaryWarpCoolUntil
+    ) {
       const cRect = mapCanvas.getBoundingClientRect();
       if (cRect.width > 0 && cRect.height > 0) {
         const rawGc = Math.floor(((e.clientX - cRect.left) * (mapCanvas.width / cRect.width)) / 16);
@@ -12123,18 +12393,19 @@ function initUI() {
               }
             }
             if (shouldWarp) {
+              const nowTs = performance.now();
               applyUnfoldBoundaryWarp(geo, warpRes);
-              dragRelAnchor = {
-                clientX: e.clientX,
-                clientY: e.clientY,
-                pl: warpRes.pl,
-                col: warpRes.col,
-                row: warpRes.row,
-                lastDc: 0,
-                lastDr: 0,
-                warpCoolUntil: performance.now() + 260
-              };
+              dragBoundaryWarpCoolUntil = nowTs + 450;
               dragScrollAnchor = { x: e.clientX, y: e.clientY };
+              dragAreaScrollCoolUntil = nowTs + 1000;
+              dragCooldownPl = computePredictedCooldownPl(warpRes.pl);
+              if (vpGlideRafId === null) {
+                const afterHit = hitTestCell(e.clientX, e.clientY);
+                if (afterHit) {
+                  state.hoverCell = afterHit;
+                  selectCellFromHit(afterHit, { fromScrollSync: true, skipEnsureVisible: true });
+                }
+              }
               return;
             }
           }
@@ -12147,6 +12418,7 @@ function initUI() {
     if (hit) selectCellFromHit(hit);
   });
   mapCanvas.addEventListener("mousemove", e => {
+    lastMouseClient = { x: e.clientX, y: e.clientY };
     if (scrollAnim || isCanvasDragging) return;
     const hit = hitTestCell(e.clientX, e.clientY);
     const changed = (!hit !== !state.hoverCell) || (hit && state.hoverCell && !isSameHit(hit, state.hoverCell));
@@ -12157,6 +12429,7 @@ function initUI() {
     }
   });
   mapCanvas.addEventListener("mouseleave", () => {
+    lastMouseClient = null;
     if (scrollAnim) return;
     if (!isCanvasDragging && state.hoverCell) {
       state.hoverCell = null;
@@ -12409,11 +12682,11 @@ function initUI() {
     if (tsChanged || hChanged || state.zoom === "fit" || state.zoom === "fit-w") applyCanvasZoom();
   });
 
-  // キーボード操作（カーソル:1セル / Shift・Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
+  // キーボード操作（カーソル:1セル / Shift+カーソル:自機表示時は一時当たり判定無視・非表示時はエリア / Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
     if (e.key === "Control" || e.key === "Shift") {
-      keyNav.areaMod = e.ctrlKey || e.shiftKey;
+      syncKeyNavModifiers(e);
       return;
     }
     if (e.metaKey || e.altKey) return;
@@ -12422,7 +12695,7 @@ function initUI() {
 
     if (KEY_DIR_MAP[e.key]) {
       e.preventDefault();
-      keyNav.areaMod = e.ctrlKey || e.shiftKey;
+      syncKeyNavModifiers(e);
       // OS のキーリピート発火は無視し、押下状態＋rAF ループで1ステップ完了ごとに制御する
       if (e.repeat || keyNav.dirs.includes(e.key)) return;
       keyNav.dirs.push(e.key);
@@ -12492,8 +12765,7 @@ function initUI() {
     if (e.key === "p" || e.key === "P") {
       e.preventDefault();
       if (!e.repeat) {
-        const order = ["none", "show", "attack"];
-        setPlayerMode(order[(order.indexOf(state.playerMode) + 1) % order.length]);
+        setPlayerMode(state.playerMode === "none" ? "attack" : "none");
       }
       return;
     }
@@ -12575,7 +12847,7 @@ function initUI() {
   };
   document.addEventListener("keyup", e => {
     if (e.key === "Control" || e.key === "Shift") {
-      keyNav.areaMod = e.ctrlKey || e.shiftKey;
+      syncKeyNavModifiers(e);
       return;
     }
     if (e.key === "z" || e.key === "Z" || e.key === " " || e.code === "Space") {

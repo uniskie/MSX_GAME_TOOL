@@ -2348,7 +2348,7 @@ const SpriteMaskComposer = {
   FULL_TRANSPARENT_BYTES: new Uint8Array(8).fill(0xFF),
   FULL_OCCLUDED_BYTES: new Uint8Array(8).fill(0x00),
 
-  // 列単位で段別実効マスク番号を算出 (segRows: 通常=2, 大型=4)
+  // 列単位で段別実効マスク番号を算出 (segRows: 通常16×16=2, 大型16×24[データ32]=4)
   computeColumnEffectiveMasks(rawM, maskLowerMode = 0x00) {
     const segRows = rawM.length;
     const effM = new Array(segRows).fill(0x00);
@@ -2358,9 +2358,8 @@ const SpriteMaskComposer = {
         ? (rawM[1] >= 0x78 ? rawM[1] : 0x00)
         : rawM[1];
     } else {
-      effM[1] = (effM[0] !== 0)
-        ? rawM[1]
-        : (rawM[1] >= 0x78 ? rawM[1] : 0x00);
+      // 大型(16×24): 上2段(16×16: sr=0,1)が上半身用マスク(>=78Hのみ)、3段目(16×8: sr=2)が足元マスク
+      effM[1] = (rawM[1] >= 0x78) ? rawM[1] : 0x00;
       if (segRows > 2) effM[2] = rawM[2];
       if (segRows > 3) effM[3] = rawM[3];
     }
@@ -3399,7 +3398,9 @@ function renderMaskTest() {
   $("btnFloorClear").classList.toggle("active", floorChip >= 0);
   $("mt_ruleDesc").textContent = (ent.maskLowerMode === 0xFF)
     ? "武器・弾(FFH): 上下とも M>=78H のみ遮蔽"
-    : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽";
+    : (ent.isLarge
+        ? "大型(16×24): 上2段(16×16) M>=78Hのみ / 3段目(足元16×8) そのまま遮蔽"
+        : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽");
 
   const bgCols = 4;
   const bgRows = 4;
@@ -3443,13 +3444,18 @@ function renderMaskTest() {
   if (!ent.isLarge) {
     sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? 0 : 1);
   } else {
-    sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? -2 : 0);
+    // 大型(16×24: sr=0..1が上半身、sr=2が足元):
+    //   head: sr=0..1(上半身16×16)が中央の対象チップ(row 1..2)に重なる (sprRow=1)
+    //   full: sr=1(胴体)とsr=2(足元)が中央の対象チップ(row 1..2)に重なる (sprRow=0)
+    //   foot: sr=2(足元16×8)のみが中央の対象チップ上段(row 1)に重なる (sprRow=-1)
+    sprRow = (state.maskPos === "head") ? 1 : (state.maskPos === "foot" ? -1 : 0);
   }
 
   const dec = state.spriteCache.getDecoded(ent, fr.frameIdx, sprPal, palKey, { blink: state.blink });
   const masked = SpriteMaskComposer.applyMaskToScaledRgba(
     dec,
     (colCell, sr) => {
+      if (ent.isLarge && sr === 3) return { m: 0xC8 };
       const gr = sprRow + sr;
       if (gr < 0 || gr >= bgRows) return null;
       const cId = cellChipAt(1 + colCell, gr);
