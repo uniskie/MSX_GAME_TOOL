@@ -183,11 +183,6 @@
     padding:1px 5px;
     line-height:1.25;
   }
-  .win-title-ctrl .seg button{
-    font-size:10.5px;
-    padding:1px 5px;
-    line-height:1.25;
-  }
 
   /* ボタン・入力 */
   button{
@@ -519,9 +514,6 @@
   #winPalette .win-title-ctrl{
     flex-wrap:nowrap;
     flex-shrink:0;
-  }
-  .pal-grid.pal-16{
-    grid-template-columns:repeat(16, 1fr);
   }
   .swatch{
     height:17px;
@@ -941,9 +933,33 @@
 <script>
 "use strict";
 
+/* === HYD3_SPRITE_CORE:START === */
 /* ============================================================================
- * 1. 定数・パレット・マスタ定義
+ * 共通スプライトコア (DOM 非依存・データ駆動 6 モジュール)
+ *   1. HYD3_SPRITE_DB     : 静的スキーマ・向き/アニメ規則・関連性DB・ROM配置定義
+ *   2. RomDetector        : MSX1/MSX2・前期/後期ロット判別
+ *   3. EncounterResolver  : バンク8 登場リスト・マスタ42種・固定/ランダムNPC直読み
+ *   4. SpriteRomResolver  : バンク15 テーブル検出・O(1)逆引き付きカタログ生成
+ *   5. SpriteCodec / Cache: MSX1/MSX2統一デコード・パレット取得・フレームキャッシュ
+ *   6. SpriteMaskComposer : 実機 B364H/B3A5H/B782H 準拠 2.5D背景マスク合成エンジン
+ *   7. SpritePoseResolver : 実機方向ビット・歩行/攻撃ポーズ・アニメ進行の統一解決
  * ============================================================================ */
+
+const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
+const hex4 = n => (n & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
+const hex5 = n => n.toString(16).toUpperCase().padStart(5, "0");
+
+function findBytesSeq(haystack, start, end, seq) {
+  const lim = Math.min(haystack.length, end) - seq.length;
+  for (let i = start; i <= lim; i++) {
+    let ok = true;
+    for (let j = 0; j < seq.length; j++) {
+      if (haystack[i + j] !== seq[j]) { ok = false; break; }
+    }
+    if (ok) return i;
+  }
+  return -1;
+}
 
 const TMS9XXXA_ANALOG_OUTPUT = [
   [0.00, 0.47, 0.47],
@@ -1007,112 +1023,354 @@ const MSX1_PALETTE_PROFILES = {
   }
 };
 
-const MSX1_COLOR_NAMES = [
-  "透明(黒)","黒","中緑","明緑","濃青","明青","暗赤","シアン",
-  "中赤","明赤","暗黄","明黄","濃緑","紫","灰","白"
-];
+const HYD3_SPRITE_DB = Object.freeze({
+  colorNames: [
+    "透明(黒)","黒","中緑","明緑","濃青","明青","暗赤","シアン",
+    "中赤","明赤","暗黄","明黄","濃緑","紫","灰","白"
+  ],
 
-const CHAR_DIR_NAMES = ["上", "下", "左", "右"];
-const WEAPON_DIR_NAMES = ["下", "上", "右", "左"];
+  categoryOrder: ["player", "weapon", "enemy", "fairy", "bullet", "fixed"],
 
-const PLAYER_CONFIG_NAMES = [
-  "00H: 防具なし",
-  "01H: 兜",
-  "02H: 盾",
-  "03H: 盾+兜",
-  "04H: 鎧",
-  "05H: 鎧+兜",
-  "06H: 鎧+盾",
-  "07H: 鎧+盾+兜",
-  "08H: 宇宙服"
-];
-
-const PLAYER_CONFIG_SHORT = [
-  "防具なし", "兜", "盾", "盾+兜", "鎧", "鎧+兜", "鎧+盾", "鎧+盾+兜", "宇宙服"
-];
-
-const WEAPON_NAMES = [
-  "ナイフ", "短剣", "長剣", "聖なる剣", "銀製の剣", "炎の剣", "光の剣",
-  "スリング", "やり", "小型の弓", "偉大な弓", "こん棒", "オノ", "戦闘用のオノ"
-];
-
-// MSX1 既定テーブル（フォールバック兼用）
-const MSX1_WEAPON_FALLBACK = [
-  [0x0E,0x00],[0x0F,0x00],[0x0E,0x01],[0x0A,0x01],[0x0F,0x01],[0x08,0x02],[0x07,0x04],
-  [0x0B,0x05],[0x02,0x06],[0x0B,0x07],[0x0A,0x07],[0x06,0x08],[0x0E,0x09],[0x0F,0x09]
-];
-
-const MSX1_ENEMY_FALLBACK = [
-  [0x08,0x01,0x00,0x00],[0x09,0x01,0x00,0x03],[0x07,0x01,0x00,0x06],[0x0E,0x01,0x00,0x09],
-  [0x0A,0x01,0x00,0x0C],[0x04,0x01,0x00,0x0F],[0x03,0x01,0x00,0x12],[0x07,0x01,0x00,0x15],
-  [0x0B,0x01,0x00,0x18],[0x0F,0x01,0x00,0x1B],[0x0F,0x07,0x00,0x1E],[0x04,0x01,0x00,0x21],
-  [0x0A,0x01,0x00,0x24],[0x0F,0x01,0x00,0x27],[0x04,0x01,0x00,0x2A],[0x07,0x01,0x00,0x2D],
-  [0x0F,0x01,0x00,0x30],[0x04,0x01,0x00,0x33],[0x08,0x01,0x00,0x36],[0x0B,0x01,0x00,0x39],
-  [0x0F,0x01,0x00,0x3C],[0x0F,0x01,0x00,0x42],[0x0A,0x01,0x00,0x48],[0x05,0x01,0x00,0x4E],
-  [0x03,0x01,0x00,0x54],[0x0B,0x01,0x00,0x5A],[0x06,0x01,0x00,0x60],[0x09,0x01,0x00,0x66],
-  [0x02,0x01,0x00,0x6C],[0x08,0x01,0x00,0x72]
-];
-
-const MONSTER_JP_NAMES = [
-  "王様", "男の人", "店主", "女の人(Lady)", "女の人(Female)", "老人", "長老", "衛兵", "兵士",
-  "ヘビースライム", "スライム", "ジェリー", "ダークアイ", "ゾンビ", "グール", "ガイコツ騎士",
-  "浮遊霊", "悪霊", "殺人クワガタ", "巨大軍隊アリ", "バルバル", "エルガル", "吸血こうもり",
-  "グバ", "ガルバ", "護衛ロボット", "ディフェンサー", "悪の騎士", "闇の戦士", "バクラス",
-  "ハルトフォース", "ゾッド", "ガイザー", "サラ", "自動攻撃装置", "ビーコン", "人面石",
-  "影の悪魔", "地獄の使者", "樹木の精", "食人樹", "吸血鬼"
-];
-
-const MAP_SECTION_LABELS = [
-  "00H: 地上", "01H: 異次元", "02H: 森の街", "03H: 地下の街", "04H: 水のお城",
-  "05H: 幻想の街", "06H: 天空のお城", "07H–08H: ハーベルの塔 1–2F",
-  "09H–0CH: ハーベルの塔 3–6F", "0DH–0FH: ハーベルの塔 7–196F",
-  "10H–13H: ハーベルの塔 197–200F / 天空の街",
-  "14H: 慰霊の洞窟", "15H: 禁断の洞窟 B1F", "16H: 禁断の洞窟 B2F",
-  "17H: 宇宙空間", "18H: 宇宙船", "19H: 失われた宮殿 1F",
-  "1AH: 失われた宮殿 2F", "1BH: 失われた宮殿 3F",
-  "1CH: 時のとびら B1F", "1DH: 時のとびら B2F", "1EH: 時のとびら B3F",
-  "1FH: 時のとびら B4F", "20H: 時のとびら B5F"
-];
-
-const BULLET_EFFECT_GROUPS = [
-  "弾・エフェクト #00", "弾・エフェクト #01", "弾・エフェクト #02", "弾・エフェクト #03",
-  "弾・エフェクト #04", "弾・エフェクト #05", "弾・エフェクト #06", "弾・エフェクト #07",
-  "弾・エフェクト #08", "弾・エフェクト #09", "弾・エフェクト #10", "弾・エフェクト #11",
-  "弾・エフェクト #12", "弾・エフェクト #13", "弾・エフェクト #14", "弾・エフェクト #15",
-  "弾・エフェクト #16", "弾・エフェクト #17", "弾・エフェクト #18", "弾・エフェクト #19",
-  "弾・エフェクト #20", "弾・エフェクト #21", "弾・エフェクト #22", "弾・エフェクト #23",
-  "弾・エフェクト #24"
-];
-
-const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
-const hex4 = n => (n & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
-const hex5 = n => n.toString(16).toUpperCase().padStart(5, "0");
-const $ = id => document.getElementById(id);
-
-/* ============================================================================
- * 2. RomDetector & RomProfile
- * ============================================================================ */
-
-function findBytesSeq(haystack, start, end, seq) {
-  const lim = Math.min(haystack.length, end) - seq.length;
-  for (let i = start; i <= lim; i++) {
-    let ok = true;
-    for (let j = 0; j < seq.length; j++) {
-      if (haystack[i + j] !== seq[j]) { ok = false; break; }
+  categorySchemas: {
+    player: {
+      label: "プレイヤー",
+      w: 16, h: 16,
+      planes: { MSX1: 2, MSX2: 2 },
+      frameCount: 12,
+      maskLowerMode: 0x00,
+      dirSystem: "char",
+      hasAttack: true,
+      repFrameIdx: 2,
+      animKind: "walk_attack",
+      poseWalkLabel: "歩行"
+    },
+    weapon: {
+      label: "武器",
+      w: 16, h: 16,
+      planes: { MSX1: 1, MSX2: 1 },
+      frameCount: 4,
+      maskLowerMode: 0xFF,
+      dirSystem: "weapon",
+      hasAttack: false,
+      repFrameIdx: 0,
+      animKind: "part_toggle_or_none"
+    },
+    enemy: {
+      label: "敵/NPC",
+      w: 16, h: 16, largeH: 32, largeStartId: 0x14,
+      planes: { MSX1: 2, MSX2: 2 },
+      frameCount: 12,
+      maskLowerMode: 0x00,
+      dirSystem: "char",
+      hasAttack: true,
+      repFrameIdx: 2,
+      animKind: "walk_attack",
+      poseWalkLabel: "通常"
+    },
+    fairy: {
+      label: "妖精",
+      w: 16, h: 16,
+      planes: { MSX1: 3, MSX2: 2 },
+      frameCount: 2,
+      maskLowerMode: 0x00,
+      dirSystem: "none",
+      hasAttack: false,
+      repFrameIdx: 0,
+      animKind: "loop"
+    },
+    bullet: {
+      label: "弾・効果",
+      w: 16, h: 16,
+      planes: { MSX1: 1, MSX2: 1 },
+      frameCount: 4,
+      maskLowerMode: 0xFF,
+      dirSystem: "weapon",
+      hasAttack: false,
+      repFrameIdx: 0,
+      animKind: "none"
+    },
+    fixed: {
+      label: "ヒット",
+      w: 16, h: 16,
+      planes: { MSX1: 1, MSX2: 1 },
+      frameCount: 1,
+      maskLowerMode: 0xFF,
+      dirSystem: "none",
+      hasAttack: false,
+      repFrameIdx: 0,
+      animKind: "none"
     }
-    if (ok) return i;
+  },
+
+  // 向き体系（実機方向ビット 01H:上, 02H:下, 04H:左, 08H:右 との相互対応）
+  dirSystems: {
+    char: {
+      labels: ["上", "下", "左", "右"],
+      arrows: ["↑", "↓", "←", "→"],
+      dirToHwBit: [0x01, 0x02, 0x04, 0x08],
+      hwBitToDir: { 0x01: 0, 0x02: 1, 0x04: 2, 0x08: 3 },
+      spinOrder: [0, 2, 1, 3], // 実機回転表 53D9H: 上→左→下→右
+      framesPerDir: 2,
+      attackBase: 8
+    },
+    weapon: {
+      labels: ["上", "下", "左", "右"],
+      arrows: ["↑", "↓", "←", "→"],
+      dirToHwBit: [0x01, 0x02, 0x04, 0x08],
+      hwBitToDir: { 0x01: 0, 0x02: 1, 0x04: 2, 0x08: 3 },
+      spinOrder: [0, 2, 1, 3], // 実機回転表 53D9H: 上→左→下→右
+      framesPerDir: 1,
+      attackBase: -1
+    },
+    none: {
+      labels: [],
+      arrows: [],
+      dirToHwBit: [],
+      hwBitToDir: {},
+      spinOrder: [],
+      framesPerDir: 1,
+      attackBase: -1
+    }
+  },
+
+  dirBitInfo: {
+    0x01: { label: "上", arrow: "↑", dx: 0, dy: -1 },
+    0x02: { label: "下", arrow: "↓", dx: 0, dy: 1 },
+    0x04: { label: "左", arrow: "←", dx: -1, dy: 0 },
+    0x08: { label: "右", arrow: "→", dx: 1, dy: 0 }
+  },
+
+  // プレイヤー装備構成（DC9EH / DCA0H: 00H〜08H）
+  playerConfigs: [
+    { id: 0, name: "00H: 防具なし", shortName: "防具なし", armor: 0, shield: 0, helm: 0, spaceSuit: false },
+    { id: 1, name: "01H: 兜",       shortName: "兜",       armor: 0, shield: 0, helm: 1, spaceSuit: false },
+    { id: 2, name: "02H: 盾",       shortName: "盾",       armor: 0, shield: 1, helm: 0, spaceSuit: false },
+    { id: 3, name: "03H: 盾+兜",    shortName: "盾+兜",    armor: 0, shield: 1, helm: 1, spaceSuit: false },
+    { id: 4, name: "04H: 鎧",       shortName: "鎧",       armor: 1, shield: 0, helm: 0, spaceSuit: false },
+    { id: 5, name: "05H: 鎧+兜",    shortName: "鎧+兜",    armor: 1, shield: 0, helm: 1, spaceSuit: false },
+    { id: 6, name: "06H: 鎧+盾",    shortName: "鎧+盾",    armor: 1, shield: 1, helm: 0, spaceSuit: false },
+    { id: 7, name: "07H: 鎧+盾+兜", shortName: "鎧+盾+兜", armor: 1, shield: 1, helm: 1, spaceSuit: false },
+    { id: 8, name: "08H: 宇宙服",   shortName: "宇宙服",   armor: 0, shield: 0, helm: 0, spaceSuit: true }
+  ],
+
+  // 装備ワーク（D097H–D09AH, D03FH）→ スプライト関連解決
+  equipRules: {
+    spaceSuitArmorValue: 0xFF,
+    resolvePlayerConfigId(armor, shield, helm) {
+      if ((armor & 0xFF) === 0xFF) return 8;
+      return ((armor ? 4 : 0) | (shield ? 2 : 0) | (helm ? 1 : 0));
+    },
+    resolveFromSaveEquip({ weapon = 0, armor = 0, shield = 0, helm = 0, fairy = 0 } = {}) {
+      return {
+        playerConfigId: this.resolvePlayerConfigId(armor, shield, helm),
+        weaponNum: (weapon >= 1 && weapon <= 14) ? weapon : 0,
+        hasFairy: !!fairy
+      };
+    }
+  },
+
+  // 武器・攻撃エフェクト・飛び道具の実機相対セル座標（本体左上 (X, Y) 基準）
+  attackOffsets: {
+    // プレイヤー近接武器 (BANK_0D 4ACBH) / 通常敵近接エフェクト (BANK_0E 6A83H)
+    melee: {
+      0x01: [1, -2],
+      0x02: [0, 2],
+      0x04: [-2, 0],
+      0x08: [2, 0]
+    },
+    // 大型敵 (16×32) 近接エフェクト (BANK_0E 6A8BH)
+    enemyLargeMelee: {
+      0x01: [1, -2],
+      0x02: [0, 3],
+      0x04: [-2, 1],
+      0x08: [2, 1]
+    },
+    // プレイヤー飛び道具 初期座標 (BANK_0D 47CBH)
+    playerShot: {
+      0x01: [1, -1],
+      0x02: [0, 2],
+      0x04: [-1, 0],
+      0x08: [2, 0]
+    }
+  },
+
+  // 武器 14 種（D097H = 1..14、アイテムID = 0..13 / 実機表 53C9H・6F9FH: [直接距離D09BH, 飛距離D09CH, 同時弾数D09DH]）
+  weapons: [
+    { num: 1,  itemId: 0,  name: "ナイフ",       kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0E, 0x00] },
+    { num: 2,  itemId: 1,  name: "短剣",         kind: "melee",  meleeRange: 2, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0F, 0x00] },
+    { num: 3,  itemId: 2,  name: "長剣",         kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0E, 0x01] },
+    { num: 4,  itemId: 3,  name: "聖なる剣",     kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0A, 0x01] },
+    { num: 5,  itemId: 4,  name: "銀製の剣",     kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0F, 0x01] },
+    {
+      num: 6, itemId: 5, name: "炎の剣", kind: "both", meleeRange: 2, maxShots: 2, shotRange: 15, fallbackMsx1: [0x08, 0x02],
+      pageParts: [
+        { part: "melee",  label: "刀身:", shortTag: "剣", pageDelta: 0 },
+        { part: "ranged", label: "火球:", shortTag: "弾", pageDelta: 1 }
+      ],
+      note: "炎の剣: 頁02H=手元の刀身(D=0CH) / 頁03H=発射される火球(D=0DH〜0FH) / 同時2発・飛距離15"
+    },
+    { num: 7,  itemId: 6,  name: "光の剣",       kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x07, 0x04] },
+    { num: 8,  itemId: 7,  name: "スリング",     kind: "ranged", meleeRange: 0, maxShots: 1, shotRange: 5,  fallbackMsx1: [0x0B, 0x05] },
+    { num: 9,  itemId: 8,  name: "やり",         kind: "ranged", meleeRange: 0, maxShots: 2, shotRange: 10, fallbackMsx1: [0x02, 0x06] },
+    { num: 10, itemId: 9,  name: "小型の弓",     kind: "ranged", meleeRange: 0, maxShots: 2, shotRange: 15, fallbackMsx1: [0x0B, 0x07] },
+    { num: 11, itemId: 10, name: "偉大な弓",     kind: "ranged", meleeRange: 0, maxShots: 3, shotRange: 99, fallbackMsx1: [0x0A, 0x07] },
+    { num: 12, itemId: 11, name: "こん棒",       kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x06, 0x08] },
+    { num: 13, itemId: 12, name: "オノ",         kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0E, 0x09] },
+    { num: 14, itemId: 13, name: "戦闘用のオノ", kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0F, 0x09] }
+  ],
+
+  // 全 69 種アイテム日本語名（ID 00H〜44H / MSX実ROMアイテム表順）
+  itemNames: [
+    "ナイフ", "短剣", "長剣", "聖なる剣", "銀製の剣", "炎の剣", "光の剣",
+    "スリング", "やり", "小型の弓", "偉大な弓", "こん棒", "オノ", "戦闘用のオノ",
+    "革の服", "鎖かたびら", "鋼製のヨロイ", "銀製のヨロイ", "魔法のヨロイ", "妖精のヨロイ",
+    "盾", "精神の盾", "鋼製の盾", "命の盾", "妖精の盾",
+    "かぶと", "和風かぶと", "星飾りのかぶと", "妖精のかぶと",
+    "体力回復剤", "解毒剤", "薬草", "+3体力回復剤", "+5体力回復剤", "完全体力回復剤",
+    "ソーマの杯", "まやかしの薬",
+    "両替機", "神の十字架", "戦士の石", "キャンプの道具", "真夜中の目", "魔法のお守り",
+    "食料", "ランプ", "オイル", "スーパーオイル",
+    "$10金貨", "$100金貨", "$1000金貨", "VIPカード", "ニベアんクリーム",
+    "熱田神宮のお守り", "由美ちゃん人形", "T&Eパック", "おどレーター", "漬物の石", "太陽のオイル",
+    "ドラゴンの牙", "ジムの巻物", "暗証カード", "雲の石", "角笛", "バラリスの像",
+    "出口のお守り", "宇宙コンパス", "宇宙服", "次元のお守り", "聖水"
+  ],
+
+  // 戦利品ドロップ表記（バンク14 663FH: +3BH が 0 以外のとき RND(+3BH)==0［確率 1/N］で +3CH を入手）
+  formatDropInfo(entry) {
+    if (!entry || entry.isNpc || !entry.dropRate) return "";
+    const nm = this.itemNames[entry.dropItemId] || `アイテム ${hex2(entry.dropItemId)}H`;
+    const pct = (100 / entry.dropRate).toFixed(1);
+    return `${nm} (1/${entry.dropRate}・${pct}%)`;
+  },
+
+  // モンスター・NPC 42 種（バンク8 8683H/8959H に対応）
+  monsterJpNames: [
+    "王様", "男の人", "店主", "女の人(Lady)", "女の人(Female)", "老人", "長老", "衛兵", "兵士",
+    "ヘビースライム", "スライム", "ジェリー", "ダークアイ", "ゾンビ", "グール", "ガイコツ騎士",
+    "浮遊霊", "悪霊", "殺人クワガタ", "巨大軍隊アリ", "バルバル", "エルガル", "吸血こうもり",
+    "グバ", "ガルバ", "護衛ロボット", "ディフェンサー", "悪の騎士", "闇の戦士", "バクラス",
+    "ハルトフォース", "ゾッド", "ガイザー", "サラ", "自動攻撃装置", "ビーコン", "人面石",
+    "影の悪魔", "地獄の使者", "樹木の精", "食人樹", "吸血鬼"
+  ],
+
+  npcShortTags: {
+    0x00: "王", 0x01: "男", 0x02: "店", 0x03: "女", 0x04: "女",
+    0x05: "老", 0x06: "長", 0x07: "衛", 0x08: "兵"
+  },
+
+  mapSectionLabels: [
+    "00H: 地上", "01H: 異次元", "02H: 森の街", "03H: 地下の街", "04H: 水のお城",
+    "05H: 幻想の街", "06H: 天空のお城", "07H–08H: ハーベルの塔 1–2F",
+    "09H–0CH: ハーベルの塔 3–6F", "0DH–0FH: ハーベルの塔 7–196F",
+    "10H–13H: ハーベルの塔 197–200F / 天空の街",
+    "14H: 慰霊の洞窟", "15H: 禁断の洞窟 B1F", "16H: 禁断の洞窟 B2F",
+    "17H: 宇宙空間", "18H: 宇宙船", "19H: 失われた宮殿 1F",
+    "1AH: 失われた宮殿 2F", "1BH: 失われた宮殿 3F",
+    "1CH: 時のとびら B1F", "1DH: 時のとびら B2F", "1EH: 時のとびら B3F",
+    "1FH: 時のとびら B4F", "20H: 時のとびら B5F"
+  ],
+
+  npcEventMapBase: { 0x02: 0x00, 0x03: 0x2D, 0x04: 0x5A, 0x05: 0x87, 0x06: 0xC3, 0x11: 0xF0 },
+
+  npcSpecialEvents: {
+    0x5A: {
+      tag: "イベント", badge: "王", title: "王様（ドラゴンの牙イベント）",
+      shortNote: "ドラゴンの牙イベント",
+      detail: "マッドドラゴン撃破後(D08CH=1)にドラゴンの牙を渡すと宝物庫(08H)が開放される(D08CH=2)"
+    },
+    0x69: {
+      tag: "台詞変化", badge: "話", title: "暗証カード紛失の女性（台詞変化）",
+      shortNote: "暗証カードで台詞変化",
+      detail: "暗証カード入手前(0069H)は応接室のヒント、入手後(D08DH≠0)は台詞が変化(0134H)"
+    },
+    0xC2: {
+      tag: "アイテム", badge: "貰", title: "出口のお守りをくれる男",
+      shortNote: "出口のお守り入手",
+      detail: "バラリスの像入手済(D08FH≠0)かつ未受取(D090H=0)のとき話しかけると「出口のお守り」を入手（昼・朝夕のみ出現）"
+    },
+    0xDC: {
+      tag: "アイテム", badge: "貰", title: "薬草をくれるNPC",
+      shortNote: "薬草入手",
+      detail: "話しかけて「はい」を選ぶと「薬草」(MP+20)を何度でも入手できる（上限10個 / 隣のk=1は通常会話のみ）"
+    },
+    0xF1: {
+      tag: "台詞変化", badge: "話", title: "176階・雲の石のヒント（台詞変化）",
+      shortNote: "雲の石使用中で台詞変化",
+      detail: "「はい」選択時、雲の石使用中(D08EH≠0)と未使用時で返答が変化(0135H/0136H)"
+    }
+  },
+
+  // 出現・弾関連ルール
+  encounterRules: {
+    enemyDefCount: 30,
+    bulletCount: 25,
+    bulletEnemyDefOffset: 5, // 敵スプライト 05H〜1DH ⇔ 弾 00H〜18H
+    rangedReachThreshold: 4, // reach >= 4: 遠距離飛び道具 / 1..3: 近接攻撃エフェクト
+    bossBullets: {
+      0x01: { bossName: "ガイザック", note: "ガイザック戦攻撃弾(40F4H)" }
+    },
+    noSpawnMaps: [0x10, 0x12, 0x13],
+    spaceSuitSpawnMaps: [0x17, 0x18],
+    bossMaps: {
+      0x21: { name: "ガイザック", stat: "HP:1500 / ボス戦", bulletId: 0x01 }
+    },
+    enemyDefToBulletId(defId) {
+      const id = (defId & 0x7F) - this.bulletEnemyDefOffset;
+      return (id >= 0 && id < this.bulletCount) ? id : null;
+    },
+    bulletIdToEnemyDef(bulletId) {
+      const defId = bulletId + this.bulletEnemyDefOffset;
+      return (defId >= this.bulletEnemyDefOffset && defId < this.enemyDefCount) ? defId : null;
+    }
+  },
+
+  // ROM スプライト配置・フォールバック定数
+  romLayouts: {
+    MSX1: {
+      player: { baseOff: 0x48000, configStride: 0x300, frameBytes: 0x40, attackOff: 0x200, planeBytes: 0x20, colors: [0x01, 0x0F], blinkColor: 0x06 },
+      weapon: { baseOff: 0x49B00, pageBytes: 0x80, frameBytes: 0x20 },
+      enemy:  { normalFrameBytes: 0x40, largeFrameBytes: 0x80, blinkColor: 0x08 },
+      fairy:  { baseOff: 0x11103, frameBytes: 0x60, colors: [0x03, 0x0B, 0x07] },
+      bullet: { baseOff: 0x28000, entryBytes: 0x80, frameBytes: 0x20, defaultColTableOff: 0x1F0CF },
+      fixed:  { defaultOff: 0x1F1C7, color: 0x0F },
+      enemyFallback: [
+        [0x08,0x01,0x00,0x00],[0x09,0x01,0x00,0x03],[0x07,0x01,0x00,0x06],[0x0E,0x01,0x00,0x09],
+        [0x0A,0x01,0x00,0x0C],[0x04,0x01,0x00,0x0F],[0x03,0x01,0x00,0x12],[0x07,0x01,0x00,0x15],
+        [0x0B,0x01,0x00,0x18],[0x0F,0x01,0x00,0x1B],[0x0F,0x07,0x00,0x1E],[0x04,0x01,0x00,0x21],
+        [0x0A,0x01,0x00,0x24],[0x0F,0x01,0x00,0x27],[0x04,0x01,0x00,0x2A],[0x07,0x01,0x00,0x2D],
+        [0x0F,0x01,0x00,0x30],[0x04,0x01,0x00,0x33],[0x08,0x01,0x00,0x36],[0x0B,0x01,0x00,0x39],
+        [0x0F,0x01,0x00,0x3C],[0x0F,0x01,0x00,0x42],[0x0A,0x01,0x00,0x48],[0x05,0x01,0x00,0x4E],
+        [0x03,0x01,0x00,0x54],[0x0B,0x01,0x00,0x5A],[0x06,0x01,0x00,0x60],[0x09,0x01,0x00,0x66],
+        [0x02,0x01,0x00,0x6C],[0x08,0x01,0x00,0x72]
+      ]
+    },
+    MSX2: {
+      player: { baseOff: 0x2C000, configStride: 0x480, frameBytes: 0x60, attackOff: 0x300, planeBytes: 0x30 },
+      weapon: { baseOff: 0x7D800, pageBytes: 0xC0, frameBytes: 0x30, defaultPageTableOff: 0x1F593 },
+      enemy:  { normalFrameBytes: 0x60, largeFrameBytes: 0xC0, normalPlaneBytes: 0x30, largePlaneBytes: 0x60 },
+      fairy:  { baseOff: 0x2BF00, frameBytes: 0x60, planeBytes: 0x30 },
+      bullet: { baseOff: 0x2EC00, entryBytes: 0xC0, frameBytes: 0x30 },
+      fixed:  { defaultColOff: 0x1F5E7, defaultPatOff: 0x1F5F7 },
+      blinkColor: 0x0D
+    }
   }
-  return -1;
-}
+});
+
+/* ---------- 2. RomDetector ---------- */
 
 const RomDetector = {
   detectLot(bytes) {
     const hasD093Sword = findBytesSeq(bytes, 0x128B8, 0x128F0, [0x3A, 0x93, 0xD0]) >= 0;
     const hasPcBit6 = findBytesSeq(bytes, 0x129D7, 0x12A10, [0xCB, 0x76]) >= 0;
+    const winFixed = (bytes[0x12448] === 0x04);
     const isLate = hasD093Sword || hasPcBit6;
     return {
       lot: isLate ? "late" : "early",
-      lotLabel: isLate ? "後期" : "前期"
+      lotLabel: isLate ? "後期" : "前期",
+      hasD093Sword,
+      hasPcBit6,
+      winFixed
     };
   },
 
@@ -1127,11 +1385,18 @@ const RomDetector = {
         version: "MSX1",
         ...lotInfo,
         label: `MSX1版 (${lotInfo.lotLabel} / モード1)`,
-        gfxBaseBank: 0x18,
-        gfxAddTable: 0x10409,
-        palTables: { day: 0x103D9, dusk: 0x103E9, night: 0x103F9 },
+        mapLabel: `MSX1版 (${lotInfo.lotLabel} / SCREEN 2)`,
+        bank8Offset:        0x10000,
+        mapLocTable:        0x10000,
+        gfxBaseBank:        0x18,
+        gfxAddTable:        0x10409,
+        palTables:          { day: 0x103D9, dusk: 0x103E9, night: 0x103F9 },
+        sightTables:        { 1: 0x1042B, 2: 0x1043F, 3: 0x1044F },
         enemyBoundTable:    0x10022,
         enemyListTable:     0x1003A,
+        fixedNpcTable:      0x100C2,
+        nightGuardTable:    0x102CA,
+        npcPosTable:        0x102CD,
         monsterMasterTable: 0x10683
       };
     }
@@ -1140,10 +1405,17 @@ const RomDetector = {
         version: "MSX2",
         ...lotInfo,
         label: `MSX2版 (${lotInfo.lotLabel} / モード2)`,
-        gfxBaseBank: 0x18,
-        gfxAddTable: 0x103F9,
+        mapLabel: `MSX2版 (${lotInfo.lotLabel} / SCREEN 7)`,
+        bank8Offset:        0x10000,
+        mapLocTable:        0x10000,
+        gfxBaseBank:        0x18,
+        gfxAddTable:        0x103F9,
+        sightTables:        { 1: 0x1041B, 2: 0x1042F, 3: 0x1043F },
         enemyBoundTable:    0x10022,
         enemyListTable:     0x1003A,
+        fixedNpcTable:      0x100C2,
+        nightGuardTable:    0x102CA,
+        npcPosTable:        0x102CD,
         monsterMasterTable: 0x10959
       };
     }
@@ -1151,8 +1423,1116 @@ const RomDetector = {
   }
 };
 
+/* ---------- 3. EncounterResolver (ROM 直読み: 登場リスト・マスタ42種・固定/ランダムNPC) ---------- */
+
+const EncounterResolver = {
+  readAsciiZ(rom, off, len) {
+    let s = "";
+    for (let i = 0; i < len; i++) {
+      const b = rom[off + i];
+      if (b === 0) break;
+      if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
+    }
+    return s.trim();
+  },
+
+  getMasterEntry(rom, profile, mid) {
+    const base = profile.monsterMasterTable + mid * 64;
+    const en = this.readAsciiZ(rom, base + 0x0F, 15);
+    const jp = HYD3_SPRITE_DB.monsterJpNames[mid] || en || `#${hex2(mid)}H`;
+    const moveMask = rom[base + 0x1E];
+    const flg = rom[base + 0x21];
+    const straightSteps = rom[base + 0x22];
+    const animParam = rom[base + 0x23];
+    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
+    const maxHp = rom[base + 0x27] | (rom[base + 0x28] << 8);
+    const str = rom[base + 0x2C];
+    const agi = rom[base + 0x2D];
+    const atk = rom[base + 0x2E];
+    const def = rom[base + 0x2F];
+    const respawnDiv = rom[base + 0x36];
+    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
+    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
+    const dropRate = rom[base + 0x3B];
+    const dropItemId = rom[base + 0x3C];
+    const reach = rom[base + 0x3D];
+    const aux = rom[base + 0x3E];
+    const defByte = rom[base + 0x3F];
+    const spriteDefId = defByte & 0x7F;
+    const isNpc = (aux === 0xFF);
+    const hasDrop = !isNpc && dropRate > 0;
+    const dropItemName = hasDrop
+      ? (HYD3_SPRITE_DB.itemNames[dropItemId] || `アイテム ${hex2(dropItemId)}H`)
+      : "";
+    const dropProbText = hasDrop ? `1/${dropRate} (${(100 / dropRate).toFixed(1)}%)` : "";
+    return {
+      id: mid,
+      mid,
+      jp,
+      en,
+      hp,
+      maxHp,
+      str,
+      agi,
+      atk,
+      def,
+      exp,
+      gold,
+      reach,
+      respawnDiv,
+      dropRate,
+      dropItemId,
+      dropItemName,
+      dropProbText,
+      moveMask,
+      straightSteps,
+      animParam,
+      aux,
+      flg,
+      defByte,
+      spriteDefId,
+      bulletId: HYD3_SPRITE_DB.encounterRules.enemyDefToBulletId(spriteDefId),
+      isLarge: (defByte & 0x80) !== 0,
+      isNpc,
+      isGood: (flg & 0x40) !== 0 && !isNpc,
+      isRanged: !isNpc && reach >= HYD3_SPRITE_DB.encounterRules.rangedReachThreshold,
+      ignoreWall: (flg & 0x01) !== 0,
+      noMask: (flg & 0x01) !== 0,
+      animOnStop: (flg & 0x08) !== 0,
+      stayInScreen: (flg & 0x20) !== 0,
+      noRespawn: (flg & 0x04) !== 0,
+      shortTag: HYD3_SPRITE_DB.npcShortTags[mid] || "人"
+    };
+  },
+
+  getAllMonsters(rom, profile) {
+    const out = new Array(42);
+    for (let mid = 0; mid < 42; mid++) {
+      out[mid] = this.getMasterEntry(rom, profile, mid);
+    }
+    return out;
+  },
+
+  getMapSection(rom, profile, mapId) {
+    for (let i = 0; i < 23; i++) {
+      if (mapId < rom[profile.enemyBoundTable + i]) return i;
+    }
+    return 23;
+  },
+
+  getMapEnemySlots(rom, profile, mapId) {
+    const sec = this.getMapSection(rom, profile, mapId);
+    const ids = [];
+    const entries = [];
+    for (let s = 0; s < 5; s++) {
+      const mid = rom[profile.enemyListTable + sec * 5 + s];
+      ids.push(mid);
+      if (mid !== 0xFF && mid < 42) {
+        entries.push(this.getMasterEntry(rom, profile, mid));
+      }
+    }
+    return { sec, ids, entries };
+  },
+
+  buildSpriteUsageReverseMap(rom, profile) {
+    const rules = HYD3_SPRITE_DB.encounterRules;
+    const spriteUsage = Array.from({ length: rules.enemyDefCount }, () => []);
+    const slotToMaps = Array.from({ length: 42 }, () => new Set());
+    const noSpawn = new Set(rules.noSpawnMaps);
+
+    for (let mapId = 0; mapId < 33; mapId++) {
+      if (noSpawn.has(mapId)) continue;
+      const sec = this.getMapSection(rom, profile, mapId);
+      for (let s = 0; s < 5; s++) {
+        const mid = rom[profile.enemyListTable + sec * 5 + s];
+        if (mid !== 0xFF && mid < 42) {
+          slotToMaps[mid].add(HYD3_SPRITE_DB.mapSectionLabels[sec] || `${hex2(mapId)}H`);
+        }
+      }
+    }
+
+    const monsters = this.getAllMonsters(rom, profile);
+    for (const m of monsters) {
+      const entry = { ...m, maps: Array.from(slotToMaps[m.mid]) };
+      if (m.spriteDefId < rules.enemyDefCount) {
+        spriteUsage[m.spriteDefId].push(entry);
+      }
+    }
+    return { monsters, spriteUsage };
+  },
+
+  getScreenNpcs(rom, profile, mapId, key, timeKey, opts = {}) {
+    const isFixedMap = (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
+    if (!isFixedMap) {
+      return { isFixedMap: false, isNightClosed: false, fixed: [], random: [] };
+    }
+    const { ids } = this.getMapEnemySlots(rom, profile, mapId);
+
+    if (mapId < 0x06 && timeKey === "night") {
+      if (mapId === 0x04 && key === 0x08) {
+        if (opts.castleVaultOpen) {
+          return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+        }
+        const slot = rom[profile.nightGuardTable];
+        const posId = rom[profile.nightGuardTable + 1];
+        const mid = ids[slot];
+        const info = this.getMasterEntry(rom, profile, mid);
+        const pOff = profile.npcPosTable + posId * 4;
+        const x = rom[pOff], y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        return {
+          isFixedMap: true,
+          isNightClosed: false,
+          fixed: [{
+            slot, posId, ...info,
+            x, y, col: x - 3, row: y - 3, dir, flg,
+            ignoreWall: (flg & 0x01) !== 0,
+            noMask: (flg & 0x01) !== 0,
+            stationary: (flg & 0x04) !== 0,
+            animOnStop: (flg & 0x08) !== 0,
+            stayInScreen: (flg & 0x20) !== 0,
+            hostile: (flg & 0x80) !== 0,
+            note: "夜間警備（ドラゴンの牙を渡す前 D08CH<2 のみ出現）"
+          }],
+          random: []
+        };
+      }
+      return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+    }
+
+    let idx;
+    if (mapId >= 0x02 && mapId <= 0x06) {
+      idx = rom[profile.mapLocTable + mapId] + key - 0x59;
+    } else {
+      idx = (key >= 0x04 && key <= 0x06) ? (key - 4 + 0x30) : 0x33;
+    }
+
+    const base = HYD3_SPRITE_DB.npcEventMapBase[mapId];
+    let eventBase = null;
+    if (base !== undefined) {
+      const areaVal = (mapId === 0x11) ? ((key >= 0x04 && key <= 0x06) ? (key - 4) : 3) : key;
+      eventBase = base + areaVal * 5;
+    }
+
+    const fixed = [];
+    const random = [];
+    const entOff = profile.fixedNpcTable + idx * 10;
+    for (let k = 0; k < 5; k++) {
+      const slot = rom[entOff + k * 2];
+      const posId = rom[entOff + k * 2 + 1];
+      if (slot === 0xFF) break;
+      const mid = ids[slot];
+      if (mid === undefined || mid === 0xFF || mid >= 42) continue;
+      const info = this.getMasterEntry(rom, profile, mid);
+      const eventId = (eventBase !== null) ? (eventBase + k) : null;
+      const special = (eventId !== null && HYD3_SPRITE_DB.npcSpecialEvents[eventId]) || null;
+      if (posId === 0xFF) {
+        random.push({
+          k, slot, eventId, special, ...info,
+          flg: 0x28,
+          ignoreWall: false,
+          noMask: false,
+          animOnStop: true,
+          stayInScreen: true
+        });
+      } else {
+        const pOff = profile.npcPosTable + posId * 4;
+        let x = rom[pOff];
+        const y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        let note = "";
+        if (mapId === 0x04 && key === 0x08 && k === 0) {
+          if (opts.castleVaultOpen) {
+            x += 3;
+            note = "ドラゴンの牙を渡した後 (D08CH>=2) の配置（初期位置から右へ+3移動・宝物庫通行可）";
+          } else {
+            note = `ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=${x + 3}) 移動・夜間不在`;
+          }
+        } else if (flg & 0x80) {
+          note = "敵対NPC（留置所の囚人・攻撃あり）";
+        }
+        fixed.push({
+          k, slot, posId, eventId, special, ...info,
+          x, y, col: x - 3, row: y - 3, dir, flg,
+          ignoreWall: (flg & 0x01) !== 0,
+          noMask: (flg & 0x01) !== 0,
+          stationary: (flg & 0x04) !== 0,
+          animOnStop: (flg & 0x08) !== 0,
+          stayInScreen: (flg & 0x20) !== 0,
+          hostile: (flg & 0x80) !== 0,
+          note
+        });
+      }
+    }
+    return { isFixedMap: true, isNightClosed: false, fixed, random };
+  }
+};
+
+/* ---------- 4. SpriteRomResolver (バンク15テーブル自動検出・O(1)逆引きカタログ構築) ---------- */
+
+const SpriteRomResolver = {
+  detectTables(rom, profile) {
+    const isMsx2 = (profile.version === "MSX2");
+    if (!isMsx2) {
+      const lay = HYD3_SPRITE_DB.romLayouts.MSX1;
+      let weaponTbl;
+      const wPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x0E,0x00, 0x0F,0x00, 0x0E,0x01, 0x0A,0x01, 0x0F,0x01]);
+      if (wPos >= 0x1E000) {
+        weaponTbl = Array.from({ length: 14 }, (_, i) => [rom[wPos + i * 2], rom[wPos + i * 2 + 1]]);
+      } else {
+        weaponTbl = HYD3_SPRITE_DB.weapons.map(w => w.fallbackMsx1);
+      }
+
+      let enemyTbl;
+      const ePos = findBytesSeq(rom, 0x1E000, 0x20000, [0x08,0x01,0x00,0x00, 0x09,0x01,0x00,0x03, 0x07,0x01,0x00,0x06]);
+      if (ePos >= 0x1E000) {
+        enemyTbl = Array.from({ length: 30 }, (_, i) => [
+          rom[ePos + i * 4], rom[ePos + i * 4 + 1], rom[ePos + i * 4 + 2], rom[ePos + i * 4 + 3]
+        ]);
+      } else {
+        enemyTbl = lay.enemyFallback;
+      }
+
+      let bcOff = lay.bullet.defaultColTableOff;
+      const bRef = findBytesSeq(rom, 0x1F050, 0x1F0CF, [0x21]);
+      if (bRef >= 0 && rom[bRef + 2] === 0xB0) {
+        const addr = rom[bRef + 1] | (rom[bRef + 2] << 8);
+        if (addr >= 0xB0A0 && addr <= 0xB160) bcOff = 0x1E000 + (addr - 0xA000);
+      }
+      const bulletCols = Array.from(rom.subarray(bcOff, bcOff + 25));
+
+      let fixedOff = lay.fixed.defaultOff;
+      const fRef = findBytesSeq(rom, 0x1F180, 0x1F1C7, [0x21]);
+      if (fRef >= 0 && rom[fRef + 2] === 0xB1) {
+        const addr = rom[fRef + 1] | (rom[fRef + 2] << 8);
+        if (addr >= 0xB1A0 && addr <= 0xB240) fixedOff = 0x1E000 + (addr - 0xA000);
+      }
+      return { weaponTbl, enemyTbl, bulletCols, fixedOff };
+    }
+
+    const lay = HYD3_SPRITE_DB.romLayouts.MSX2;
+    const sigPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x21, 0x71, 0xDA, 0xFD, 0x21, 0x6C, 0xDA]);
+    let eOff = -1;
+    if (sigPos >= 0) {
+      for (let k = 7; k < 20; k++) {
+        if (rom[sigPos + k] === 0x01) {
+          const addr = rom[sigPos + k + 1] | (rom[sigPos + k + 2] << 8);
+          if (addr >= 0xA000 && addr <= 0xBFC0) {
+            eOff = 0x1E000 + (addr - 0xA000);
+            break;
+          }
+        }
+      }
+    }
+    if (eOff < 0) {
+      eOff = (rom[0x1F9D8] === 0x00 && rom[0x1F9DA] === 0x80 && rom[0x1F9DB] === 0x04) ? 0x1F9D8 : 0x1F9FE;
+    }
+    const enemyTbl = Array.from({ length: 30 }, (_, i) => [rom[eOff + i * 2], rom[eOff + i * 2 + 1]]);
+
+    let fixedColOff = lay.fixed.defaultColOff;
+    let fixedPatOff = lay.fixed.defaultPatOff;
+    const fpSig = findBytesSeq(rom, 0x1E000, 0x20000, new Array(16).fill(0x0E));
+    if (fpSig >= 0) {
+      let nz = 0;
+      for (let i = 0; i < 32; i++) if (rom[fpSig + 16 + i] !== 0) nz++;
+      if (nz > 0) {
+        fixedColOff = fpSig;
+        fixedPatOff = fpSig + 16;
+      }
+    }
+
+    let wpOff = fixedColOff - 0x54;
+    let wpOk = (wpOff >= 0x1E000 && wpOff + 14 <= 0x20000);
+    if (wpOk) {
+      for (let i = 0; i < 14; i++) if (rom[wpOff + i] > 0x0F) { wpOk = false; break; }
+    }
+    if (!wpOk) wpOff = lay.weapon.defaultPageTableOff;
+    const weaponPages = Array.from(rom.subarray(wpOff, wpOff + 14));
+    return { enemyTbl, weaponPages, fixedColOff, fixedPatOff };
+  },
+
+  buildCatalog(rom, profile) {
+    const isMsx2 = (profile.version === "MSX2");
+    const schemas = HYD3_SPRITE_DB.categorySchemas;
+    const charLabels = HYD3_SPRITE_DB.dirSystems.char.labels;
+    const wpnLabels = HYD3_SPRITE_DB.dirSystems.weapon.labels;
+    const colNames = HYD3_SPRITE_DB.colorNames;
+    const encRules = HYD3_SPRITE_DB.encounterRules;
+    const lay = HYD3_SPRITE_DB.romLayouts[profile.version];
+    const tables = this.detectTables(rom, profile);
+    const { monsters, spriteUsage } = EncounterResolver.buildSpriteUsageReverseMap(rom, profile);
+
+    const entries = [];
+
+    // (1) プレイヤー 9 構成
+    {
+      const sc = schemas.player;
+      const pl = lay.player;
+      for (const cfg of HYD3_SPRITE_DB.playerConfigs) {
+        const baseOff = pl.baseOff + cfg.id * pl.configStride;
+        const frames = [];
+        for (let f = 0; f < sc.frameCount; f++) {
+          const fOff = (f < 8)
+            ? (baseOff + f * pl.frameBytes)
+            : (baseOff + pl.attackOff + (f - 8) * pl.frameBytes);
+          const dir = (f < 8) ? (f >> 1) : (f - 8);
+          const walk = (f < 8) ? (f & 1) : 0;
+          const dLbl = charLabels[dir];
+          frames.push({
+            frameIdx: f,
+            romOff: fOff,
+            label: `${f < 8 ? sc.poseWalkLabel : "攻撃"} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
+            shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
+            planes: isMsx2
+              ? [
+                  { colOff: fOff, patOff: fOff + 16 },
+                  { colOff: fOff + pl.planeBytes, patOff: fOff + pl.planeBytes + 16 }
+                ]
+              : [
+                  { patOff: fOff, color: pl.colors[0], blinkColor: pl.blinkColor },
+                  { patOff: fOff + pl.planeBytes, color: pl.colors[1], blinkColor: pl.blinkColor }
+                ]
+          });
+        }
+        entries.push({
+          uid: `player:${cfg.id}`,
+          cat: "player",
+          id: cfg.id,
+          hexId: hex2(cfg.id),
+          name: cfg.name,
+          shortName: cfg.shortName,
+          w: sc.w,
+          h: sc.h,
+          isLarge: false,
+          planeCount: sc.planes[profile.version],
+          maskLowerMode: sc.maskLowerMode,
+          dirSystem: sc.dirSystem,
+          hasDir: true,
+          hasAttack: sc.hasAttack,
+          pagePartCount: 1,
+          repFrameIdx: sc.repFrameIdx,
+          baseOff,
+          frames,
+          colorDesc: isMsx2
+            ? "モード2 ラインカラー (2プレーン OR合成)"
+            : `Plane0=${hex2(pl.colors[0])}H(${colNames[pl.colors[0]]}), Plane1=${hex2(pl.colors[1])}H(${colNames[pl.colors[1]]}) / 点滅=${hex2(pl.blinkColor)}H`,
+          note: cfg.spaceSuit
+            ? "宇宙服装備時 (D098H=FFH) の専用グラフィック"
+            : `DC9EH=${hex2(cfg.id)}H (bit2:鎧=${cfg.armor}, bit1:盾=${cfg.shield}, bit0:兜=${cfg.helm})`
+        });
+      }
+    }
+
+    // (2) 武器 14 種
+    {
+      const sc = schemas.weapon;
+      const wl = lay.weapon;
+      for (let idx = 0; idx < HYD3_SPRITE_DB.weapons.length; idx++) {
+        const wDef = HYD3_SPRITE_DB.weapons[idx];
+        const parts = wDef.pageParts || [{ part: wDef.kind, label: "", shortTag: "", pageDelta: 0 }];
+        const basePage = isMsx2 ? tables.weaponPages[idx] : tables.weaponTbl[idx][1];
+        const msx1Col = isMsx2 ? 0 : tables.weaponTbl[idx][0];
+        const baseOff = wl.baseOff + basePage * wl.pageBytes;
+        const frames = [];
+
+        for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+          const pt = parts[pIdx];
+          const pg = basePage + pt.pageDelta;
+          const pBase = wl.baseOff + pg * wl.pageBytes;
+          for (let d = 0; d < 4; d++) {
+            const fOff = pBase + d * wl.frameBytes;
+            const dLbl = wpnLabels[d];
+            frames.push({
+              frameIdx: frames.length,
+              romOff: fOff,
+              label: `${pt.label}${dLbl}向き (頁${hex2(pg)}H)`,
+              shortLabel: parts.length > 1 ? `${pt.shortTag}${dLbl}` : `${dLbl}`,
+              planes: isMsx2
+                ? [{ colOff: fOff, patOff: fOff + 16 }]
+                : [{ patOff: fOff, color: msx1Col, blinkColor: msx1Col }]
+            });
+          }
+        }
+        const multiPageTxt = (parts.length > 1)
+          ? `・${hex2(basePage + parts[parts.length - 1].pageDelta)}H`
+          : "";
+        entries.push({
+          uid: `weapon:${wDef.num}`,
+          cat: "weapon",
+          id: wDef.num,
+          hexId: hex2(wDef.num),
+          name: `${wDef.num}: ${wDef.name}`,
+          shortName: wDef.name,
+          weaponMeta: wDef,
+          w: sc.w,
+          h: sc.h,
+          isLarge: false,
+          planeCount: sc.planes[profile.version],
+          maskLowerMode: sc.maskLowerMode,
+          dirSystem: sc.dirSystem,
+          hasDir: true,
+          hasAttack: sc.hasAttack,
+          pagePartCount: parts.length,
+          repFrameIdx: sc.repFrameIdx,
+          baseOff,
+          frames,
+          colorDesc: isMsx2
+            ? `モード2 ラインカラー (1プレーン / 頁 ${hex2(basePage)}H${multiPageTxt})`
+            : `単色 ${hex2(msx1Col)}H (${colNames[msx1Col]}) / 頁 ${hex2(basePage)}H${multiPageTxt}`,
+          note: wDef.note || (isMsx2
+            ? `武器番号 ${wDef.num} (Bank 3EH 7800H + 頁${hex2(basePage)}H×C0H / 4方向)`
+            : `武器番号 ${wDef.num} (頁 ${hex2(basePage)}H 参照 / 4方向)`)
+        });
+      }
+    }
+
+    // (3) 敵・NPC 30 定義
+    {
+      const sc = schemas.enemy;
+      const el = lay.enemy;
+      for (let id = 0; id < encRules.enemyDefCount; id++) {
+        const isLarge = (id >= sc.largeStartId);
+        const h = isLarge ? sc.largeH : sc.h;
+        const users = spriteUsage[id] || [];
+        const repNames = users.map(u => u.jp).join(" / ") || `敵定義 ${hex2(id)}H`;
+
+        let romBank, addr, baseOff, colorDesc;
+        const frames = [];
+
+        if (!isMsx2) {
+          const [c2, c1, addrLo, bankHi] = tables.enemyTbl[id];
+          addr = ((0x40 + (bankHi & 0x1F)) << 8) | addrLo;
+          romBank = 0x10 + (bankHi >> 5);
+          baseOff = romBank * 0x2000 + (addr - 0x4000);
+          const frameBytes = isLarge ? el.largeFrameBytes : el.normalFrameBytes;
+          const planeBytes = frameBytes >> 1;
+          for (let f = 0; f < sc.frameCount; f++) {
+            const fOff = baseOff + f * frameBytes;
+            const dir = (f < 8) ? (f >> 1) : (f - 8);
+            const walk = (f < 8) ? (f & 1) : 0;
+            const dLbl = charLabels[dir];
+            frames.push({
+              frameIdx: f,
+              romOff: fOff,
+              label: `${f < 8 ? sc.poseWalkLabel : "攻撃"} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
+              shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
+              planes: isLarge
+                ? [
+                    { patOff: fOff, patOffBottom: fOff + 32, color: c1, blinkColor: el.blinkColor },
+                    { patOff: fOff + planeBytes, patOffBottom: fOff + planeBytes + 32, color: c2, blinkColor: el.blinkColor }
+                  ]
+                : [
+                    { patOff: fOff, color: c1, blinkColor: el.blinkColor },
+                    { patOff: fOff + planeBytes, color: c2, blinkColor: el.blinkColor }
+                  ]
+            });
+          }
+          colorDesc = `Plane0=${hex2(c1)}H(${colNames[c1]}), Plane1=${hex2(c2)}H(${colNames[c2]}) / 点滅=${hex2(el.blinkColor)}H`;
+        } else {
+          const [addrLo, bankHi] = tables.enemyTbl[id];
+          addr = ((0x40 + (bankHi & 0x1F)) << 8) | addrLo;
+          romBank = 0x10 + (bankHi >> 5);
+          baseOff = romBank * 0x2000 + (addr - 0x4000);
+          const frameBytes = isLarge ? el.largeFrameBytes : el.normalFrameBytes;
+          const planeBytes = isLarge ? el.largePlaneBytes : el.normalPlaneBytes;
+          for (let f = 0; f < sc.frameCount; f++) {
+            const fOff = baseOff + f * frameBytes;
+            const dir = (f < 8) ? (f >> 1) : (f - 8);
+            const walk = (f < 8) ? (f & 1) : 0;
+            const dLbl = charLabels[dir];
+            frames.push({
+              frameIdx: f,
+              romOff: fOff,
+              label: `${f < 8 ? sc.poseWalkLabel : "攻撃"} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
+              shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
+              planes: isLarge
+                ? [
+                    { colOff: fOff, patOff: fOff + 16, colOffBottom: fOff + 48, patOffBottom: fOff + 64 },
+                    { colOff: fOff + planeBytes, patOff: fOff + planeBytes + 16, colOffBottom: fOff + planeBytes + 48, patOffBottom: fOff + planeBytes + 64 }
+                  ]
+                : [
+                    { colOff: fOff, patOff: fOff + 16 },
+                    { colOff: fOff + planeBytes, patOff: fOff + planeBytes + 16 }
+                  ]
+            });
+          }
+          colorDesc = "モード2 ラインカラー (2プレーン OR合成 / 点滅=0DH)";
+        }
+
+        entries.push({
+          uid: `enemy:${id}`,
+          cat: "enemy",
+          id,
+          hexId: hex2(id),
+          bulletId: encRules.enemyDefToBulletId(id),
+          name: `${hex2(id)}H: ${repNames}`,
+          shortName: users[0] ? users[0].jp : `敵${hex2(id)}`,
+          w: sc.w,
+          h,
+          isLarge,
+          planeCount: sc.planes[profile.version],
+          maskLowerMode: sc.maskLowerMode,
+          dirSystem: sc.dirSystem,
+          hasDir: true,
+          hasAttack: sc.hasAttack,
+          pagePartCount: 1,
+          repFrameIdx: sc.repFrameIdx,
+          romBank,
+          cpuAddr: addr,
+          baseOff,
+          frames,
+          users,
+          colorDesc,
+          note: (isLarge ? "大型 16×32 (bit7=1) / " : "通常 16×16 / ") + `Bank ${hex2(romBank)}H ${hex4(addr)}H`
+        });
+      }
+    }
+
+    // (4) 妖精
+    {
+      const sc = schemas.fairy;
+      const fl = lay.fairy;
+      const frames = [];
+      for (let f = 0; f < sc.frameCount; f++) {
+        const fOff = fl.baseOff + f * fl.frameBytes;
+        frames.push({
+          frameIdx: f,
+          romOff: fOff,
+          label: `羽ばたき ${f}`,
+          shortLabel: `F${f}`,
+          planes: isMsx2
+            ? [
+                { colOff: fOff, patOff: fOff + 16 },
+                { colOff: fOff + fl.planeBytes, patOff: fOff + fl.planeBytes + 16 }
+              ]
+            : fl.colors.map((c, pi) => ({ patOff: fOff + pi * 32, color: c, blinkColor: c }))
+        });
+      }
+      entries.push({
+        uid: "fairy:0",
+        cat: "fairy",
+        id: 0,
+        hexId: "00",
+        name: "妖精",
+        shortName: "妖精",
+        w: sc.w,
+        h: sc.h,
+        isLarge: false,
+        planeCount: sc.planes[profile.version],
+        maskLowerMode: sc.maskLowerMode,
+        dirSystem: sc.dirSystem,
+        hasDir: false,
+        hasAttack: false,
+        pagePartCount: 1,
+        repFrameIdx: sc.repFrameIdx,
+        baseOff: fl.baseOff,
+        frames,
+        colorDesc: isMsx2
+          ? "モード2 ラインカラー (2プレーン OR合成)"
+          : `3プレーン: ${fl.colors.map(c => `${hex2(c)}H(${colNames[c]})`).join(" / ")}`,
+        note: isMsx2 ? "Bank 15H 5F00H–5FBFH (2コマ×96B)" : "Bank 08H 9103H–91C2H (2コマ×3プレーン×32B)"
+      });
+    }
+
+    // (5) 弾・近接攻撃エフェクト 25 種
+    {
+      const sc = schemas.bullet;
+      const bl = lay.bullet;
+      for (let id = 0; id < encRules.bulletCount; id++) {
+        const enemyDefId = encRules.bulletIdToEnemyDef(id);
+        const users = spriteUsage[enemyDefId] || [];
+        const isRanged = users.some(u => u.isRanged);
+        const kindTag = isRanged ? "遠距離弾" : "近接効果";
+        const bossInfo = encRules.bossBullets[id] || null;
+        const bossExtra = bossInfo ? `＋${bossInfo.bossName}弾` : "";
+        const repNames = users.map(u => u.jp).join(" / ") || `敵スプライト ${hex2(enemyDefId)}H`;
+        const baseOff = bl.baseOff + id * bl.entryBytes;
+        const msx1Col = isMsx2 ? 0 : (tables.bulletCols[id] || 0x0F);
+        const frames = [];
+        for (let f = 0; f < sc.frameCount; f++) {
+          const fOff = baseOff + f * bl.frameBytes;
+          const dLbl = wpnLabels[f];
+          frames.push({
+            frameIdx: f,
+            romOff: fOff,
+            label: `${dLbl}向き (コマ${f})`,
+            shortLabel: `${dLbl}`,
+            planes: isMsx2
+              ? [{ colOff: fOff, patOff: fOff + 16 }]
+              : [{ patOff: fOff, color: msx1Col, blinkColor: msx1Col }]
+          });
+        }
+        entries.push({
+          uid: `bullet:${id}`,
+          cat: "bullet",
+          id,
+          hexId: hex2(id),
+          enemyDefId,
+          users,
+          isRanged,
+          bossInfo,
+          kindTag: kindTag + bossExtra,
+          name: `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
+          shortName: users[0] ? users[0].jp : `弾${hex2(id)}`,
+          w: sc.w,
+          h: sc.h,
+          isLarge: false,
+          planeCount: sc.planes[profile.version],
+          maskLowerMode: sc.maskLowerMode,
+          dirSystem: sc.dirSystem,
+          hasDir: true,
+          hasAttack: false,
+          pagePartCount: 1,
+          repFrameIdx: sc.repFrameIdx,
+          baseOff,
+          frames,
+          colorDesc: isMsx2
+            ? "モード2 ラインカラー (1プレーン / コマ別16B色)"
+            : `単色 ${hex2(msx1Col)}H (${colNames[msx1Col]}) [B0CFH+${id}]`,
+          note: `${isRanged ? "遠距離飛び道具(リーチ4以上)" : "近接攻撃エフェクト(リーチ1〜3)"}${bossInfo ? ` / ${bossInfo.note}` : ""} / 敵スプライト ${hex2(enemyDefId)}H`
+        });
+      }
+    }
+
+    // (6) ヒットエフェクト（固定パターン D=06H）
+    {
+      const sc = schemas.fixed;
+      const baseOff = isMsx2 ? tables.fixedColOff : tables.fixedOff;
+      entries.push({
+        uid: "fixed:0",
+        cat: "fixed",
+        id: 0,
+        hexId: "00",
+        name: "ヒットエフェクト（ダメージ表示）",
+        shortName: "ヒット",
+        w: sc.w,
+        h: sc.h,
+        isLarge: false,
+        planeCount: sc.planes[profile.version],
+        maskLowerMode: sc.maskLowerMode,
+        dirSystem: sc.dirSystem,
+        hasDir: false,
+        hasAttack: false,
+        pagePartCount: 1,
+        repFrameIdx: sc.repFrameIdx,
+        baseOff,
+        frames: [{
+          frameIdx: 0,
+          romOff: baseOff,
+          label: "ヒットエフェクト",
+          shortLabel: "HIT",
+          planes: isMsx2
+            ? [{ colOff: tables.fixedColOff, patOff: tables.fixedPatOff }]
+            : [{ patOff: tables.fixedOff, color: lay.fixed.color, blinkColor: lay.fixed.color }]
+        }],
+        colorDesc: isMsx2 ? "モード2 色0EH固定 × 16行 (1プレーン)" : "単色 0FH (白 / 1プレーン)",
+        note: isMsx2
+          ? `Bank 0FH 色=${hex4(0xA000 + (tables.fixedColOff - 0x1E000))}H / 模様=${hex4(0xA000 + (tables.fixedPatOff - 0x1E000))}H`
+          : `Bank 0FH ${hex4(0xA000 + (tables.fixedOff - 0x1E000))}H (32B)`
+      });
+    }
+
+    // O(1) 逆引きインデックス構築
+    const byUid = new Map();
+    const byCat = { player: [], weapon: [], enemy: [], fairy: [], bullet: [], fixed: [] };
+    const byPlayerCfg = new Map();
+    const byWeaponNum = new Map();
+    const byEnemyDefId = new Map();
+    const byBulletId = new Map();
+
+    for (const ent of entries) {
+      byUid.set(ent.uid, ent);
+      if (byCat[ent.cat]) byCat[ent.cat].push(ent);
+      if (ent.cat === "player") byPlayerCfg.set(ent.id, ent);
+      else if (ent.cat === "weapon") byWeaponNum.set(ent.id, ent);
+      else if (ent.cat === "enemy") byEnemyDefId.set(ent.id, ent);
+      else if (ent.cat === "bullet") byBulletId.set(ent.id, ent);
+    }
+
+    return {
+      entries,
+      monsters,
+      spriteUsage,
+      byUid,
+      byCat,
+      getByUid: uid => byUid.get(uid) || null,
+      getCategoryList: cat => (cat === "all" ? entries : (byCat[cat] || [])),
+      getPlayer: cfgId => byPlayerCfg.get(cfgId) || byPlayerCfg.get(0) || null,
+      getPlayerFromEquip: (armor, shield, helm) =>
+        byPlayerCfg.get(HYD3_SPRITE_DB.equipRules.resolvePlayerConfigId(armor, shield, helm)) || null,
+      getWeapon: wNum => byWeaponNum.get(wNum) || null,
+      getEnemyByDef: defId => byEnemyDefId.get(defId & 0x7F) || null,
+      getEnemyByMonster: mid => {
+        const m = monsters[mid];
+        return m ? (byEnemyDefId.get(m.spriteDefId) || null) : null;
+      },
+      getBullet: bulletId => byBulletId.get(bulletId) || null,
+      getBulletForEnemyDef: defId => {
+        const bid = encRules.enemyDefToBulletId(defId);
+        return (bid !== null) ? (byBulletId.get(bid) || null) : null;
+      },
+      getEnemyForBullet: bulletId => {
+        const defId = encRules.bulletIdToEnemyDef(bulletId);
+        return (defId !== null) ? (byEnemyDefId.get(defId) || null) : null;
+      },
+      getFairy: () => byUid.get("fairy:0") || null,
+      getHitEffect: () => byUid.get("fixed:0") || null
+    };
+  }
+};
+
+/* ---------- 5. SpriteCodec & SpriteCache ---------- */
+
+const SpriteCodec = {
+  getRawMsx1Palette(msx1PalMode = "tms9918") {
+    const prof = MSX1_PALETTE_PROFILES[msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
+    return prof.rgb.map(([r, g, b], idx) => ({ r, g, b, rawLabel: `${hex2(idx)}H` }));
+  },
+
+  decode1bpp16x16Bits(rom, off, bitCache = null) {
+    if (bitCache && bitCache.has(off)) return bitCache.get(off);
+    const bits = new Uint8Array(256);
+    for (let q = 0; q < 4; q++) {
+      const qx = (q >> 1) * 8;
+      const qy = (q & 1) * 8;
+      for (let sy = 0; sy < 8; sy++) {
+        const b = rom[off + q * 8 + sy];
+        const rowOff = (qy + sy) * 16 + qx;
+        for (let sx = 0; sx < 8; sx++) {
+          if ((b >> (7 - sx)) & 1) bits[rowOff + sx] = 1;
+        }
+      }
+    }
+    if (bitCache) bitCache.set(off, bits);
+    return bits;
+  },
+
+  decodeFramePixels(rom, profile, entry, frame, palette, opts = {}) {
+    const isMsx2 = (profile.version === "MSX2");
+    const blink = !!opts.blink;
+    const onlyPlane = (opts.onlyPlane !== undefined) ? opts.onlyPlane : -1;
+    const bitCache = opts.bitCache || null;
+    const w = entry.w;
+    const h = entry.h;
+    const segCount = h / 16;
+
+    const idxOut = new Int8Array(w * h).fill(-1);
+    const rgba = new Uint8ClampedArray(w * h * 4);
+
+    for (let seg = 0; seg < segCount; seg++) {
+      const yBase = seg * 16;
+      if (!isMsx2) {
+        const pStart = (onlyPlane >= 0) ? onlyPlane : 0;
+        const pEnd = (onlyPlane >= 0) ? onlyPlane : (frame.planes.length - 1);
+        for (let p = pStart; p <= pEnd; p++) {
+          const pl = frame.planes[p];
+          if (!pl) continue;
+          const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
+          if (patOff === undefined) continue;
+          const bits = this.decode1bpp16x16Bits(rom, patOff, bitCache);
+          const c = blink ? (pl.blinkColor ?? pl.color) : pl.color;
+          for (let py = 0; py < 16; py++) {
+            const dstRow = (yBase + py) * 16;
+            const srcRow = py * 16;
+            for (let px = 0; px < 16; px++) {
+              if (bits[srcRow + px] && idxOut[dstRow + px] < 0) {
+                idxOut[dstRow + px] = c;
+              }
+            }
+          }
+        }
+      } else if (onlyPlane >= 0 || frame.planes.length === 1) {
+        const pl = frame.planes[onlyPlane >= 0 ? onlyPlane : 0];
+        if (pl) {
+          const colOff = (seg === 0) ? pl.colOff : pl.colOffBottom;
+          const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
+          if (colOff !== undefined && patOff !== undefined) {
+            const bits = this.decode1bpp16x16Bits(rom, patOff, bitCache);
+            for (let py = 0; py < 16; py++) {
+              const c = blink ? 0x0D : (rom[colOff + py] & 0x0F);
+              const dstRow = (yBase + py) * 16;
+              const srcRow = py * 16;
+              for (let px = 0; px < 16; px++) {
+                if (bits[srcRow + px]) idxOut[dstRow + px] = c;
+              }
+            }
+          }
+        }
+      } else {
+        const pl0 = frame.planes[0];
+        const pl1 = frame.planes[1];
+        const col0 = (seg === 0) ? pl0.colOff : pl0.colOffBottom;
+        const pat0 = (seg === 0) ? pl0.patOff : pl0.patOffBottom;
+        const col1 = (seg === 0) ? pl1.colOff : pl1.colOffBottom;
+        const pat1 = (seg === 0) ? pl1.patOff : pl1.patOffBottom;
+        const b0 = this.decode1bpp16x16Bits(rom, pat0, bitCache);
+        const b1 = this.decode1bpp16x16Bits(rom, pat1, bitCache);
+        for (let py = 0; py < 16; py++) {
+          const c0 = blink ? 0x0D : (rom[col0 + py] & 0x0F);
+          const c1 = blink ? 0x0D : (rom[col1 + py] & 0x0F);
+          const dstRow = (yBase + py) * 16;
+          const srcRow = py * 16;
+          for (let px = 0; px < 16; px++) {
+            const v0 = b0[srcRow + px];
+            const v1 = b1[srcRow + px];
+            if (v0 && v1) idxOut[dstRow + px] = (c0 | c1) & 0x0F;
+            else if (v0) idxOut[dstRow + px] = c0;
+            else if (v1) idxOut[dstRow + px] = c1;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < w * h; i++) {
+      const ci = idxOut[i];
+      if (ci < 0) continue;
+      const rgb = palette[ci] || { r: 255, g: 0, b: 255 };
+      const o = i * 4;
+      rgba[o] = rgb.r;
+      rgba[o + 1] = rgb.g;
+      rgba[o + 2] = rgb.b;
+      rgba[o + 3] = 255;
+    }
+
+    return { idxOut, rgba, w, h };
+  }
+};
+
+class SpriteCache {
+  constructor(rom, profile, maxFrames = 1024) {
+    this.rom = rom;
+    this.profile = profile;
+    this.maxFrames = maxFrames;
+    this.bitCache = new Map();
+    this.frameCache = new Map();
+    this.canvasCache = new Map();
+  }
+
+  clearFrames() {
+    this.frameCache.clear();
+    this.canvasCache.clear();
+  }
+
+  getDecoded(entry, frameIdx, palette, palKey, opts = {}) {
+    const blink = opts.blink ? 1 : 0;
+    const onlyPlane = (opts.onlyPlane !== undefined) ? opts.onlyPlane : -1;
+    const key = `${entry.uid}:${frameIdx}:${palKey}:${blink}:${onlyPlane}`;
+    if (this.frameCache.has(key)) return this.frameCache.get(key);
+    if (this.frameCache.size >= this.maxFrames) this.clearFrames();
+    const fr = entry.frames[Math.max(0, Math.min(entry.frames.length - 1, frameIdx))];
+    const dec = SpriteCodec.decodeFramePixels(this.rom, this.profile, entry, fr, palette, {
+      blink: !!blink,
+      onlyPlane,
+      bitCache: this.bitCache
+    });
+    this.frameCache.set(key, dec);
+    return dec;
+  }
+
+  getCanvas(entry, frameIdx, palette, palKey, opts = {}) {
+    const blink = opts.blink ? 1 : 0;
+    const onlyPlane = (opts.onlyPlane !== undefined) ? opts.onlyPlane : -1;
+    const key = `${entry.uid}:${frameIdx}:${palKey}:${blink}:${onlyPlane}`;
+    if (this.canvasCache.has(key)) return this.canvasCache.get(key);
+    const dec = this.getDecoded(entry, frameIdx, palette, palKey, opts);
+    const cvs = document.createElement("canvas");
+    cvs.width = dec.w;
+    cvs.height = dec.h;
+    cvs.getContext("2d").putImageData(new ImageData(dec.rgba, dec.w, dec.h), 0, 0);
+    this.canvasCache.set(key, cvs);
+    return cvs;
+  }
+}
+
+/* ---------- 6. SpriteMaskComposer (実機 B364H/B3A5H/B782H 準拠 2.5D背景マスク合成) ---------- */
+
+const SpriteMaskComposer = {
+  FULL_TRANSPARENT_BYTES: new Uint8Array(8).fill(0xFF),
+  FULL_OCCLUDED_BYTES: new Uint8Array(8).fill(0x00),
+
+  // 列単位で段別実効マスク番号を算出 (segRows: 通常=2, 大型=4)
+  computeColumnEffectiveMasks(rawM, maskLowerMode = 0x00) {
+    const segRows = rawM.length;
+    const effM = new Array(segRows).fill(0x00);
+    effM[0] = (rawM[0] >= 0x78) ? rawM[0] : 0x00;
+    if (segRows === 2) {
+      effM[1] = (maskLowerMode === 0xFF)
+        ? (rawM[1] >= 0x78 ? rawM[1] : 0x00)
+        : rawM[1];
+    } else {
+      effM[1] = (effM[0] !== 0)
+        ? rawM[1]
+        : (rawM[1] >= 0x78 ? rawM[1] : 0x00);
+      if (segRows > 2) effM[2] = rawM[2];
+      if (segRows > 3) effM[3] = rawM[3];
+    }
+    return effM;
+  },
+
+  // decodedSprite (16×16 or 16×32) へ背景マスクを適用して scale 倍 RGBA を生成
+  // getCellMaskMeta(colCell:0..1, segRow:0..segRows-1) -> { m, bytes } | null
+  // resolveMaskBytes(m) -> Uint8Array(8)
+  applyMaskToScaledRgba(decoded, getCellMaskMeta, resolveMaskBytes, opts = {}) {
+    const scale = opts.scale || 2;
+    const enabled = (opts.enabled !== false);
+    const maskLowerMode = opts.maskLowerMode ?? 0x00;
+    const highlightOccluded = !!opts.highlightOccluded;
+    const sw = decoded.w * scale;
+    const sh = decoded.h * scale;
+    const out = new Uint8ClampedArray(sw * sh * 4);
+
+    for (let y = 0; y < decoded.h; y++) {
+      for (let x = 0; x < decoded.w; x++) {
+        const si = (y * decoded.w + x) * 4;
+        const r = decoded.rgba[si], g = decoded.rgba[si + 1], b = decoded.rgba[si + 2], a = decoded.rgba[si + 3];
+        if (a === 0) continue;
+        for (let dy = 0; dy < scale; dy++) {
+          const dstRow = (y * scale + dy) * sw;
+          for (let dx = 0; dx < scale; dx++) {
+            const di = (dstRow + x * scale + dx) * 4;
+            out[di] = r; out[di + 1] = g; out[di + 2] = b; out[di + 3] = a;
+          }
+        }
+      }
+    }
+
+    if (!enabled) return { rgba: out, w: sw, h: sh };
+
+    const segRows = decoded.h / 8; // 2 (通常) or 4 (大型)
+    const cellPix = 8 * scale;
+    for (let colCell = 0; colCell < 2; colCell++) {
+      const rawM = new Array(segRows);
+      for (let sr = 0; sr < segRows; sr++) {
+        const meta = getCellMaskMeta(colCell, sr);
+        rawM[sr] = meta ? meta.m : 0x00;
+      }
+      const effM = this.computeColumnEffectiveMasks(rawM, maskLowerMode);
+
+      for (let sr = 0; sr < segRows; sr++) {
+        const m = effM[sr];
+        if (m === 0x00) continue;
+        const mBytes = (m === 0xC8)
+          ? this.FULL_OCCLUDED_BYTES
+          : (resolveMaskBytes ? resolveMaskBytes(m) : this.FULL_TRANSPARENT_BYTES);
+        for (let sy = 0; sy < 8; sy++) {
+          const byte = mBytes[sy];
+          for (let sx = 0; sx < 8; sx++) {
+            if (((byte >> (7 - sx)) & 1) !== 0) continue;
+            const pyBase = sr * cellPix + sy * scale;
+            const pxBase = colCell * cellPix + sx * scale;
+            for (let dy = 0; dy < scale; dy++) {
+              const dstRow = (pyBase + dy) * sw;
+              for (let dx = 0; dx < scale; dx++) {
+                const o = (dstRow + pxBase + dx) * 4;
+                if (out[o + 3] === 0) continue;
+                if (highlightOccluded) {
+                  out[o] = 255; out[o + 1] = 64; out[o + 2] = 64; out[o + 3] = 210;
+                } else {
+                  out[o + 3] = 0;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    return { rgba: out, w: sw, h: sh };
+  }
+};
+
+/* ---------- 7. SpritePoseResolver (向き・ポーズ・アニメーション進行のデータ駆動解決) ---------- */
+
+const SpritePoseResolver = {
+  getSchema(entry) {
+    return HYD3_SPRITE_DB.categorySchemas[entry.cat];
+  },
+
+  getDirSystem(entry) {
+    return HYD3_SPRITE_DB.dirSystems[entry.dirSystem || "none"] || HYD3_SPRITE_DB.dirSystems.none;
+  },
+
+  resolveDirIdx(entry, { dirBit, dirIdx } = {}) {
+    const ds = this.getDirSystem(entry);
+    if (dirBit !== undefined && ds.hwBitToDir[dirBit] !== undefined) {
+      return ds.hwBitToDir[dirBit];
+    }
+    return (dirIdx !== undefined) ? dirIdx : 0;
+  },
+
+  resolveFrameIndex(entry, opts = {}) {
+    if (!entry || entry.frames.length <= 1) return 0;
+    const ds = this.getDirSystem(entry);
+    if (!entry.hasDir) {
+      return (opts.walkStep || 0) % entry.frames.length;
+    }
+    const dir = this.resolveDirIdx(entry, opts);
+    if (entry.hasAttack && opts.poseAttack && ds.attackBase >= 0) {
+      return (ds.attackBase + dir) % entry.frames.length;
+    }
+    if (ds.framesPerDir > 1) {
+      return (dir * ds.framesPerDir + ((opts.walkStep || 0) % ds.framesPerDir)) % entry.frames.length;
+    }
+    const partIdx = (opts.pagePartIdx || 0) % (entry.pagePartCount || 1);
+    return (partIdx * 4 + (dir % 4)) % entry.frames.length;
+  },
+
+  syncPoseFromFrame(entry, frameIdx) {
+    if (!entry || !entry.hasDir) return { dirIdx: 0, poseAttack: false, pagePartIdx: 0 };
+    const ds = this.getDirSystem(entry);
+    if (ds.framesPerDir > 1 && ds.attackBase >= 0) {
+      const isAtk = (frameIdx >= ds.attackBase);
+      return {
+        dirIdx: isAtk ? (frameIdx - ds.attackBase) : Math.floor(frameIdx / ds.framesPerDir),
+        poseAttack: isAtk,
+        pagePartIdx: 0
+      };
+    }
+    return {
+      dirIdx: frameIdx % 4,
+      poseAttack: false,
+      pagePartIdx: Math.floor(frameIdx / 4)
+    };
+  },
+
+  stepAnimation(entry, { animMode, animStep, dirIdx, poseAttack, currentFrameIdx }) {
+    if (!entry || entry.frames.length <= 1) return currentFrameIdx;
+    const sc = this.getSchema(entry);
+    const ds = this.getDirSystem(entry);
+
+    if (animMode === "all") {
+      return (currentFrameIdx + 1) % entry.frames.length;
+    }
+
+    if (animMode === "spin" && ds.spinOrder.length > 0) {
+      const d = ds.spinOrder[animStep % ds.spinOrder.length];
+      return this.resolveFrameIndex(entry, { dirIdx: d, poseAttack, walkStep: 0 });
+    }
+
+    // 通常アニメ (animMode === "walk")
+    if (sc.animKind === "walk_attack") {
+      if (poseAttack) {
+        return (animStep % 2 === 0)
+          ? this.resolveFrameIndex(entry, { dirIdx, poseAttack: false, walkStep: 0 })
+          : this.resolveFrameIndex(entry, { dirIdx, poseAttack: true });
+      }
+      return this.resolveFrameIndex(entry, { dirIdx, poseAttack: false, walkStep: animStep & 1 });
+    }
+    if (sc.animKind === "part_toggle_or_none") {
+      if ((entry.pagePartCount || 1) > 1) {
+        return this.resolveFrameIndex(entry, { dirIdx, pagePartIdx: animStep % entry.pagePartCount });
+      }
+      return currentFrameIdx;
+    }
+    if (sc.animKind === "loop") {
+      return (currentFrameIdx + 1) % entry.frames.length;
+    }
+    return currentFrameIdx;
+  }
+};
+/* === HYD3_SPRITE_CORE:END === */
+
+const $ = id => document.getElementById(id);
+
 /* ============================================================================
- * 3. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
+ * 8. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
  * ============================================================================ */
 
 class BgAndMaskCache {
@@ -1179,9 +2559,12 @@ class BgAndMaskCache {
     return decoded.palettes[timeKey];
   }
 
-  getRawMsx1Palette() {
-    const prof = MSX1_PALETTE_PROFILES[this.msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
-    return prof.rgb.map(([r, g, b], idx) => ({ r, g, b, rawLabel: `${hex2(idx)}H` }));
+  // スプライト用パレット統一口（MSX1: 昼夕夜変換なしの固定16色 / MSX2: VDP 16色パレット連動）
+  getSpritePalette(groupIdx, timeKey) {
+    if (this.profile.version === "MSX1") {
+      return SpriteCodec.getRawMsx1Palette(this.msx1PalMode);
+    }
+    return this.getPalette(groupIdx, timeKey);
   }
 
   _buildMaskMeta(maskIndex, maskRaw) {
@@ -1346,644 +2729,7 @@ class BgAndMaskCache {
 }
 
 /* ============================================================================
- * 4. SpriteCatalog & SpriteDecoder (MSX1 / MSX2 全カテゴリ共通表現化)
- * ============================================================================ */
-
-function readAsciiZ(rom, off, len) {
-  let s = "";
-  for (let i = 0; i < len; i++) {
-    const b = rom[off + i];
-    if (b === 0) break;
-    if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
-  }
-  return s.trim();
-}
-
-function buildEnemyMasterReverseMap(rom, profile) {
-  // マップ出現逆引き
-  const spriteUsage = Array.from({ length: 30 }, () => []);
-  const slotToMaps = Array.from({ length: 42 }, () => new Set());
-  for (let mapId = 0; mapId < 33; mapId++) {
-    if (mapId === 0x10 || mapId === 0x12 || mapId === 0x13) continue;
-    let sec = 23;
-    for (let i = 0; i < 23; i++) {
-      if (mapId < rom[profile.enemyBoundTable + i]) { sec = i; break; }
-    }
-    for (let s = 0; s < 5; s++) {
-      const mid = rom[profile.enemyListTable + sec * 5 + s];
-      if (mid !== 0xFF && mid < 42) {
-        slotToMaps[mid].add(MAP_SECTION_LABELS[sec] || `${hex2(mapId)}H`);
-      }
-    }
-  }
-
-  for (let mid = 0; mid < 42; mid++) {
-    const base = profile.monsterMasterTable + mid * 64;
-    const en = readAsciiZ(rom, base + 0x0F, 15);
-    const jp = MONSTER_JP_NAMES[mid] || en || `#${hex2(mid)}H`;
-    const flg = rom[base + 0x21];
-    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
-    const str = rom[base + 0x2C];
-    const agi = rom[base + 0x2D];
-    const atk = rom[base + 0x2E];
-    const def = rom[base + 0x2F];
-    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
-    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
-    const reach = rom[base + 0x3D];
-    const aux = rom[base + 0x3E];
-    const defByte = rom[base + 0x3F];
-    const defId = defByte & 0x7F;
-    if (defId < 30) {
-      spriteUsage[defId].push({
-        mid, jp, en, hp, str, agi, atk, def, exp, gold, reach, flg,
-        isLarge: (defByte & 0x80) !== 0,
-        isNpc: aux === 0xFF,
-        isGood: (flg & 0x40) !== 0 && aux !== 0xFF,
-        maps: Array.from(slotToMaps[mid])
-      });
-    }
-  }
-  return spriteUsage;
-}
-
-function decode1bpp16x16Bits(rom, off) {
-  const bits = new Uint8Array(256);
-  for (let q = 0; q < 4; q++) {
-    const qx = (q >> 1) * 8;
-    const qy = (q & 1) * 8;
-    for (let sy = 0; sy < 8; sy++) {
-      const b = rom[off + q * 8 + sy];
-      const rowOff = (qy + sy) * 16 + qx;
-      for (let sx = 0; sx < 8; sx++) {
-        if ((b >> (7 - sx)) & 1) bits[rowOff + sx] = 1;
-      }
-    }
-  }
-  return bits;
-}
-
-function buildSpriteCatalog(rom, profile) {
-  const isMsx2 = (profile.version === "MSX2");
-  const enemyMaster = buildEnemyMasterReverseMap(rom, profile);
-
-  // 1. バンク15内の各種テーブル検出
-  let msx1WeaponTbl = null;
-  let msx1EnemyTbl = null;
-  let msx1BulletCols = null;
-  let msx1FixedOff = 0x1F1C7;
-
-  let msx2EnemyTbl = null;
-  let msx2WeaponPages = null;
-  let msx2FixedColOff = 0x1F5E7;
-  let msx2FixedPatOff = 0x1F5F7;
-
-  if (!isMsx2) {
-    const wPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x0E,0x00, 0x0F,0x00, 0x0E,0x01, 0x0A,0x01, 0x0F,0x01]);
-    if (wPos >= 0x1E000) {
-      msx1WeaponTbl = [];
-      for (let i = 0; i < 14; i++) {
-        msx1WeaponTbl.push([rom[wPos + i * 2], rom[wPos + i * 2 + 1]]);
-      }
-    } else {
-      msx1WeaponTbl = MSX1_WEAPON_FALLBACK;
-    }
-
-    const ePos = findBytesSeq(rom, 0x1E000, 0x20000, [0x08,0x01,0x00,0x00, 0x09,0x01,0x00,0x03, 0x07,0x01,0x00,0x06]);
-    if (ePos >= 0x1E000) {
-      msx1EnemyTbl = [];
-      for (let i = 0; i < 30; i++) {
-        msx1EnemyTbl.push([rom[ePos + i * 4], rom[ePos + i * 4 + 1], rom[ePos + i * 4 + 2], rom[ePos + i * 4 + 3]]);
-      }
-    } else {
-      msx1EnemyTbl = MSX1_ENEMY_FALLBACK;
-    }
-
-    // 弾色表 (B0CFH)
-    let bcOff = 0x1F0CF;
-    const bRef = findBytesSeq(rom, 0x1F050, 0x1F0CF, [0x21]);
-    if (bRef >= 0 && rom[bRef + 2] === 0xB0) {
-      const addr = rom[bRef + 1] | (rom[bRef + 2] << 8);
-      if (addr >= 0xB0A0 && addr <= 0xB160) bcOff = 0x1E000 + (addr - 0xA000);
-    }
-    msx1BulletCols = Array.from(rom.subarray(bcOff, bcOff + 25));
-
-    const fRef = findBytesSeq(rom, 0x1F180, 0x1F1C7, [0x21]);
-    if (fRef >= 0 && rom[fRef + 2] === 0xB1) {
-      const addr = rom[fRef + 1] | (rom[fRef + 2] << 8);
-      if (addr >= 0xB1A0 && addr <= 0xB240) msx1FixedOff = 0x1E000 + (addr - 0xA000);
-    }
-  } else {
-    // MSX2: 敵定義表 (21 71 DA FD 21 6C DA 直後の 01 lo hi)
-    const sigPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x21, 0x71, 0xDA, 0xFD, 0x21, 0x6C, 0xDA]);
-    let eOff = -1;
-    if (sigPos >= 0) {
-      for (let k = 7; k < 20; k++) {
-        if (rom[sigPos + k] === 0x01) {
-          const addr = rom[sigPos + k + 1] | (rom[sigPos + k + 2] << 8);
-          if (addr >= 0xA000 && addr <= 0xBFC0) {
-            eOff = 0x1E000 + (addr - 0xA000);
-            break;
-          }
-        }
-      }
-    }
-    if (eOff < 0) {
-      eOff = (rom[0x1F9D8] === 0x00 && rom[0x1F9DA] === 0x80 && rom[0x1F9DB] === 0x04) ? 0x1F9D8 : 0x1F9FE;
-    }
-    msx2EnemyTbl = [];
-    for (let i = 0; i < 30; i++) {
-      msx2EnemyTbl.push([rom[eOff + i * 2], rom[eOff + i * 2 + 1]]);
-    }
-
-    // MSX2 固定パターン (0x0E × 16連続)
-    const fpSig = findBytesSeq(rom, 0x1E000, 0x20000, new Array(16).fill(0x0E));
-    if (fpSig >= 0) {
-      let nz = 0;
-      for (let i = 0; i < 32; i++) if (rom[fpSig + 16 + i] !== 0) nz++;
-      if (nz > 0) {
-        msx2FixedColOff = fpSig;
-        msx2FixedPatOff = fpSig + 16;
-      }
-    }
-
-    // MSX2 武器ページ表 (B593H: 固定パターン色表の 54H 手前、14バイトすべて 0..15)
-    let wpOff = msx2FixedColOff - 0x54;
-    let wpOk = (wpOff >= 0x1E000 && wpOff + 14 <= 0x20000);
-    if (wpOk) {
-      for (let i = 0; i < 14; i++) if (rom[wpOff + i] > 0x0F) { wpOk = false; break; }
-    }
-    if (!wpOk) wpOff = 0x1F593;
-    msx2WeaponPages = Array.from(rom.subarray(wpOff, wpOff + 14));
-  }
-
-  // 2. カタログ項目構築
-  const entries = [];
-
-  // (a) プレイヤー 9 構成
-  for (let cfg = 0; cfg < 9; cfg++) {
-    const frames = [];
-    const baseOff = isMsx2 ? (0x2C000 + cfg * 0x480) : (0x48000 + cfg * 0x300);
-    for (let f = 0; f < 12; f++) {
-      const fOff = isMsx2
-        ? (f < 8 ? baseOff + f * 0x60 : baseOff + 0x300 + (f - 8) * 0x60)
-        : (f < 8 ? baseOff + f * 0x40 : baseOff + 0x200 + (f - 8) * 0x40);
-      const dir = (f < 8) ? (f >> 1) : (f - 8);
-      const walk = (f < 8) ? (f & 1) : 0;
-      const pose = (f < 8) ? "歩行" : "攻撃";
-      const dLbl = CHAR_DIR_NAMES[dir];
-      frames.push({
-        frameIdx: f,
-        romOff: fOff,
-        label: `${pose} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
-        shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
-        planes: isMsx2
-          ? [
-              { colOff: fOff, patOff: fOff + 16 },
-              { colOff: fOff + 48, patOff: fOff + 64 }
-            ]
-          : [
-              { patOff: fOff, color: 0x01, blinkColor: 0x06 },
-              { patOff: fOff + 32, color: 0x0F, blinkColor: 0x06 }
-            ]
-      });
-    }
-    entries.push({
-      uid: `player:${cfg}`,
-      cat: "player",
-      id: cfg,
-      hexId: hex2(cfg),
-      name: PLAYER_CONFIG_NAMES[cfg],
-      shortName: PLAYER_CONFIG_SHORT[cfg],
-      w: 16,
-      h: 16,
-      planeCount: 2,
-      maskLowerMode: 0x00,
-      hasDir: true,
-      hasAttack: true,
-      repFrameIdx: 2,
-      baseOff,
-      frames,
-      colorDesc: isMsx2 ? "モード2 ラインカラー (2プレーン OR合成)" : "Plane0=01H(黒), Plane1=0FH(白) / 点滅=06H",
-      note: cfg === 8
-        ? "宇宙服装備時 (D098H=FFH) の専用グラフィック"
-        : `DC9EH=${hex2(cfg)}H (bit2:鎧=${(cfg >> 2) & 1}, bit1:盾=${(cfg >> 1) & 1}, bit0:兜=${cfg & 1})`
-    });
-  }
-
-  // (b) 武器 14 種
-  for (let wIdx = 0; wIdx < 14; wIdx++) {
-    const wNum = wIdx + 1;
-    const frames = [];
-    let baseOff, colorDesc, note;
-    if (!isMsx2) {
-      const [col, page] = msx1WeaponTbl[wIdx];
-      const pageOff = 0x49B00 + ((page >> 1) * 0x100) + ((page & 1) * 0x80);
-      baseOff = pageOff;
-      const pageList = (wNum === 6) ? [page, page + 1] : [page];
-      for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
-        const pg = pageList[pIdx];
-        const pBase = 0x49B00 + ((pg >> 1) * 0x100) + ((pg & 1) * 0x80);
-        const partName = (pageList.length > 1) ? (pIdx === 0 ? "刀身:" : "火球:") : "";
-        for (let d = 0; d < 4; d++) {
-          const fOff = pBase + d * 0x20;
-          const dLbl = WEAPON_DIR_NAMES[d];
-          frames.push({
-            frameIdx: frames.length,
-            romOff: fOff,
-            label: `${partName}${dLbl}向き (頁${hex2(pg)}H)`,
-            shortLabel: pageList.length > 1 ? `${pIdx === 0 ? "剣" : "弾"}${dLbl}` : `${dLbl}`,
-            planes: [{ patOff: fOff, color: col, blinkColor: col }]
-          });
-        }
-      }
-      colorDesc = `単色 ${hex2(col)}H (${MSX1_COLOR_NAMES[col]}) / 頁 ${hex2(page)}H` + (wNum === 6 ? `・${hex2(page + 1)}H` : "");
-      note = (wNum === 6)
-        ? "炎の剣: 頁02H=手元の刀身(D=0CH) / 頁03H=発射される火球(D=0DH〜0FH)"
-        : `武器番号 ${wNum} (頁 ${hex2(page)}H 参照 / 4方向)`;
-    } else {
-      const page = msx2WeaponPages[wIdx];
-      baseOff = 0x7D800 + page * 0xC0;
-      const pageList = (wNum === 6) ? [page, page + 1] : [page];
-      for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
-        const pg = pageList[pIdx];
-        const pBase = 0x7D800 + pg * 0xC0;
-        const partName = (pageList.length > 1) ? (pIdx === 0 ? "刀身:" : "火球:") : "";
-        for (let d = 0; d < 4; d++) {
-          const fOff = pBase + d * 0x30;
-          const dLbl = WEAPON_DIR_NAMES[d];
-          frames.push({
-            frameIdx: frames.length,
-            romOff: fOff,
-            label: `${partName}${dLbl}向き (頁${hex2(pg)}H)`,
-            shortLabel: pageList.length > 1 ? `${pIdx === 0 ? "剣" : "弾"}${dLbl}` : `${dLbl}`,
-            planes: [{ colOff: fOff, patOff: fOff + 16 }]
-          });
-        }
-      }
-      colorDesc = `モード2 ラインカラー (1プレーン / 頁 ${hex2(page)}H` + (wNum === 6 ? `・${hex2(page + 1)}H)` : ")");
-      note = (wNum === 6)
-        ? "炎の剣: 頁02H=手元の刀身(D=0CH) / 頁03H=発射される火球(D=0DH〜0FH)"
-        : `武器番号 ${wNum} (Bank 3EH 7800H + 頁${hex2(page)}H×C0H / 4方向)`;
-    }
-    entries.push({
-      uid: `weapon:${wNum}`,
-      cat: "weapon",
-      id: wNum,
-      hexId: hex2(wNum),
-      name: `${wNum}: ${WEAPON_NAMES[wIdx]}`,
-      shortName: WEAPON_NAMES[wIdx],
-      w: 16,
-      h: 16,
-      planeCount: 1,
-      maskLowerMode: 0xFF,
-      hasDir: true,
-      hasAttack: false,
-      isFlameSword: (wNum === 6),
-      repFrameIdx: 0,
-      baseOff,
-      frames,
-      colorDesc,
-      note
-    });
-  }
-
-  // (c) 敵・NPC 30 定義
-  for (let id = 0; id < 30; id++) {
-    const isLarge = (id >= 0x14);
-    const h = isLarge ? 32 : 16;
-    const users = enemyMaster[id] || [];
-    const repNames = users.map(u => u.jp).join(" / ") || `敵定義 ${hex2(id)}H`;
-
-    let romBank, addr, baseOff, colorDesc;
-    const frames = [];
-
-    if (!isMsx2) {
-      const [c2, c1, addrLo, bankHi] = msx1EnemyTbl[id];
-      addr = ((0x40 + (bankHi & 0x1F)) << 8) | addrLo;
-      romBank = 0x10 + (bankHi >> 5);
-      baseOff = romBank * 0x2000 + (addr - 0x4000);
-      const frameBytes = isLarge ? 128 : 64;
-      const planeBytes = isLarge ? 64 : 32;
-      for (let f = 0; f < 12; f++) {
-        const fOff = (f < 8)
-          ? (baseOff + f * frameBytes)
-          : (baseOff + 8 * frameBytes + (f - 8) * frameBytes);
-        const dir = (f < 8) ? (f >> 1) : (f - 8);
-        const walk = (f < 8) ? (f & 1) : 0;
-        const pose = (f < 8) ? "通常" : "攻撃";
-        const dLbl = CHAR_DIR_NAMES[dir];
-        frames.push({
-          frameIdx: f,
-          romOff: fOff,
-          label: `${pose} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
-          shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
-          planes: isLarge
-            ? [
-                { patOff: fOff, patOffBottom: fOff + 32, color: c1, blinkColor: 0x08 },
-                { patOff: fOff + planeBytes, patOffBottom: fOff + planeBytes + 32, color: c2, blinkColor: 0x08 }
-              ]
-            : [
-                { patOff: fOff, color: c1, blinkColor: 0x08 },
-                { patOff: fOff + planeBytes, color: c2, blinkColor: 0x08 }
-              ]
-        });
-      }
-      colorDesc = `Plane0=${hex2(c1)}H(${MSX1_COLOR_NAMES[c1]}), Plane1=${hex2(c2)}H(${MSX1_COLOR_NAMES[c2]}) / 点滅=08H`;
-    } else {
-      const [addrLo, bankHi] = msx2EnemyTbl[id];
-      addr = ((0x40 + (bankHi & 0x1F)) << 8) | addrLo;
-      romBank = 0x10 + (bankHi >> 5);
-      baseOff = romBank * 0x2000 + (addr - 0x4000);
-      const frameBytes = isLarge ? 0xC0 : 0x60;
-      const planeBytes = isLarge ? 0x60 : 0x30;
-      for (let f = 0; f < 12; f++) {
-        const fOff = (f < 8)
-          ? (baseOff + f * frameBytes)
-          : (baseOff + 8 * frameBytes + (f - 8) * frameBytes);
-        const dir = (f < 8) ? (f >> 1) : (f - 8);
-        const walk = (f < 8) ? (f & 1) : 0;
-        const pose = (f < 8) ? "通常" : "攻撃";
-        const dLbl = CHAR_DIR_NAMES[dir];
-        frames.push({
-          frameIdx: f,
-          romOff: fOff,
-          label: `${pose} ${dLbl}向き${f < 8 ? `-${walk}` : ""}`,
-          shortLabel: f < 8 ? `${dLbl}${walk}` : `攻${dLbl}`,
-          planes: isLarge
-            ? [
-                { colOff: fOff, patOff: fOff + 16, colOffBottom: fOff + 48, patOffBottom: fOff + 64 },
-                { colOff: fOff + planeBytes, patOff: fOff + planeBytes + 16, colOffBottom: fOff + planeBytes + 48, patOffBottom: fOff + planeBytes + 64 }
-              ]
-            : [
-                { colOff: fOff, patOff: fOff + 16 },
-                { colOff: fOff + planeBytes, patOff: fOff + planeBytes + 16 }
-              ]
-        });
-      }
-      colorDesc = "モード2 ラインカラー (2プレーン OR合成 / 点滅=0DH)";
-    }
-
-    entries.push({
-      uid: `enemy:${id}`,
-      cat: "enemy",
-      id,
-      hexId: hex2(id),
-      name: `${hex2(id)}H: ${repNames}`,
-      shortName: users[0] ? users[0].jp : `敵${hex2(id)}`,
-      w: 16,
-      h,
-      isLarge,
-      planeCount: 2,
-      maskLowerMode: 0x00,
-      hasDir: true,
-      hasAttack: true,
-      repFrameIdx: 2,
-      romBank,
-      cpuAddr: addr,
-      baseOff,
-      frames,
-      users,
-      colorDesc,
-      note: (isLarge ? "大型 16×32 (bit7=1) / " : "通常 16×16 / ") + `Bank ${hex2(romBank)}H ${hex4(addr)}H`
-    });
-  }
-
-  // (d) 妖精
-  {
-    const baseOff = isMsx2 ? 0x2BF00 : 0x11103;
-    const frames = [];
-    for (let f = 0; f < 2; f++) {
-      const fOff = baseOff + f * 96;
-      frames.push({
-        frameIdx: f,
-        romOff: fOff,
-        label: `羽ばたき ${f}`,
-        shortLabel: `F${f}`,
-        planes: isMsx2
-          ? [
-              { colOff: fOff, patOff: fOff + 16 },
-              { colOff: fOff + 48, patOff: fOff + 64 }
-            ]
-          : [
-              { patOff: fOff, color: 0x03, blinkColor: 0x03 },
-              { patOff: fOff + 32, color: 0x0B, blinkColor: 0x0B },
-              { patOff: fOff + 64, color: 0x07, blinkColor: 0x07 }
-            ]
-      });
-    }
-    entries.push({
-      uid: "fairy:0",
-      cat: "fairy",
-      id: 0,
-      hexId: "00",
-      name: "妖精",
-      shortName: "妖精",
-      w: 16,
-      h: 16,
-      planeCount: isMsx2 ? 2 : 3,
-      maskLowerMode: 0x00,
-      hasDir: false,
-      hasAttack: false,
-      baseOff,
-      frames,
-      colorDesc: isMsx2 ? "モード2 ラインカラー (2プレーン OR合成)" : "3プレーン: 03H(明緑) / 0BH(明黄) / 07H(シアン)",
-      note: isMsx2 ? "Bank 15H 5F00H–5FBFH (2コマ×96B)" : "Bank 08H 9103H–91C2H (2コマ×3プレーン×32B)"
-    });
-  }
-
-  // (e) 弾・エフェクト 25 種（敵スプライト 05H〜1DH と 1対1対応: リーチ4以上=遠距離弾 / リーチ1〜3=近接攻撃エフェクト）
-  for (let id = 0; id < 25; id++) {
-    const enemyDefId = id + 5;
-    const users = enemyMaster[enemyDefId] || [];
-    const isRanged = users.some(u => u.reach >= 4);
-    const kindTag = isRanged ? "遠距離弾" : "近接効果";
-    const bossExtra = (id === 1) ? "＋ガイザック弾" : "";
-    const repNames = users.map(u => u.jp).join(" / ") || `敵スプライト ${hex2(enemyDefId)}H`;
-    const baseOff = isMsx2 ? (0x2EC00 + id * 0xC0) : (0x28000 + id * 128);
-    const frames = [];
-    const col = !isMsx2 ? (msx1BulletCols[id] || 0x0F) : 0;
-    for (let f = 0; f < 4; f++) {
-      const fOff = isMsx2 ? (baseOff + f * 48) : (baseOff + f * 32);
-      const dLbl = WEAPON_DIR_NAMES[f];
-      frames.push({
-        frameIdx: f,
-        romOff: fOff,
-        label: `${dLbl}向き (コマ${f})`,
-        shortLabel: `${dLbl}`,
-        planes: isMsx2
-          ? [{ colOff: fOff, patOff: fOff + 16 }]
-          : [{ patOff: fOff, color: col, blinkColor: col }]
-      });
-    }
-    entries.push({
-      uid: `bullet:${id}`,
-      cat: "bullet",
-      id,
-      hexId: hex2(id),
-      enemyDefId,
-      users,
-      isRanged,
-      kindTag: kindTag + bossExtra,
-      name: `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
-      shortName: users[0] ? users[0].jp : `弾${hex2(id)}`,
-      w: 16,
-      h: 16,
-      planeCount: 1,
-      maskLowerMode: 0xFF,
-      hasDir: true,
-      hasAttack: false,
-      baseOff,
-      frames,
-      colorDesc: isMsx2 ? "モード2 ラインカラー (1プレーン / コマ別16B色)" : `単色 ${hex2(col)}H (${MSX1_COLOR_NAMES[col]}) [B0CFH+${id}]`,
-      note: `${ isRanged ? "遠距離飛び道具(リーチ4以上)" : "近接攻撃エフェクト(リーチ1〜3)" }${ id === 1 ? " / ガイザック戦攻撃弾(40F4H)" : "" } / 敵スプライト ${hex2(enemyDefId)}H`
-    });
-  }
-
-  // (f) ヒットエフェクト（固定パターン D=06H）
-  {
-    const baseOff = isMsx2 ? msx2FixedColOff : msx1FixedOff;
-    entries.push({
-      uid: "fixed:0",
-      cat: "fixed",
-      id: 0,
-      hexId: "00",
-      name: "ヒットエフェクト（ダメージ表示）",
-      shortName: "ヒット",
-      w: 16,
-      h: 16,
-      planeCount: 1,
-      maskLowerMode: 0xFF,
-      hasDir: false,
-      hasAttack: false,
-      baseOff,
-      frames: [{
-        frameIdx: 0,
-        romOff: baseOff,
-        label: "ヒットエフェクト",
-        shortLabel: "HIT",
-        planes: isMsx2
-          ? [{ colOff: msx2FixedColOff, patOff: msx2FixedPatOff }]
-          : [{ patOff: msx1FixedOff, color: 0x0F, blinkColor: 0x0F }]
-      }],
-      colorDesc: isMsx2 ? "モード2 色0EH固定 × 16行 (1プレーン)" : "単色 0FH (白 / 1プレーン)",
-      note: isMsx2
-        ? `Bank 0FH 色=${hex4(0xA000 + (msx2FixedColOff - 0x1E000))}H / 模様=${hex4(0xA000 + (msx2FixedPatOff - 0x1E000))}H`
-        : `Bank 0FH ${hex4(0xA000 + (msx1FixedOff - 0x1E000))}H (32B)`
-    });
-  }
-
-  return entries;
-}
-
-// 16×16×Plane数 を RGBA 配列 (w*h*4) および色インデックス配列 (-1=透明, 0..15) へ展開
-function decodeSpriteFramePixels(rom, profile, entry, frame, palette, opts = {}) {
-  const isMsx2 = (profile.version === "MSX2");
-  const blink = !!opts.blink;
-  const onlyPlane = (opts.onlyPlane !== undefined) ? opts.onlyPlane : -1;
-  const w = entry.w;
-  const h = entry.h;
-  const segCount = h / 16; // 1 or 2
-
-  const idxOut = new Int8Array(w * h).fill(-1);
-  const rgba = new Uint8ClampedArray(w * h * 4);
-
-  for (let seg = 0; seg < segCount; seg++) {
-    const yBase = seg * 16;
-    if (!isMsx2) {
-      // MSX1: Plane 0 (前面) → Plane 1 → Plane 2 の順で先勝ち
-      const pStart = (onlyPlane >= 0) ? onlyPlane : 0;
-      const pEnd = (onlyPlane >= 0) ? onlyPlane : (frame.planes.length - 1);
-      for (let p = pStart; p <= pEnd; p++) {
-        const pl = frame.planes[p];
-        if (!pl) continue;
-        const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
-        if (patOff === undefined) continue;
-        const bits = decode1bpp16x16Bits(rom, patOff);
-        const c = blink ? (pl.blinkColor ?? pl.color) : pl.color;
-        for (let py = 0; py < 16; py++) {
-          const dstRow = (yBase + py) * 16;
-          const srcRow = py * 16;
-          for (let px = 0; px < 16; px++) {
-            if (bits[srcRow + px] && idxOut[dstRow + px] < 0) {
-              idxOut[dstRow + px] = c;
-            }
-          }
-        }
-      }
-    } else {
-      // MSX2: ラインカラー + OR 合成 (CC=1)
-      if (onlyPlane >= 0) {
-        const pl = frame.planes[onlyPlane];
-        if (pl) {
-          const colOff = (seg === 0) ? pl.colOff : pl.colOffBottom;
-          const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
-          if (colOff !== undefined && patOff !== undefined) {
-            const bits = decode1bpp16x16Bits(rom, patOff);
-            for (let py = 0; py < 16; py++) {
-              const c = blink ? 0x0D : (rom[colOff + py] & 0x0F);
-              const dstRow = (yBase + py) * 16;
-              const srcRow = py * 16;
-              for (let px = 0; px < 16; px++) {
-                if (bits[srcRow + px]) idxOut[dstRow + px] = c;
-              }
-            }
-          }
-        }
-      } else if (frame.planes.length === 1) {
-        const pl = frame.planes[0];
-        const colOff = (seg === 0) ? pl.colOff : pl.colOffBottom;
-        const patOff = (seg === 0) ? pl.patOff : pl.patOffBottom;
-        const bits = decode1bpp16x16Bits(rom, patOff);
-        for (let py = 0; py < 16; py++) {
-          const c = blink ? 0x0D : (rom[colOff + py] & 0x0F);
-          const dstRow = (yBase + py) * 16;
-          const srcRow = py * 16;
-          for (let px = 0; px < 16; px++) {
-            if (bits[srcRow + px]) idxOut[dstRow + px] = c;
-          }
-        }
-      } else {
-        const pl0 = frame.planes[0];
-        const pl1 = frame.planes[1];
-        const col0 = (seg === 0) ? pl0.colOff : pl0.colOffBottom;
-        const pat0 = (seg === 0) ? pl0.patOff : pl0.patOffBottom;
-        const col1 = (seg === 0) ? pl1.colOff : pl1.colOffBottom;
-        const pat1 = (seg === 0) ? pl1.patOff : pl1.patOffBottom;
-        const b0 = decode1bpp16x16Bits(rom, pat0);
-        const b1 = decode1bpp16x16Bits(rom, pat1);
-        for (let py = 0; py < 16; py++) {
-          const c0 = blink ? 0x0D : (rom[col0 + py] & 0x0F);
-          const c1 = blink ? 0x0D : (rom[col1 + py] & 0x0F);
-          const dstRow = (yBase + py) * 16;
-          const srcRow = py * 16;
-          for (let px = 0; px < 16; px++) {
-            const v0 = b0[srcRow + px];
-            const v1 = b1[srcRow + px];
-            if (v0 && v1) idxOut[dstRow + px] = (c0 | c1) & 0x0F;
-            else if (v0) idxOut[dstRow + px] = c0;
-            else if (v1) idxOut[dstRow + px] = c1;
-          }
-        }
-      }
-    }
-  }
-
-  for (let i = 0; i < w * h; i++) {
-    const ci = idxOut[i];
-    if (ci < 0) continue;
-    const rgb = palette[ci] || { r: 255, g: 0, b: 255 };
-    const o = i * 4;
-    rgba[o] = rgb.r;
-    rgba[o + 1] = rgb.g;
-    rgba[o + 2] = rgb.b;
-    rgba[o + 3] = 255;
-  }
-
-  return { idxOut, rgba, w, h };
-}
-
-/* ============================================================================
- * 5. アプリケーション状態・描画・アニメ制御
+ * 9. スプライトビューアー UI・描画・アニメ制御
  * ============================================================================ */
 
 const state = {
@@ -1991,7 +2737,8 @@ const state = {
   profile: null,
   fileName: "",
   bgCache: null,
-  catalog: [],
+  spriteCache: null,
+  catalog: null,
 
   cat: "all",           // "all" | "player" | "weapon" | "enemy" | "fairy" | "bullet" | "fixed"
   layoutMode: "rep",    // "rep" | "frames"
@@ -2031,29 +2778,29 @@ const state = {
 
   lastMasterUid: "",
   lastPickerSig: "",
-  slots: []             // { entry, frameIdx, x, y, w, h }
+  slots: []
 };
 
-const CAT_LABELS = {
-  all: "すべて",
-  player: "プレイヤー",
-  weapon: "武器",
-  enemy: "敵/NPC",
-  fairy: "妖精",
-  bullet: "弾・効果",
-  fixed: "ヒット"
-};
+function getCatLabel(cat) {
+  if (cat === "all") return "すべて";
+  return (HYD3_SPRITE_DB.categorySchemas[cat] && HYD3_SPRITE_DB.categorySchemas[cat].label) || cat;
+}
 
 function getCurrentPalette() {
   if (!state.bgCache) return [];
-  if (state.profile.version === "MSX1") {
-    return state.bgCache.getRawMsx1Palette();
-  }
-  return state.bgCache.getPalette(state.msx2GfxGroup, state.msx2TimeKey);
+  return state.bgCache.getSpritePalette(state.msx2GfxGroup, state.msx2TimeKey);
+}
+
+function getCurrentPalKey() {
+  if (!state.profile) return "";
+  return (state.profile.version === "MSX1")
+    ? `msx1:${state.msx1PalMode}`
+    : `msx2:${state.msx2GfxGroup}:${state.msx2TimeKey}`;
 }
 
 function getSelectedEntry() {
-  return state.catalog.find(e => e.uid === state.selectedUid) || state.catalog[0] || null;
+  if (!state.catalog) return null;
+  return state.catalog.getByUid(state.selectedUid) || state.catalog.entries[0] || null;
 }
 
 function getSelectedFrame(entry) {
@@ -2073,7 +2820,6 @@ function paintBgRect(ctx, x, y, w, h, bgMode) {
     ctx.fillStyle = "#186828";
     ctx.fillRect(x, y, w, h);
   } else {
-    // 市松模様（8px単位：市松(明) / 市松(暗)）
     const isLight = (bgMode === "checker-light");
     const cOdd = isLight ? "#4e5668" : "#242838";
     const cEven = isLight ? "#626c82" : "#383e54";
@@ -2088,19 +2834,8 @@ function paintBgRect(ctx, x, y, w, h, bgMode) {
   }
 }
 
-const offSpriteCanvas = document.createElement("canvas");
 const offMaskCompCanvas = document.createElement("canvas");
 const offMaskSprCanvas = document.createElement("canvas");
-function drawDecodedSprite(ctx, decoded, dx, dy) {
-  if (offSpriteCanvas.width !== decoded.w || offSpriteCanvas.height !== decoded.h) {
-    offSpriteCanvas.width = decoded.w;
-    offSpriteCanvas.height = decoded.h;
-  }
-  const octx = offSpriteCanvas.getContext("2d");
-  const img = new ImageData(decoded.rgba, decoded.w, decoded.h);
-  octx.putImageData(img, 0, 0);
-  ctx.drawImage(offSpriteCanvas, dx, dy);
-}
 
 /* ---------- 一覧シート描画 ---------- */
 
@@ -2114,10 +2849,7 @@ function getSheetAvailWidth() {
 }
 
 function buildSheetLayout() {
-  const entries = (state.cat === "all")
-    ? state.catalog
-    : state.catalog.filter(e => e.cat === state.cat);
-
+  const entries = state.catalog.getCategoryList(state.cat);
   const slots = [];
   const headers = [];
   const pad = 4;
@@ -2127,17 +2859,14 @@ function buildSheetLayout() {
   const maxWidth = getSheetAvailWidth();
 
   if (state.layoutMode === "rep") {
-    const groups = (state.cat === "all")
-      ? ["player", "weapon", "enemy", "fairy", "bullet", "fixed"]
-      : [state.cat];
-
+    const groups = (state.cat === "all") ? HYD3_SPRITE_DB.categoryOrder : [state.cat];
     let curY = pad;
     let maxRight = pad + 160;
     for (const gCat of groups) {
-      const list = entries.filter(e => e.cat === gCat);
+      const list = state.catalog.getCategoryList(gCat);
       if (list.length === 0) continue;
       if (state.cat === "all") {
-        headers.push({ text: `[${CAT_LABELS[gCat]}] (${list.length}種)`, x: pad, y: curY });
+        headers.push({ text: `[${getCatLabel(gCat)}] (${list.length}種)`, x: pad, y: curY });
         curY += 14;
       }
       let curX = pad;
@@ -2151,10 +2880,9 @@ function buildSheetLayout() {
           curY += rowMaxH + gapY;
           rowMaxH = 0;
         }
-        const fIdx = ent.repFrameIdx ?? 0;
         slots.push({
           entry: ent,
-          frameIdx: fIdx,
+          frameIdx: ent.repFrameIdx ?? 0,
           x: curX + 1,
           y: curY,
           w: sw,
@@ -2174,7 +2902,6 @@ function buildSheetLayout() {
     return { width: Math.max(maxWidth, maxRight), height: Math.max(120, curY), slots, headers };
   }
 
-  // 全コマ展開モード：表示幅に合わせてコマも折り返し配置
   let curY = pad;
   let maxRight = Math.max(260, maxWidth);
   const labelColW = 96;
@@ -2217,17 +2944,8 @@ function buildSheetLayout() {
   return { width: maxRight, height: Math.max(120, curY), slots, headers };
 }
 
-function drawDecodedSpriteScaled(ctx, decoded, dx, dy, scale) {
-  if (offSpriteCanvas.width !== decoded.w || offSpriteCanvas.height !== decoded.h) {
-    offSpriteCanvas.width = decoded.w;
-    offSpriteCanvas.height = decoded.h;
-  }
-  offSpriteCanvas.getContext("2d").putImageData(new ImageData(decoded.rgba, decoded.w, decoded.h), 0, 0);
-  ctx.drawImage(offSpriteCanvas, 0, 0, decoded.w, decoded.h, dx, dy, decoded.w * scale, decoded.h * scale);
-}
-
 function renderSheet() {
-  if (!state.rom) return;
+  if (!state.rom || !state.catalog) return;
 
   const layout = buildSheetLayout();
   state.slots = layout.slots;
@@ -2242,8 +2960,8 @@ function renderSheet() {
   paintBgRect(ctx, 0, 0, canvas.width, canvas.height, state.bgMode);
 
   const pal = getCurrentPalette();
+  const palKey = getCurrentPalKey();
 
-  // セクション／行見出し（毎回 textAlign を left へ明示リセット）
   ctx.save();
   ctx.font = "bold 11px monospace";
   ctx.textAlign = "left";
@@ -2256,17 +2974,15 @@ function renderSheet() {
   }
   ctx.restore();
 
-  // 各スプライトコマ描画（2倍ピクセル）
   for (const sl of layout.slots) {
-    const fr = sl.entry.frames[sl.frameIdx];
-    const dec = decodeSpriteFramePixels(state.rom, state.profile, sl.entry, fr, pal, { blink: state.blink });
+    const sprCvs = state.spriteCache.getCanvas(sl.entry, sl.frameIdx, pal, palKey, { blink: state.blink });
 
     if (state.ovBox) {
       ctx.strokeStyle = "rgba(255,255,255,0.22)";
       ctx.lineWidth = 1;
       ctx.strokeRect(sl.x - 0.5, sl.y - 0.5, sl.w + 1, sl.h + 1);
     }
-    drawDecodedSpriteScaled(ctx, dec, sl.x, sl.y, SHEET_SPR_SCALE);
+    ctx.drawImage(sprCvs, 0, 0, sl.entry.w, sl.entry.h, sl.x, sl.y, sl.w, sl.h);
 
     if (state.ovGrid) {
       const gStep = 8 * SHEET_SPR_SCALE;
@@ -2329,9 +3045,9 @@ function updateSlotCursors() {
     el.style.display = "block";
   };
 
-  let selSlot = state.slots.find(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx)
-             || state.slots.find(s => s.entry.uid === state.selectedUid)
-             || null;
+  const selSlot = state.slots.find(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx)
+               || state.slots.find(s => s.entry.uid === state.selectedUid)
+               || null;
   place(selEl, selSlot);
   place(hovEl, (state.hoverSlot && state.hoverSlot !== selSlot) ? state.hoverSlot : null);
 }
@@ -2381,7 +3097,7 @@ function scrollSelectedSlotIntoView() {
 
 function updateSheetHeader(layout) {
   const ent = getSelectedEntry();
-  const catName = CAT_LABELS[state.cat] || state.cat;
+  const catName = getCatLabel(state.cat);
   const modeName = (state.layoutMode === "rep") ? "代表一覧" : "全コマ展開";
   $("sheetTitle").textContent = `${catName} [${modeName}] (${layout.slots.length}コマ)` + (ent ? ` / 選択: ${ent.name}` : "");
   $("sheetDim").textContent = `${layout.width}×${layout.height}px`;
@@ -2395,8 +3111,8 @@ function renderPreviewAndDetails() {
   if (!ent) return;
   const fr = getSelectedFrame(ent);
   const pal = getCurrentPalette();
+  const palKey = getCurrentPalKey();
 
-  // プレビュー背景
   const pvCanvas = $("previewCanvas");
   const scale = state.previewScale;
   pvCanvas.width = ent.w * scale;
@@ -2405,13 +3121,8 @@ function renderPreviewAndDetails() {
   ctx.imageSmoothingEnabled = false;
   paintBgRect(ctx, 0, 0, pvCanvas.width, pvCanvas.height, state.bgMode);
 
-  const dec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, pal, { blink: state.blink });
-  if (offSpriteCanvas.width !== dec.w || offSpriteCanvas.height !== dec.h) {
-    offSpriteCanvas.width = dec.w;
-    offSpriteCanvas.height = dec.h;
-  }
-  offSpriteCanvas.getContext("2d").putImageData(new ImageData(dec.rgba, dec.w, dec.h), 0, 0);
-  ctx.drawImage(offSpriteCanvas, 0, 0, dec.w, dec.h, 0, 0, pvCanvas.width, pvCanvas.height);
+  const sprCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink });
+  ctx.drawImage(sprCvs, 0, 0, ent.w, ent.h, 0, 0, pvCanvas.width, pvCanvas.height);
 
   if (state.ovGrid) {
     ctx.strokeStyle = "rgba(255,255,255,0.28)";
@@ -2430,27 +3141,21 @@ function renderPreviewAndDetails() {
   $("pvFrameTxt").textContent = pvTxt;
   $("pvFrameTxt").title = pvTxt;
 
-  // 方向・攻撃ボタン同期（高さを維持するため visibility で制御）
+  // 方向・攻撃ボタン同期（データ駆動: SpritePoseResolver）
+  const ds = SpritePoseResolver.getDirSystem(ent);
   $("dirRow").style.visibility = ent.hasDir ? "visible" : "hidden";
   $("btnPoseAttack").style.visibility = ent.hasAttack ? "visible" : "hidden";
-  const dirNames = (ent.cat === "weapon" || ent.cat === "bullet")
-    ? WEAPON_DIR_NAMES
-    : CHAR_DIR_NAMES;
-  document.querySelectorAll("#dirSeg button").forEach(b => {
-    const d = Number(b.dataset.dir);
-    b.textContent = dirNames[d];
-    b.title = (ent.cat === "weapon")
-      ? `武器向き: ${dirNames[d]}`
-      : (ent.cat === "bullet" ? `方向インデックス: ${d}` : `キャラ向き: ${dirNames[d]} (E=${hex2(d * 2)}H)`);
-  });
   if (ent.hasDir) {
     document.querySelectorAll("#dirSeg button").forEach(b => {
-      b.classList.toggle("active", Number(b.dataset.dir) === state.dir);
+      const d = Number(b.dataset.dir);
+      b.textContent = ds.labels[d] || String(d);
+      b.title = `${getCatLabel(ent.cat)}向き: ${ds.labels[d] || d} (実機ビット ${hex2(ds.dirToHwBit[d] || 0)}H)`;
+      b.classList.toggle("active", d === state.dir);
     });
     $("btnPoseAttack").classList.toggle("active", state.poseAttack);
   }
 
-  // プレーン分解表示（大型時は1x、通常時は2xで固定高48pxに収める）
+  // プレーン分解表示
   const strip = $("planeStrip");
   strip.innerHTML = "";
   const pScale = (ent.h > 16) ? 1 : 2;
@@ -2464,11 +3169,8 @@ function renderPreviewAndDetails() {
     pctx.imageSmoothingEnabled = false;
     pctx.fillStyle = "#080c18";
     pctx.fillRect(0, 0, c.width, c.height);
-    const pDec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, pal, { blink: state.blink, onlyPlane: p });
-    offSpriteCanvas.width = pDec.w;
-    offSpriteCanvas.height = pDec.h;
-    offSpriteCanvas.getContext("2d").putImageData(new ImageData(pDec.rgba, pDec.w, pDec.h), 0, 0);
-    pctx.drawImage(offSpriteCanvas, 0, 0, pDec.w, pDec.h, 0, 0, c.width, c.height);
+    const pCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink, onlyPlane: p });
+    pctx.drawImage(pCvs, 0, 0, ent.w, ent.h, 0, 0, c.width, c.height);
 
     const lbl = document.createElement("span");
     if (state.profile.version === "MSX1") {
@@ -2484,7 +3186,7 @@ function renderPreviewAndDetails() {
 
   // 詳細テーブル
   const setTxt = (id, t) => { const el = $(id); el.textContent = t; el.title = t; };
-  $("si_catBadge").textContent = CAT_LABELS[ent.cat] || ent.cat;
+  $("si_catBadge").textContent = getCatLabel(ent.cat);
   setTxt("si_name", ent.name);
   setTxt("si_idFrame", `ID=${ent.hexId}H / ${fr.label}`);
   setTxt("si_size", `${ent.w}×${ent.h}px / ${fr.planes.length}プレーン` + (state.profile.version === "MSX2" && fr.planes.length === 2 ? " (OR合成)" : ""));
@@ -2506,13 +3208,10 @@ function renderPreviewAndDetails() {
 }
 
 function syncDirAndPoseFromFrame(ent, frameIdx) {
+  const pose = SpritePoseResolver.syncPoseFromFrame(ent, frameIdx);
   if (!ent || !ent.hasDir) return;
-  if (ent.cat === "weapon" || ent.cat === "bullet") {
-    state.dir = frameIdx % 4;
-  } else {
-    state.dir = (frameIdx < 8) ? (frameIdx >> 1) : (frameIdx - 8);
-    state.poseAttack = (frameIdx >= 8);
-  }
+  state.dir = pose.dirIdx;
+  state.poseAttack = pose.poseAttack;
 }
 
 function renderMasterPanel(ent) {
@@ -2522,15 +3221,19 @@ function renderMasterPanel(ent) {
   box.innerHTML = "";
   if (ent.cat === "enemy" || ent.cat === "bullet") {
     const isBullet = (ent.cat === "bullet");
-    const hasBulletPair = isBullet || (ent.id >= 5);
-    const bulletHex = isBullet ? ent.hexId : hex2(ent.id - 5);
-    const enemyHex = isBullet ? hex2(ent.enemyDefId) : ent.hexId;
-    const isRanged = ent.users.some(u => u.reach >= 4);
+    const pairEnt = isBullet
+      ? state.catalog.getEnemyForBullet(ent.id)
+      : state.catalog.getBulletForEnemyDef(ent.id);
+    const hasPair = !!pairEnt;
+    const bulletHex = isBullet ? ent.hexId : (pairEnt ? pairEnt.hexId : "--");
+    const enemyHex = isBullet ? (pairEnt ? pairEnt.hexId : "--") : ent.hexId;
+    const isRanged = ent.users.some(u => u.isRanged);
     const kindLbl = isRanged ? "遠距離弾" : "近接効果";
-    const bossLbl = (bulletHex === "01") ? "＋ガイザック弾" : "";
+    const bossInfo = HYD3_SPRITE_DB.encounterRules.bossBullets[isBullet ? ent.id : (pairEnt ? pairEnt.id : -1)];
+    const bossLbl = bossInfo ? `＋${bossInfo.bossName}弾` : "";
     $("masterWinTitle").textContent = isBullet
       ? `弾・効果 ${bulletHex}H［${kindLbl}${bossLbl}］（敵スプライト ${enemyHex}H 用）（クリックで本体へ）`
-      : (hasBulletPair
+      : (hasPair
           ? `敵スプライト ${enemyHex}H（弾・効果 ${bulletHex}H［${kindLbl}］）（クリックで弾へ）`
           : `敵/NPCスプライト ${enemyHex}H（攻撃・弾なし）`);
     $("masterWinSub").textContent = `該当 ${ent.users.length}種`;
@@ -2543,37 +3246,30 @@ function renderMasterPanel(ent) {
     for (const u of ent.users) {
       const card = document.createElement("div");
       card.className = "master-card" + (u.isNpc ? " is-npc" : (u.isGood ? " is-good" : ""));
-      const atkTag = u.isNpc ? "[NPC]" : `${u.isGood ? "[善" : "[敵"}・${u.reach >= 4 ? "遠距離" : "近接"}]`;
+      const atkTag = u.isNpc ? "[NPC]" : `${u.isGood ? "[善" : "[敵"}・${u.isRanged ? "遠距離" : "近接"}]`;
       const mapTxt = u.maps.length ? u.maps.join(", ") : "直接登場なし";
+      const dropTxt = HYD3_SPRITE_DB.formatDropInfo(u);
       card.innerHTML = `
         <div class="master-head">
           <span>${hex2(u.mid)}H ${u.jp} (${u.en})</span>
           <span style="color:var(--accent)">${atkTag}</span>
         </div>
         <div class="master-sub">
-          HP:${u.hp} / 攻:${u.atk} 防:${u.def} 腕:${u.str} 機:${u.agi} リーチ:${u.reach} / EXP:${u.exp} G:${u.gold}<br>
+          HP:${u.hp} / 攻:${u.atk} 防:${u.def} 腕:${u.str} 機:${u.agi} リーチ:${u.reach} / EXP:${u.exp} G:${u.gold}${dropTxt ? ` / 戦利品:${dropTxt}` : ""}<br>
           出現: ${mapTxt}
         </div>
       `;
-      if (hasBulletPair) {
+      if (hasPair) {
         card.style.cursor = "pointer";
         card.title = isBullet
           ? `クリックで敵本体のスプライト (${enemyHex}H) を表示`
           : `クリックでこの敵の弾・効果 (${bulletHex}H: ${kindLbl}) を表示`;
         card.addEventListener("mousedown", e => {
           if (e.button !== 0) return;
-          if (isBullet) {
-            if (state.cat !== "all" && state.cat !== "enemy") state.cat = "enemy";
-            state.selectedUid = `enemy:${ent.enemyDefId}`;
-            const targetEnt = getSelectedEntry();
-            state.selectedFrameIdx = targetEnt ? (targetEnt.repFrameIdx ?? 0) : 0;
-            syncDirAndPoseFromFrame(targetEnt, state.selectedFrameIdx);
-          } else {
-            if (state.cat !== "all" && state.cat !== "bullet") state.cat = "bullet";
-            state.selectedUid = `bullet:${ent.id - 5}`;
-            state.selectedFrameIdx = 0;
-            state.dir = 0;
-          }
+          if (state.cat !== "all" && state.cat !== pairEnt.cat) state.cat = pairEnt.cat;
+          state.selectedUid = pairEnt.uid;
+          state.selectedFrameIdx = pairEnt.repFrameIdx ?? 0;
+          syncDirAndPoseFromFrame(pairEnt, state.selectedFrameIdx);
           syncAndRenderAll();
           scrollSelectedSlotIntoView();
         });
@@ -2586,17 +3282,17 @@ function renderMasterPanel(ent) {
 
   if (ent.cat === "player") {
     $("masterWinTitle").textContent = `プレイヤー装備構成 ${ent.hexId}H（クリックで切替）`;
-    $("masterWinSub").textContent = "全9構成";
+    $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.playerConfigs.length}構成`;
     const grid = document.createElement("div");
     grid.className = "master-grid-2col";
-    for (let i = 0; i < 9; i++) {
+    for (const cfg of HYD3_SPRITE_DB.playerConfigs) {
       const card = document.createElement("div");
-      card.className = "master-card" + (i === ent.id ? " is-sel" : "");
+      card.className = "master-card" + (cfg.id === ent.id ? " is-sel" : "");
       card.style.cursor = "pointer";
-      card.innerHTML = `<div class="master-head"><span>${PLAYER_CONFIG_NAMES[i]}</span></div>`;
+      card.innerHTML = `<div class="master-head"><span>${cfg.name}</span></div>`;
       card.addEventListener("mousedown", e => {
         if (e.button !== 0) return;
-        state.selectedUid = `player:${i}`;
+        state.selectedUid = `player:${cfg.id}`;
         syncAndRenderAll();
         scrollSelectedSlotIntoView();
       });
@@ -2608,17 +3304,17 @@ function renderMasterPanel(ent) {
 
   if (ent.cat === "weapon") {
     $("masterWinTitle").textContent = `武器 ${ent.id}: ${ent.shortName}（クリックで切替）`;
-    $("masterWinSub").textContent = "全14種";
+    $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.weapons.length}種`;
     const grid = document.createElement("div");
     grid.className = "master-grid-2col";
-    for (let w = 1; w <= 14; w++) {
+    for (const wDef of HYD3_SPRITE_DB.weapons) {
       const card = document.createElement("div");
-      card.className = "master-card" + (w === ent.id ? " is-sel" : "");
+      card.className = "master-card" + (wDef.num === ent.id ? " is-sel" : "");
       card.style.cursor = "pointer";
-      card.innerHTML = `<div class="master-head"><span>${w}: ${WEAPON_NAMES[w - 1]}</span></div>`;
+      card.innerHTML = `<div class="master-head"><span>${wDef.num}: ${wDef.name}</span></div>`;
       card.addEventListener("mousedown", e => {
         if (e.button !== 0) return;
-        state.selectedUid = `weapon:${w}`;
+        state.selectedUid = `weapon:${wDef.num}`;
         syncAndRenderAll();
         scrollSelectedSlotIntoView();
       });
@@ -2629,7 +3325,7 @@ function renderMasterPanel(ent) {
   }
 
   $("masterWinTitle").textContent = "カテゴリ仕様メモ";
-  $("masterWinSub").textContent = CAT_LABELS[ent.cat];
+  $("masterWinSub").textContent = getCatLabel(ent.cat);
   const card = document.createElement("div");
   card.className = "master-card";
   card.innerHTML = `
@@ -2639,7 +3335,7 @@ function renderMasterPanel(ent) {
   box.appendChild(card);
 }
 
-/* ---------- 背景マスク遮蔽テスト ---------- */
+/* ---------- 背景マスク遮蔽テスト (共通 SpriteMaskComposer 利用) ---------- */
 
 function getPickerCols() {
   const winEl = $("winMaskTest");
@@ -2661,8 +3357,8 @@ function renderMaskTest() {
   const bgDecoded = state.bgCache.decodeBank(gfxBank);
   const bgPal = state.bgCache.getPalette(groupIdx, timeKey);
   const sprPal = getCurrentPalette();
+  const palKey = getCurrentPalKey();
 
-  // 背景チップピッカー描画（変更があるときのみ再描画）
   const cols = getPickerCols();
   const pickerSig = `${state.profile.version}:${groupIdx}:${timeKey}:${state.msx1PalMode}:${cols}:${state.maskTileChip}:${state.maskFloorChip}`;
   if (state.lastPickerSig !== pickerSig) {
@@ -2705,7 +3401,6 @@ function renderMaskTest() {
     ? "武器・弾(FFH): 上下とも M>=78H のみ遮蔽"
     : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽";
 
-  // 4×4 セル（64×64px）のテスト用ミニステージ：中央2×2(col=1..2, row=1..2)が対象チップ、周囲が床
   const bgCols = 4;
   const bgRows = 4;
   const baseW = bgCols * 16;
@@ -2732,7 +3427,6 @@ function renderMaskTest() {
             const rgb = bgPal[tileIdx[py * 16 + px]];
             cd[o] = rgb.r; cd[o + 1] = rgb.g; cd[o + 2] = rgb.b; cd[o + 3] = 255;
           } else {
-            // 無地床 (M=00H): 控えめな暗紺の微細チェック
             const chk = (((bx * 16 + px) >> 2) + ((by * 16 + py) >> 2)) & 1;
             cd[o] = chk ? 12 : 18;
             cd[o + 1] = chk ? 20 : 28;
@@ -2745,27 +3439,6 @@ function renderMaskTest() {
   }
   cctx.putImageData(cImg, 0, 0);
 
-  // スプライトをBGと同縮尺の2倍サイズ (32×32 / 大型 32×64) に展開
-  const dec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, sprPal, { blink: state.blink });
-  const sw2 = dec.w * 2;
-  const sh2 = dec.h * 2;
-  const sprImg2 = cctx.createImageData(sw2, sh2);
-  const sd2 = sprImg2.data;
-  for (let y = 0; y < dec.h; y++) {
-    for (let x = 0; x < dec.w; x++) {
-      const si = (y * dec.w + x) * 4;
-      const r = dec.rgba[si], g = dec.rgba[si + 1], b = dec.rgba[si + 2], a = dec.rgba[si + 3];
-      for (let dy = 0; dy < 2; dy++) {
-        for (let dx = 0; dx < 2; dx++) {
-          const di = ((y * 2 + dy) * sw2 + (x * 2 + dx)) * 4;
-          sd2[di] = r; sd2[di + 1] = g; sd2[di + 2] = b; sd2[di + 3] = a;
-        }
-      }
-    }
-  }
-
-  // スプライト配置位置 (col=1..2、行 sprRow)
-  const segRows = ent.h / 8; // 2 (通常) or 4 (大型)
   let sprRow;
   if (!ent.isLarge) {
     sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? 0 : 1);
@@ -2773,71 +3446,38 @@ function renderMaskTest() {
     sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? -2 : 0);
   }
 
-  // 実機 B364H / B3A5H / B782H 準拠の列別・段別マスク適用
-  if (state.maskEnable) {
-    for (let colCell = 0; colCell < 2; colCell++) {
-      const rawM = new Array(segRows);
-      for (let sr = 0; sr < segRows; sr++) {
-        const gr = sprRow + sr;
-        const gc = 1 + colCell;
-        if (gr < 0 || gr >= bgRows) {
-          rawM[sr] = 0x00;
-        } else {
-          const cId = cellChipAt(gc, gr);
-          rawM[sr] = (cId >= 0) ? bgDecoded.maskMeta[cId].m : 0x00;
-        }
-      }
-      const effM = new Array(segRows).fill(0x00);
-      effM[0] = (rawM[0] >= 0x78) ? rawM[0] : 0x00;
-      if (segRows === 2) {
-        effM[1] = (ent.maskLowerMode === 0xFF) ? (rawM[1] >= 0x78 ? rawM[1] : 0x00) : rawM[1];
-      } else {
-        effM[1] = (effM[0] !== 0) ? rawM[1] : (rawM[1] >= 0x78 ? rawM[1] : 0x00);
-        effM[2] = rawM[2];
-        effM[3] = rawM[3];
-      }
-
-      for (let sr = 0; sr < segRows; sr++) {
-        if (effM[sr] === 0x00) continue;
-        const mBytes = bgDecoded.maskMeta[effM[sr]] ? bgDecoded.maskMeta[effM[sr]].bytes : new Uint8Array(8).fill(0xFF);
-        for (let sy = 0; sy < 8; sy++) {
-          const b = mBytes[sy];
-          for (let sx = 0; sx < 8; sx++) {
-            if (((b >> (7 - sx)) & 1) !== 0) continue;
-            const pyBase = sr * 16 + sy * 2;
-            const pxBase = colCell * 16 + sx * 2;
-            for (let dy = 0; dy < 2; dy++) {
-              for (let dx = 0; dx < 2; dx++) {
-                const o = ((pyBase + dy) * sw2 + (pxBase + dx)) * 4;
-                if (sd2[o + 3] === 0) continue;
-                if (state.maskOverlay) {
-                  sd2[o] = 255; sd2[o + 1] = 64; sd2[o + 2] = 64; sd2[o + 3] = 210;
-                } else {
-                  sd2[o + 3] = 0;
-                }
-              }
-            }
-          }
-        }
-      }
+  const dec = state.spriteCache.getDecoded(ent, fr.frameIdx, sprPal, palKey, { blink: state.blink });
+  const masked = SpriteMaskComposer.applyMaskToScaledRgba(
+    dec,
+    (colCell, sr) => {
+      const gr = sprRow + sr;
+      if (gr < 0 || gr >= bgRows) return null;
+      const cId = cellChipAt(1 + colCell, gr);
+      return (cId >= 0) ? bgDecoded.maskMeta[cId] : null;
+    },
+    m => (bgDecoded.maskMeta[m] ? bgDecoded.maskMeta[m].bytes : SpriteMaskComposer.FULL_TRANSPARENT_BYTES),
+    {
+      scale: 2,
+      enabled: state.maskEnable,
+      maskLowerMode: ent.maskLowerMode,
+      highlightOccluded: state.maskOverlay
     }
-  }
+  );
 
   const tmpSpr = offMaskSprCanvas;
-  if (tmpSpr.width !== sw2 || tmpSpr.height !== sh2) {
-    tmpSpr.width = sw2;
-    tmpSpr.height = sh2;
+  if (tmpSpr.width !== masked.w || tmpSpr.height !== masked.h) {
+    tmpSpr.width = masked.w;
+    tmpSpr.height = masked.h;
   }
-  tmpSpr.getContext("2d").putImageData(sprImg2, 0, 0);
+  tmpSpr.getContext("2d").putImageData(new ImageData(masked.rgba, masked.w, masked.h), 0, 0);
   cctx.drawImage(tmpSpr, 16, sprRow * 16);
 
-  // 中央2×2対象チップの境界を薄く表示して重なり位置を明示
   cctx.strokeStyle = "rgba(255,64,255,0.45)";
   cctx.lineWidth = 1;
   cctx.strokeRect(16.5, 16.5, 31, 31);
 
   const out = $("maskTestCanvas");
-  const zoom = 2; // 64×64 → 128×128 固定
+  const zoom = 2;
   out.width = baseW * zoom;
   out.height = baseH * zoom;
   const octx = out.getContext("2d");
@@ -2870,7 +3510,7 @@ function renderPaletteBar() {
   }
 }
 
-/* ---------- アニメーション制御 ---------- */
+/* ---------- アニメーション制御 (SpritePoseResolver 経由) ---------- */
 
 function stopAnim() {
   if (state.animTimerId !== null) {
@@ -2886,48 +3526,15 @@ function stepAnim() {
   const ent = getSelectedEntry();
   if (!ent || ent.frames.length <= 1) return;
   state.animStep++;
-
-  if (ent.cat === "player" || ent.cat === "enemy") {
-    if (state.animMode === "walk") {
-      if (state.poseAttack) {
-        // 選択中の向きを維持したまま 通常 ↔ 攻撃 を交互再生
-        state.selectedFrameIdx = (state.animStep % 2 === 0) ? (state.dir * 2) : (8 + state.dir);
-      } else {
-        state.selectedFrameIdx = state.dir * 2 + (state.animStep % 2);
-      }
-    } else if (state.animMode === "spin") {
-      // 回転表 53D9H: 0 -> 2 -> 1 -> 3
-      const spinDirs = [0, 2, 1, 3];
-      const d = spinDirs[state.animStep % 4];
-      state.selectedFrameIdx = state.poseAttack ? (8 + d) : (d * 2);
-    } else {
-      state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
-    }
-  } else if (ent.cat === "weapon") {
-    if (ent.isFlameSword && state.animMode === "walk") {
-      // 炎の剣のみ 2ページ交互アニメ
-      const d = state.dir % 4;
-      const p = state.animStep % 2;
-      state.selectedFrameIdx = p * 4 + d;
-    } else if (state.animMode === "spin" || state.animMode === "all") {
-      const spinDirs = [1, 2, 0, 3]; // 上 -> 右 -> 下 -> 左
-      state.selectedFrameIdx = (state.animMode === "all")
-        ? ((state.selectedFrameIdx + 1) % ent.frames.length)
-        : (spinDirs[state.animStep % 4] % ent.frames.length);
-    } else {
-      return;
-    }
-  } else if (ent.cat === "bullet") {
-    // 飛び道具には時間アニメがないため、4方向回転／全コマ順送り選択時のみコマ送り
-    if (state.animMode === "spin" || state.animMode === "all") {
-      state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
-    } else {
-      return;
-    }
-  } else {
-    // 妖精など
-    state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
-  }
+  const nextFrame = SpritePoseResolver.stepAnimation(ent, {
+    animMode: state.animMode,
+    animStep: state.animStep,
+    dirIdx: state.dir,
+    poseAttack: state.poseAttack,
+    currentFrameIdx: state.selectedFrameIdx
+  });
+  if (nextFrame === state.selectedFrameIdx) return;
+  state.selectedFrameIdx = nextFrame;
   renderPreviewAndDetails();
   updateSlotCursors();
 }
@@ -2973,8 +3580,8 @@ function updateResponsiveLayout() {
       const availSideH = Math.floor(window.innerHeight - mainGridTop - belowMainGrid - 2);
       const palH = pg ? pg.offsetHeight : 0;
       const pickerWrapH = pickerWrapEl ? pickerWrapEl.offsetHeight : 0;
-      const fullPickerWrapH = 160 + 8; // 幅366px(20列×10行=160px) + padding/border 8px
-      const subcol1FullH = subcol1.offsetHeight - palH + 17; // 1列時は16色1行(17px)
+      const fullPickerWrapH = 160 + 8;
+      const subcol1FullH = subcol1.offsetHeight - palH + 17;
       const subcol2FullH = subcol2.offsetHeight - pickerWrapH + fullPickerWrapH;
       const singleColSideH = subcol1FullH + 7 + subcol2FullH;
       isWideSide = (singleColSideH + 2 > availSideH);
@@ -3009,7 +3616,6 @@ function syncViewportHeight() {
   const fullFitH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
   const edgeFitH = Math.floor(window.innerHeight - canvasTop - 2);
 
-  // 背景マスクテストのマップチップ一覧をクライアント領域に収める（下限3行=56px）
   const pickerWrapEl = document.querySelector(".chip-picker-wrap");
   const pickerCanvas = $("bgTilePicker");
   if (pickerWrapEl && pickerCanvas && pickerCanvas.height > 0) {
@@ -3128,22 +3734,20 @@ function saveSinglePng() {
   if (!ent) return;
   const fr = getSelectedFrame(ent);
   const pal = getCurrentPalette();
-  const dec = decodeSpriteFramePixels(state.rom, state.profile, ent, fr, pal, { blink: state.blink });
+  const palKey = getCurrentPalKey();
+  const sprCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink });
 
   const scale = state.previewScale;
   const out = document.createElement("canvas");
-  out.width = dec.w * scale;
-  out.height = dec.h * scale;
+  out.width = ent.w * scale;
+  out.height = ent.h * scale;
   const ctx = out.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   const isTransparent = state.bgMode.startsWith("checker");
   if (!isTransparent) {
     paintBgRect(ctx, 0, 0, out.width, out.height, state.bgMode);
   }
-  offSpriteCanvas.width = dec.w;
-  offSpriteCanvas.height = dec.h;
-  offSpriteCanvas.getContext("2d").putImageData(new ImageData(dec.rgba, dec.w, dec.h), 0, 0);
-  ctx.drawImage(offSpriteCanvas, 0, 0, dec.w, dec.h, 0, 0, out.width, out.height);
+  ctx.drawImage(sprCvs, 0, 0, ent.w, ent.h, 0, 0, out.width, out.height);
 
   const ver = state.profile.version.toLowerCase();
   const outName = `hydlide3_${ver}_${ent.cat}_${ent.hexId}_f${fr.frameIdx}.png`;
@@ -3181,7 +3785,8 @@ function openRomFile(file) {
       state.profile = profile;
       state.fileName = file.name;
       state.bgCache = new BgAndMaskCache(bytes, profile, state.msx1PalMode);
-      state.catalog = buildSpriteCatalog(bytes, profile);
+      state.spriteCache = new SpriteCache(bytes, profile);
+      state.catalog = SpriteRomResolver.buildCatalog(bytes, profile);
       state.lastMasterUid = "";
       state.lastPickerSig = "";
       if (!wasLoaded) {
@@ -3191,8 +3796,8 @@ function openRomFile(file) {
         const d0 = state.bgCache.decodeBank(state.bgCache.getGfxBankByGroup(state.maskBankGroup));
         const footIdx = d0.maskMeta.findIndex(m => m.kind === "foot");
         state.maskTileChip = (footIdx >= 0) ? footIdx : 0x78;
-      } else if (!state.catalog.some(e => e.uid === state.selectedUid)) {
-        state.selectedUid = state.catalog[0].uid;
+      } else if (!state.catalog.getByUid(state.selectedUid)) {
+        state.selectedUid = state.catalog.entries[0].uid;
         state.selectedFrameIdx = 0;
       }
 
@@ -3212,7 +3817,7 @@ function openRomFile(file) {
       setStatus(
         wasLoaded
           ? `ROMを切り替えました: ${file.name} [${profile.label}]`
-          : `ROMを読み込みました: ${file.name} [${profile.label}] — 全${state.catalog.length}項目`,
+          : `ROMを読み込みました: ${file.name} [${profile.label}] — 全${state.catalog.entries.length}項目`,
         "ok"
       );
     } catch (err) {
@@ -3223,7 +3828,7 @@ function openRomFile(file) {
 }
 
 /* ============================================================================
- * 6. 初期化・イベント接続
+ * 10. 初期化・イベント接続
  * ============================================================================ */
 
 function initUI() {
@@ -3240,7 +3845,7 @@ function initUI() {
     btn.addEventListener("click", () => {
       if (state.cat === btn.dataset.cat) return;
       state.cat = btn.dataset.cat;
-      const list = (state.cat === "all") ? state.catalog : state.catalog.filter(e => e.cat === state.cat);
+      const list = state.catalog.getCategoryList(state.cat);
       if (list.length > 0 && !list.some(e => e.uid === state.selectedUid)) {
         state.selectedUid = list[0].uid;
         state.selectedFrameIdx = list[0].repFrameIdx ?? 0;
@@ -3298,7 +3903,7 @@ function initUI() {
     });
   });
 
-  // 一覧キャンバス操作（プレス即時切替＆ドラッグ追従・同一スロット上での再描画抑止）
+  // 一覧キャンバス操作（プレス即時切替＆ドラッグ追従）
   const sheetCanvas = $("sheetCanvas");
   let isSheetDragging = false;
   let lastDragSlot = null;
@@ -3418,11 +4023,11 @@ function initUI() {
       const ent = getSelectedEntry();
       if (!ent) return;
       state.dir = Number(btn.dataset.dir);
-      if (ent.cat === "weapon" || ent.cat === "bullet") {
-        state.selectedFrameIdx = state.dir % ent.frames.length;
-      } else {
-        state.selectedFrameIdx = state.poseAttack ? (8 + state.dir) : (state.dir * 2);
-      }
+      state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+        dirIdx: state.dir,
+        poseAttack: state.poseAttack,
+        walkStep: 0
+      });
       renderPreviewAndDetails();
       updateSlotCursors();
       scrollSelectedSlotIntoView();
@@ -3433,7 +4038,11 @@ function initUI() {
     const ent = getSelectedEntry();
     if (!ent || !ent.hasAttack) return;
     state.poseAttack = !state.poseAttack;
-    state.selectedFrameIdx = state.poseAttack ? (8 + state.dir) : (state.dir * 2);
+    state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+      dirIdx: state.dir,
+      poseAttack: state.poseAttack,
+      walkStep: 0
+    });
     renderPreviewAndDetails();
     updateSlotCursors();
     scrollSelectedSlotIntoView();
@@ -3467,7 +4076,7 @@ function initUI() {
   });
 
   const bgPicker = $("bgTilePicker");
-  let pickerDragBtn = -1; // 0: 対象チップ(T), 2: 周囲床チップ(F)
+  let pickerDragBtn = -1;
   let lastPickedChip = -1;
   const pickBgChipAt = (clientX, clientY, btn) => {
     const rect = bgPicker.getBoundingClientRect();
@@ -3529,7 +4138,7 @@ function initUI() {
       $("btnFrameNext").click();
       return;
     }
-    const catKeys = ["all", "player", "weapon", "enemy", "fairy", "bullet", "fixed"];
+    const catKeys = ["all", ...HYD3_SPRITE_DB.categoryOrder];
     if (e.key >= "1" && e.key <= "7") {
       const nextCat = catKeys[Number(e.key) - 1];
       const btn = document.querySelector(`#catSeg button[data-cat="${nextCat}"]`);
