@@ -2358,8 +2358,8 @@ const SpriteMaskComposer = {
         ? (rawM[1] >= 0x78 ? rawM[1] : 0x00)
         : rawM[1];
     } else {
-      // 大型(16×24): 上2段(16×16: sr=0,1)が上半身用マスク(>=78Hのみ)、3段目(16×8: sr=2)が足元マスク
-      effM[1] = (rawM[1] >= 0x78) ? rawM[1] : 0x00;
+      // 大型(16×24): 1段目>=78Hなら2段目もそのまま適用、1段目非遮蔽なら2段目は>=78Hのみ適用。3段目(足元)はそのまま適用
+      effM[1] = (effM[0] !== 0x00 || rawM[1] >= 0x78) ? rawM[1] : 0x00;
       if (segRows > 2) effM[2] = rawM[2];
       if (segRows > 3) effM[3] = rawM[3];
     }
@@ -3399,7 +3399,7 @@ function renderMaskTest() {
   $("mt_ruleDesc").textContent = (ent.maskLowerMode === 0xFF)
     ? "武器・弾(FFH): 上下とも M>=78H のみ遮蔽"
     : (ent.isLarge
-        ? "大型(16×24): 上2段(16×16) M>=78Hのみ / 3段目(足元16×8) そのまま遮蔽"
+        ? "大型(16×24): 1段目M>=78H(遮蔽時は2段目も適用) / 3段目 そのまま遮蔽"
         : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽");
 
   const bgCols = 4;
