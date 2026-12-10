@@ -4021,6 +4021,7 @@ const ScreenEntityPlacer = {
             initGy: pl.cellY + npc.row,
             initDir: npc.dir,
             initWalkStep: 0,
+            initHomePl: pl,
             homePl: pl,
             attackMask: npc.aux ?? 0xFF,
             straightBase: npc.animParam || 0,
@@ -4085,6 +4086,7 @@ const ScreenEntityPlacer = {
             initGy: pl.cellY + row,
             initDir: rDir,
             initWalkStep: rStep,
+            initHomePl: pl,
             homePl: pl,
             attackMask: rNpc.aux ?? 0xFF,
             straightBase: rNpc.animParam || 0,
@@ -4172,6 +4174,7 @@ const ScreenEntityPlacer = {
               initGy: pl.cellY + row,
               initDir: eDir,
               initWalkStep: eStep,
+              initHomePl: pl,
               homePl: pl,
               attackMask: m.aux ?? 0xFF,
               straightBase: m.animParam || 0,
@@ -4212,6 +4215,12 @@ const ScreenEntityPlacer = {
       if (!arr) { arr = []; actorsByKey.set(wa.homeKey, arr); }
       arr.push(wa);
     }
+    const mainPlsByKey = new Map();
+    for (const mp of mainPls) {
+      let arr = mainPlsByKey.get(mp.key);
+      if (!arr) { arr = []; mainPlsByKey.set(mp.key, arr); }
+      arr.push(mp);
+    }
     const slotsByUid = new Map();
     for (const sl of enemySlots) slotsByUid.set(sl.uid, sl);
     for (const sl of npcRandomSlots) slotsByUid.set(sl.uid, sl);
@@ -4222,6 +4231,7 @@ const ScreenEntityPlacer = {
       screenMap,
       loopPlsByKey,
       mainPls,
+      mainPlsByKey,
       enemyPool,
       enemySlots,
       npcRandomSlots,
@@ -6910,12 +6920,80 @@ function isActorVisibleInCellMask(actor, cellMask) {
   return !!(cellMask[i0] || cellMask[i1] || cellMask[t0]);
 }
 
+function moveActorInKeyMap(actorsByKey, wa, oldKey, newKey) {
+  if (!actorsByKey || oldKey === newKey) return;
+  const oldArr = actorsByKey.get(oldKey);
+  if (oldArr) {
+    const pos = oldArr.indexOf(wa);
+    if (pos >= 0) oldArr.splice(pos, 1);
+  }
+  let newArr = actorsByKey.get(newKey);
+  if (!newArr) {
+    newArr = [];
+    actorsByKey.set(newKey, newArr);
+  }
+  if (!newArr.includes(wa)) newArr.push(wa);
+}
+
+function findNearestPlayerWorldPos(worldGeo, loopPlsByKey, wa) {
+  if (state.playerMode === "none" || !state.selectedCell) return null;
+  const s = state.selectedCell;
+  const isSingleView = (state.viewMode === "single" && !state.centerScroll);
+  if (isSingleView) {
+    if (wa.homeKey !== state.curKey) return null;
+    const pPl = findPlacementForCell(worldGeo, s);
+    if (!pPl) return null;
+    return { pgX: pPl.cellX + s.col, pgY: pPl.cellY + s.row };
+  }
+  const pCands = [];
+  for (const pp of worldGeo.placements) {
+    if (pp.key !== s.key) continue;
+    if (pp.cellMask && !(pp.cellMask[(s.row + 1) * 22 + s.col] || pp.cellMask[(s.row + 1) * 22 + s.col + 1])) continue;
+    pCands.push([pp.cellX + s.col, pp.cellY + s.row]);
+  }
+  if (pCands.length === 0) {
+    const fb = findPlacementForCell(worldGeo, s);
+    if (!fb) return null;
+    pCands.push([fb.cellX + s.col, fb.cellY + s.row]);
+  }
+  const eCands = [[wa.gx, wa.gy]];
+  const loops = loopPlsByKey && loopPlsByKey.get(wa.homeKey);
+  if (loops) {
+    const footLr = Math.min(21, wa.homeRow + wa.hCells - 1);
+    for (const lp of loops) {
+      if (lp.cellMask && !lp.cellMask[footLr * 22 + wa.homeCol]) continue;
+      eCands.push([lp.cellX + wa.homeCol, lp.cellY + wa.homeRow]);
+    }
+  }
+  let best = null;
+  let bestDist = Infinity;
+  for (const [ex, ey] of eCands) {
+    for (const [px, py] of pCands) {
+      const dx = px - ex;
+      const dy = py - ey;
+      const d = Math.max(Math.abs(dx), Math.abs(dy));
+      if (d < bestDist) {
+        bestDist = d;
+        best = { pgX: wa.gx + dx, pgY: wa.gy + dy, dist: d };
+      }
+    }
+  }
+  return best;
+}
+
 function resetWorldActorPositions() {
   if (!state.rom) return;
-  const { worldActors } = getWorldEntitiesCached();
+  const { worldActors, actorsByKey } = getWorldEntitiesCached();
   let changed = false;
   for (const wa of worldActors) {
-    if (wa.col !== wa.initCol || wa.row !== wa.initRow || wa.dir !== wa.initDir || wa.walkStep !== wa.initWalkStep) {
+    const initPl = wa.initHomePl || wa.homePl;
+    const movedArea = (wa.homePl !== initPl || wa.homeKey !== initPl.key);
+    if (movedArea || wa.col !== wa.initCol || wa.row !== wa.initRow || wa.dir !== wa.initDir || wa.walkStep !== wa.initWalkStep) {
+      const oldKey = wa.homeKey;
+      wa.homePl = initPl;
+      wa.homeKey = initPl.key;
+      wa.homePlGx = initPl.gx;
+      wa.homePlGy = initPl.gy;
       wa.col = wa.initCol;
       wa.row = wa.initRow;
       wa.x = wa.initCol + 3;
@@ -6929,6 +7007,9 @@ function resetWorldActorPositions() {
       wa.atkState = 0;
       wa.atkPoseUntil = 0;
       wa.straightLeft = wa.initStraightLeft || 0;
+      if (oldKey !== initPl.key) {
+        moveActorInKeyMap(actorsByKey, wa, oldKey, initPl.key);
+      }
       changed = true;
     }
   }
@@ -7005,7 +7086,7 @@ function hitPlayerByEnemy(src, kindLabel, nowTs) {
   showMapToast(`被弾: ${src.jp} の${kindLabel}`, "trap", TIMER.toastActorHitMs);
 }
 
-function tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs) {
+function tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs, loopPlsByKey = null) {
   if (state.playerMode === "none" || state.actionMode !== "attack" || !state.selectedCell) return false;
   if ((wa.flg & 0x80) === 0 || wa.isGood) return false;
   const reach = wa.reach || 0;
@@ -7019,10 +7100,9 @@ function tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs) {
     if (wa.homeCol < minCol || wa.homeCol > 21 || wa.homeRow < -1 || wa.homeRow > 21) return false;
   }
 
-  const pPlWorld = findPlacementForCell(worldGeo, state.selectedCell);
-  if (!pPlWorld) return false;
-  const pgX = pPlWorld.cellX + state.selectedCell.col;
-  const pgY = pPlWorld.cellY + state.selectedCell.row;
+  const pPos = findNearestPlayerWorldPos(worldGeo, loopPlsByKey, wa);
+  if (!pPos) return false;
+  const { pgX, pgY } = pPos;
   if (Math.abs(wa.gx - pgX) > 21 || Math.abs(wa.gy - pgY) > 21) return false;
 
   const W = worldGeo.totalCols;
@@ -7227,7 +7307,7 @@ function stepEnemyShots(nowTs) {
 function stepWorldActors(nowTs = performance.now()) {
   if (!state.rom || state.actionMode === "none") return false;
   if (state.npcMode === "none" && !state.ovEnemy) return false;
-  const { worldGeo, worldActors, screenMap, loopPlsByKey } = getWorldEntitiesCached();
+  const { worldGeo, worldActors, actorsByKey, screenMap, loopPlsByKey, mainPlsByKey } = getWorldEntitiesCached();
   if (!worldActors.length) return false;
 
   const W = worldGeo.totalCols;
@@ -7293,10 +7373,112 @@ function stepWorldActors(nowTs = performance.now()) {
     return cnt;
   };
 
-  const canStepTo = (wa, idx, nx, ny) => {
-    const pl = wa.homePl;
-    if (nx < 0 || nx > 20 || ny < 0 || ny + wa.hCells > 22) return { ok: false };
-    const scr = screenMap.get(wa.homeKey);
+  const isSingleView = (state.viewMode === "single" && !state.centerScroll);
+  const allowCrossArea = !isSingleView;
+  const variant = getVariant();
+  const validKeys = getValidKeys(variant);
+  const validKeySet = new Set(validKeys);
+  const isPalace00 = (state.mapId === 0x00 && variant.id === "palace");
+
+  const fitsInPl = (pl, col, row, hCells) => {
+    if (!pl || col < 0 || col > 20 || row < 0 || row + hCells > 22) return false;
+    if (pl.cellMask) {
+      for (let dr = 0; dr < hCells; dr++) {
+        const lr = row + dr;
+        for (let dc = 0; dc < 2; dc++) {
+          if (!pl.cellMask[lr * 22 + col + dc]) return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const normalizeToMainPl = (candPl, lc, lr, hCells) => {
+    if (!candPl.isLoop) return { pl: candPl, col: lc, row: lr };
+    const mains = mainPlsByKey && mainPlsByKey.get(candPl.key);
+    if (mains) {
+      for (const mp of mains) {
+        if (fitsInPl(mp, lc, lr, hCells)) return { pl: mp, col: lc, row: lr };
+      }
+    }
+    return null;
+  };
+
+  const resolveActorStepSlot = (wa, dx, dy) => {
+    const curPl = wa.homePl;
+    const nx = wa.homeCol + dx;
+    const ny = wa.homeRow + dy;
+    if (fitsInPl(curPl, nx, ny, wa.hCells)) {
+      return { pl: curPl, col: nx, row: ny };
+    }
+    if (wa.stayInScreen || !allowCrossArea) return null;
+
+    // 1. worldGeo 上で隣接配置されている枠を検索（主枠優先、ループ終端枠は主枠へ正規化）
+    const ngx = curPl.cellX + nx;
+    const ngy = curPl.cellY + ny;
+    let loopMatch = null;
+    for (const cand of worldGeo.placements) {
+      if (cand === curPl) continue;
+      const lc = ngx - cand.cellX;
+      const lr = ngy - cand.cellY;
+      if (!fitsInPl(cand, lc, lr, wa.hCells)) continue;
+      if (!cand.isLoop) return { pl: cand, col: lc, row: lr };
+      if (!loopMatch) loopMatch = { cand, lc, lr };
+    }
+    if (loopMatch) {
+      const norm = normalizeToMainPl(loopMatch.cand, loopMatch.lc, loopMatch.lr, wa.hCells);
+      if (norm) return norm;
+    }
+
+    // 2. ループ対応マップの反対側端へ抜ける場合：実機隣接キー＋2セル重複一致(>=42/44)で接続先主枠へ
+    if ((worldGeo.overlap || 0) === 2 && canUseLoopMap()) {
+      const rawK = (state.mapId === 0x00 && isPalace00 && curPl.key === 0x3F) ? 0x3E : curPl.key;
+      let nk = null;
+      if (dx > 0) {
+        nk = UnfoldBuilder.nextKeyHw(state.mapId, curPl.key, variant.cols, validKeySet, "R", isPalace00);
+      } else if (dx < 0) {
+        const prevRaw = (state.mapId === 0x00) ? ((rawK - 1 + 63) % 63) : (rawK - 1);
+        const candK = (state.mapId === 0x00 && isPalace00 && prevRaw === 0x3E) ? 0x3F : prevRaw;
+        if (validKeySet.has(candK)) nk = candK;
+      } else if (dy > 0) {
+        nk = UnfoldBuilder.nextKeyHw(state.mapId, curPl.key, variant.cols, validKeySet, "D", isPalace00);
+      } else if (dy < 0) {
+        const prevRaw = (state.mapId === 0x00) ? ((rawK - variant.cols + 63) % 63) : (rawK - variant.cols);
+        const candK = (state.mapId === 0x00 && isPalace00 && prevRaw === 0x3E) ? 0x3F : prevRaw;
+        if (validKeySet.has(candK)) nk = candK;
+      }
+      if (nk !== null && nk !== curPl.key) {
+        const curScr = screenMap.get(curPl.key);
+        const nextScr = screenMap.get(nk);
+        if (curScr && nextScr) {
+          let matchOk = false;
+          if (dx > 0) matchOk = UnfoldBuilder.overlapMatchH(curScr.raw, nextScr.raw) >= 42;
+          else if (dx < 0) matchOk = UnfoldBuilder.overlapMatchH(nextScr.raw, curScr.raw) >= 42;
+          else if (dy > 0) matchOk = UnfoldBuilder.overlapMatchV(curScr.raw, nextScr.raw) >= 42;
+          else if (dy < 0) matchOk = UnfoldBuilder.overlapMatchV(nextScr.raw, curScr.raw) >= 42;
+          if (matchOk) {
+            const lc = nx - dx * 20;
+            const lr = ny - dy * 20;
+            const mains = mainPlsByKey && mainPlsByKey.get(nk);
+            if (mains) {
+              for (const mp of mains) {
+                if (fitsInPl(mp, lc, lr, wa.hCells)) return { pl: mp, col: lc, row: lr };
+              }
+            }
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const canStepTo = (wa, idx, dx, dy) => {
+    const slot = resolveActorStepSlot(wa, dx, dy);
+    if (!slot) return { ok: false };
+    const pl = slot.pl;
+    const nx = slot.col;
+    const ny = slot.row;
+    const scr = screenMap.get(pl.key);
     if (!scr) return { ok: false };
     const footLr = ny + wa.hCells - 1;
     let nextWalls = 0;
@@ -7318,10 +7500,11 @@ function stepWorldActors(nowTs = performance.now()) {
       }
     }
     if (nextWalls > 0) {
-      const curWalls = countActorFootWalls(pl, scr, wa.homeCol, wa.homeRow, wa.hCells);
+      const curScr = screenMap.get(wa.homeKey);
+      const curWalls = curScr ? countActorFootWalls(wa.homePl, curScr, wa.homeCol, wa.homeRow, wa.hCells) : 0;
       if (!(curWalls > 0 && nextWalls < curWalls)) return { ok: false };
     }
-    const loops = loopPlsByKey.get(wa.homeKey);
+    const loops = loopPlsByKey.get(pl.key);
     if (loops) {
       for (const lp of loops) {
         if (lp.cellMask && !lp.cellMask[footLr * 22 + nx]) continue;
@@ -7344,24 +7527,42 @@ function stepWorldActors(nowTs = performance.now()) {
       if (ngx <= px + 1 && ngx + 1 >= px && ngy <= py + 1 && ngy + wa.hCells - 1 >= py) {
         return wa.stayInScreen ? { ok: false } : { ok: true, turnOnly: true };
       }
+      if (loops) {
+        for (const lp of loops) {
+          if (lp.cellMask && !lp.cellMask[footLr * 22 + nx]) continue;
+          const lgx = lp.cellX + nx;
+          const lgy = lp.cellY + ny;
+          if (lgx <= px + 1 && lgx + 1 >= px && lgy <= py + 1 && lgy + wa.hCells - 1 >= py) {
+            return wa.stayInScreen ? { ok: false } : { ok: true, turnOnly: true };
+          }
+        }
+      }
     }
-    return { ok: true, turnOnly: false };
+    return { ok: true, turnOnly: false, nextPl: pl, nextCol: nx, nextRow: ny };
   };
 
   const oppositeDir = d => (d === 0x01 ? 0x02 : (d === 0x02 ? 0x01 : (d === 0x04 ? 0x08 : 0x04)));
   const applyStep = (wa, idx, nextDir, stepRes) => {
     wa.dir = nextDir;
     if (!stepRes.turnOnly) {
-      const d = DIR_INFO[nextDir];
       paintOcc(wa, -1);
-      wa.homeCol += d.dx;
-      wa.homeRow += d.dy;
-      wa.col = wa.homeCol;
-      wa.row = wa.homeRow;
-      wa.x = wa.homeCol + 3;
-      wa.y = wa.homeRow + 3;
-      wa.gx = wa.homePl.cellX + wa.homeCol;
-      wa.gy = wa.homePl.cellY + wa.homeRow;
+      const oldKey = wa.homeKey;
+      const nextPl = stepRes.nextPl;
+      wa.homePl = nextPl;
+      wa.homeKey = nextPl.key;
+      wa.homePlGx = nextPl.gx;
+      wa.homePlGy = nextPl.gy;
+      wa.homeCol = stepRes.nextCol;
+      wa.homeRow = stepRes.nextRow;
+      wa.col = stepRes.nextCol;
+      wa.row = stepRes.nextRow;
+      wa.x = stepRes.nextCol + 3;
+      wa.y = stepRes.nextRow + 3;
+      wa.gx = nextPl.cellX + stepRes.nextCol;
+      wa.gy = nextPl.cellY + stepRes.nextRow;
+      if (oldKey !== nextPl.key) {
+        moveActorInKeyMap(actorsByKey, wa, oldKey, nextPl.key);
+      }
       paintOcc(wa, idx);
     }
     wa.walkStep ^= 1;
@@ -7369,15 +7570,8 @@ function stepWorldActors(nowTs = performance.now()) {
   const tryDir = (wa, idx, dirBit) => {
     const d = DIR_INFO[dirBit];
     if (!d) return { ok: false };
-    return canStepTo(wa, idx, wa.homeCol + d.dx, wa.homeRow + d.dy);
+    return canStepTo(wa, idx, d.dx, d.dy);
   };
-
-  const pPlWorld = (state.playerMode !== "none" && state.selectedCell)
-    ? findPlacementForCell(worldGeo, state.selectedCell)
-    : null;
-  const pgX = pPlWorld ? (pPlWorld.cellX + state.selectedCell.col) : 0;
-  const pgY = pPlWorld ? (pPlWorld.cellY + state.selectedCell.row) : 0;
-  const isSingleView = (state.viewMode === "single" && !state.centerScroll);
 
   let movedAny = false;
   for (let i = 0; i < worldActors.length; i++) {
@@ -7404,7 +7598,7 @@ function stepWorldActors(nowTs = performance.now()) {
     // 2. 攻撃判定 (630FH -> 67DEH: +01H加算前に +3EH マスクで判定)
     const atkMask = (wa.attackMask !== undefined) ? wa.attackMask : 0xFF;
     if (!justEndedAtkPose && (wa.tickCounter & atkMask) === 0) {
-      if (tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs)) {
+      if (tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs, loopPlsByKey)) {
         wa.atkState = 2;
         wa.tickCounter = (wa.tickCounter + 1) & 0xFF;
         movedAny = true;
@@ -7513,17 +7707,18 @@ function stepWorldActors(nowTs = performance.now()) {
 
       // 最初から直進歩数 0 のときのみ追跡判定 (6F27H-6FA7H)
       if (!triedStraight) {
-        const hasPlayer = !!(pPlWorld && (isSingleView
-          ? (wa.homeKey === state.curKey)
-          : (Math.abs(pgX - wa.gx) <= 21 && Math.abs(pgY - wa.gy) <= 21)));
         const isChase = !wa.isNpc && !wa.isGood && ((wa.flg & 0x80) !== 0);
+        const pPos = isChase ? findNearestPlayerWorldPos(worldGeo, loopPlsByKey, wa) : null;
+        const hasPlayer = !!(pPos && (isSingleView
+          ? (wa.homeKey === state.curKey)
+          : (Math.abs(pPos.pgX - wa.gx) <= 21 && Math.abs(pPos.pgY - wa.gy) <= 21)));
         if (isChase && hasPlayer) {
           if (isVertical) {
-            if (pgX > wa.gx) candDir = 0x08;
-            else if (pgX < wa.gx) candDir = 0x04;
+            if (pPos.pgX > wa.gx) candDir = 0x08;
+            else if (pPos.pgX < wa.gx) candDir = 0x04;
           } else {
-            if (pgY > wa.gy) candDir = 0x02;
-            else if (pgY < wa.gy) candDir = 0x01;
+            if (pPos.pgY > wa.gy) candDir = 0x02;
+            else if (pPos.pgY < wa.gy) candDir = 0x01;
           }
         }
       }
@@ -7776,6 +7971,7 @@ function commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, op
     initGy: gy,
     initDir: eDir,
     initWalkStep: eStep,
+    initHomePl: pl,
     homePl: pl,
     attackMask: m.aux ?? 0xFF,
     straightBase,
@@ -7796,7 +7992,9 @@ function commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, op
     uid: slot.uid
   };
   if (slot.wa) {
+    const prevKey = slot.wa.homeKey;
     Object.assign(slot.wa, props);
+    moveActorInKeyMap(entities.actorsByKey, slot.wa, prevKey, pl.key);
   } else {
     slot.wa = props;
     entities.worldActors.push(props);
