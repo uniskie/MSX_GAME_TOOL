@@ -3265,14 +3265,17 @@ function getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx) {
 
 function syncMapSelectUI() {
   const idx = getMapListIndex();
+  const canStep = MAP_LIST_ENTRIES.length > 1;
   $("selMap").value = String(idx);
-  $("btnMapPrev").disabled = (idx <= 0);
-  $("btnMapNext").disabled = (idx >= MAP_LIST_ENTRIES.length - 1);
+  $("btnMapPrev").disabled = !canStep;
+  $("btnMapNext").disabled = !canStep;
 }
 
 function selectMapListIndex(listIdx) {
-  const clamped = Math.max(0, Math.min(MAP_LIST_ENTRIES.length - 1, listIdx));
-  const ent = MAP_LIST_ENTRIES[clamped];
+  const len = MAP_LIST_ENTRIES.length;
+  if (len <= 0) return;
+  const wrapped = ((listIdx % len) + len) % len;
+  const ent = MAP_LIST_ENTRIES[wrapped];
   if (!ent) return;
   selectMap(ent.mapId, { variantIdx: ent.variantIdx });
 }
@@ -6522,6 +6525,74 @@ function applyRealtimeConnectedMasksToLoopGeo(geo) {
   geo.hasRealtimeMask = true;
 }
 
+const MAX_INF_HALF = 6;
+
+function getFitReferenceSize() {
+  if (state.viewMode === "single") {
+    return { refW: 352, refH: 352 };
+  }
+  const variant = getVariant();
+  const overlap = variant.overlap || 0;
+  const gap = variant.gapCells || 0;
+  const stride = 22 - overlap + gap;
+  const rawW = ((variant.cols - 1) * stride + 22) * 16;
+  const rawH = ((variant.rows - 1) * stride + 22) * 16;
+
+  if (state.viewMode === "unfold" && canUseUnfoldMap()) {
+    // 地上(00H)は特例として全体RAWの8×8サイズを基準にする
+    if (state.mapId === 0x00) {
+      return { refW: rawW, refH: rawH };
+    }
+    const uGeo = getUnfoldedGeometryCached();
+    if (uGeo) {
+      return { refW: uGeo.totalCols * 16, refH: uGeo.totalRows * 16 };
+    }
+  }
+  return { refW: rawW, refH: rawH };
+}
+
+function computeInfBufferLayout(variant) {
+  const overlap = variant.overlap || 0;
+  const stride = 22 - overlap;
+  const isSingleWin = isSingleCenterWindowMode();
+  const { refW, refH } = getFitReferenceSize();
+  const vp = $("viewport");
+  const vpWrap = vp ? vp.parentElement : null;
+  const wrapW = (vpWrap && vpWrap.clientWidth > 0) ? vpWrap.clientWidth : 960;
+  const wrapH = (vpWrap && vpWrap.clientHeight > 0) ? vpWrap.clientHeight : 720;
+  const allowWindowClip = isSingleWin || !shouldUseRealtimeConnectedMask();
+  const padX = allowWindowClip ? 16 : 20;
+  const padY = allowWindowClip ? 16 : 20;
+  const availW = Math.max(200, wrapW - padX);
+  const availH = Math.max(200, wrapH - padY);
+
+  let scale = 1;
+  if (state.zoom === "fit") {
+    scale = Math.min(availW / refW, availH / refH);
+  } else if (state.zoom === "fit-w") {
+    scale = availW / refW;
+  } else {
+    scale = Number(state.zoom) || 1;
+  }
+
+  const rawWinW = Math.max(64, Math.round(refW * scale));
+  const rawWinH = Math.max(64, Math.round(refH * scale));
+  const useClipWindow = isSingleWin || (allowWindowClip && (rawWinW < availW || rawWinH < availH));
+  const winW = Math.min(availW, rawWinW);
+  const winH = Math.min(availH, rawWinH);
+  const viewW = useClipWindow ? winW : wrapW;
+  const viewH = useClipWindow ? winH : wrapH;
+
+  let halfX = 1;
+  let halfY = 1;
+  if (!isSingleWin) {
+    const strideDispPx = stride * 16 * scale;
+    halfX = Math.min(MAX_INF_HALF, Math.max(1, Math.ceil(Math.max(0, viewW * 0.5 - 16 * scale) / strideDispPx) + 1));
+    halfY = Math.min(MAX_INF_HALF, Math.max(1, Math.ceil(Math.max(0, viewH * 0.5 - 16 * scale) / strideDispPx) + 1));
+  }
+  return { refW, refH, scale, useClipWindow, winW, winH, halfX, halfY };
+}
+
 function computeRenderGeometry() {
   const def = getMapDef();
   const variant = getVariant();
@@ -6558,24 +6629,15 @@ function computeRenderGeometry() {
     if (unfolded) return unfolded;
   }
 
-  // 中央スクロール時の無限タイリングバッファ（スクロールバー有無で揺れないoffsetWidth/Height基準の最小奇数グリッド）
+  // 中央スクロール時の無限タイリングバッファ（基準サイズから縮小率を確定し必要最小奇数グリッドを生成）
   if (forceInfLoop) {
     const baseCols = variant.cols;
     const baseRows = variant.rows;
     const overlap = variant.overlap || 0;
     const stride = 22 - overlap;
-    const isSingleWin = isSingleCenterWindowMode();
-    let halfX = 1;
-    let halfY = 1;
-    if (!isSingleWin) {
-      const vp = $("viewport");
-      const zScale = (state.zoom === "0.5") ? 0.5 : ((state.zoom === "2") ? 2 : 1);
-      const strideDispPx = stride * 16 * zScale;
-      const vpW = (vp && vp.offsetWidth > 0) ? vp.offsetWidth : 960;
-      const vpH = (vp && vp.offsetHeight > 0) ? vp.offsetHeight : 720;
-      halfX = Math.max(1, Math.ceil((vpW * 0.5) / strideDispPx) + 1);
-      halfY = Math.max(1, Math.ceil((vpH * 0.5) / strideDispPx) + 1);
-    }
+    const infLay = computeInfBufferLayout(variant);
+    const halfX = infLay.halfX;
+    const halfY = infLay.halfY;
     const cols = halfX * 2 + 1;
     const rows = halfY * 2 + 1;
     const midX = halfX;
@@ -6627,6 +6689,9 @@ function computeRenderGeometry() {
       overlap,
       gap: 0,
       isLoopMode: true,
+      clipWindow: infLay.useClipWindow,
+      clipRefW: infLay.refW,
+      clipRefH: infLay.refH,
       originKey,
       placements
     };
@@ -9931,7 +9996,10 @@ function applyCanvasZoom() {
   const vp = $("viewport");
   const vpWrap = vp ? vp.parentElement : null;
   const hasCanvas = !!(canvas.width && canvas.height);
+  const geo = state.renderGeo;
   const isSingleWin = isSingleCenterWindowMode() && (canvas.width > 352 || canvas.height > 352);
+  const isInfBuf = !!(geo && geo.isInfBuf);
+  const isClippedWin = isSingleWin || !!(isInfBuf && geo.clipWindow);
 
   // 1×1px 退避によってブラウザが scrollLeft/scrollTop を (0,0) にリセットするため、事前に比率を退避し進行中イージングを停止
   const prevDispW = parseFloat(canvas.style.width) || 0;
@@ -9945,15 +10013,15 @@ function applyCanvasZoom() {
   $("areaSelected").style.display = "none";
   $("cursorSelected").style.display = "none";
   $("cursorHover").style.display = "none";
-  if (vpWrap) vpWrap.classList.toggle("single-window", isSingleWin);
+  if (vpWrap) vpWrap.classList.toggle("single-window", isClippedWin);
   if (vp) {
-    vp.classList.toggle("single-window", isSingleWin);
-    if (!isSingleWin) {
+    vp.classList.toggle("single-window", isClippedWin);
+    if (!isClippedWin) {
       vp.style.width = "";
       vp.style.height = "";
     }
   }
-  if (hasCanvas && (state.zoom === "fit" || state.zoom === "fit-w" || !canvas.style.width || isSingleWin)) {
+  if (hasCanvas && (state.zoom === "fit" || state.zoom === "fit-w" || !canvas.style.width || isClippedWin || isInfBuf)) {
     canvas.style.width = "1px";
     canvas.style.height = "1px";
   }
@@ -9978,6 +10046,25 @@ function applyCanvasZoom() {
     const winPx = Math.max(64, Math.round(352 * scale));
     vp.style.width = Math.min(wrapW, winPx) + "px";
     vp.style.height = Math.min(wrapH, winPx) + "px";
+  } else if (isInfBuf) {
+    const infLay = computeInfBufferLayout(getVariant());
+    if (infLay.halfX > geo.midX || infLay.halfY > geo.midY) {
+      renderMap();
+      return;
+    }
+    scale = infLay.scale;
+    geo.clipWindow = infLay.useClipWindow;
+    if (vpWrap) vpWrap.classList.toggle("single-window", infLay.useClipWindow);
+    if (vp) {
+      vp.classList.toggle("single-window", infLay.useClipWindow);
+      if (infLay.useClipWindow) {
+        vp.style.width = infLay.winW + "px";
+        vp.style.height = infLay.winH + "px";
+      } else {
+        vp.style.width = "";
+        vp.style.height = "";
+      }
+    }
   } else if (state.zoom === "fit") {
     const availW = Math.max(200, vp.clientWidth - 20);
     const availH = Math.max(200, vp.clientHeight - 20);
@@ -13820,7 +13907,14 @@ function setPlayerMode(nextMode) {
   syncControls();
   if (wasNone !== isNone) {
     const hChanged = syncViewportHeight();
-    if (hChanged) applyCanvasZoom();
+    if (hChanged) {
+      if (useInfiniteLoopBufferInCenter()) {
+        renderMap();
+        ensureSelectedCellVisible({ instant: true });
+      } else {
+        applyCanvasZoom();
+      }
+    }
   }
   renderDynamicLayer({ full: false });
   updateCellCursors({ restartBlink: isNone });
@@ -13862,9 +13956,6 @@ function selectMap(mapId, opts = {}) {
   const stPos = getMapStartPosition(state.mapId, state.variantIdx);
   state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : stPos.key;
   centerLoopOriginOnKey(state.curKey);
-  if (useInfiniteLoopBufferInCenter() && state.viewMode !== "single" && (state.zoom === "fit" || state.zoom === "fit-w")) {
-    state.zoom = "1";
-  }
   state.selectedCell = {
     key: state.curKey,
     col: (opts.col !== undefined) ? opts.col : stPos.col,
@@ -13905,9 +13996,6 @@ function toggleSingleViewMode() {
       state.zoom = state.prevMultiZoom;
     }
     state.prevMultiZoom = null;
-    if (useInfiniteLoopBufferInCenter() && (state.zoom === "fit" || state.zoom === "fit-w")) {
-      state.zoom = "1";
-    }
   } else {
     state.prevMultiMode = state.viewMode;
     state.viewMode = "single";
@@ -13981,10 +14069,9 @@ function syncControls() {
   document.querySelectorAll("#timeSeg button").forEach(b => {
     b.classList.toggle("active", b.dataset.time === state.timeKey);
   });
-  const disableInfFit = useInfiniteLoopBufferInCenter() && state.viewMode !== "single";
   document.querySelectorAll("#zoomSeg button").forEach(b => {
     b.classList.toggle("active", b.dataset.zoom === state.zoom);
-    b.disabled = disableInfFit && (b.dataset.zoom === "fit" || b.dataset.zoom === "fit-w");
+    b.disabled = false;
   });
 }
 
@@ -13995,6 +14082,10 @@ function syncAndRender() {
   rebuildSpecialBar();
   updateNavButtons();
   syncControls();
+  if (useInfiniteLoopBufferInCenter()) {
+    updateResponsiveLayout();
+    syncViewportHeight();
+  }
   renderMap();
   renderMapInfo();
   renderCellInfo();
@@ -14002,7 +14093,10 @@ function syncAndRender() {
   renderPaletteAndTileset();
   const layoutChanged = updateResponsiveLayout();
   const hChanged = syncViewportHeight();
-  if (layoutChanged || hChanged) applyCanvasZoom();
+  if (layoutChanged || hChanged) {
+    if (useInfiniteLoopBufferInCenter()) renderMap();
+    else applyCanvasZoom();
+  }
   if (state.centerScroll || isSingleCenterWindowMode()) {
     ensureSelectedCellVisible({ instant: true });
   }
@@ -14108,19 +14202,27 @@ function savePng() {
   const outName = `hydlide3_${ver}_map${hex2(state.mapId)}_${modeStr}_${state.timeKey}.png`;
 
   let outCanvas = canvas;
-  if (isSingleCenterWindowMode() && canvas.width > 352 && canvas.height > 352) {
+  const isSingleCrop = isSingleCenterWindowMode() && (canvas.width > 352 || canvas.height > 352);
+  const isInfWinCrop = !isSingleCrop && !!(geo && geo.isInfBuf && geo.clipWindow);
+  if (isSingleCrop || isInfWinCrop) {
     const vp = $("viewport");
     const dispW = parseFloat(canvas.style.width) || canvas.width;
     const dispH = parseFloat(canvas.style.height) || canvas.height;
-    const centerX = (vp.scrollLeft + vp.clientWidth * 0.5) * (canvas.width / dispW);
-    const centerY = (vp.scrollTop + vp.clientHeight * 0.5) * (canvas.height / dispH);
-    const sx = Math.max(0, Math.min(canvas.width - 352, Math.round(centerX - 176)));
-    const sy = Math.max(0, Math.min(canvas.height - 352, Math.round(centerY - 176)));
-    const crop = document.createElement("canvas");
-    crop.width = 352;
-    crop.height = 352;
-    crop.getContext("2d").drawImage(canvas, sx, sy, 352, 352, 0, 0, 352, 352);
-    outCanvas = crop;
+    const scaleX = canvas.width / dispW;
+    const scaleY = canvas.height / dispH;
+    const cropW = isSingleCrop ? 352 : Math.min(canvas.width, Math.max(16, Math.round(vp.clientWidth * scaleX)));
+    const cropH = isSingleCrop ? 352 : Math.min(canvas.height, Math.max(16, Math.round(vp.clientHeight * scaleY)));
+    if (cropW < canvas.width || cropH < canvas.height) {
+      const centerX = (vp.scrollLeft + vp.clientWidth * 0.5) * scaleX;
+      const centerY = (vp.scrollTop + vp.clientHeight * 0.5) * scaleY;
+      const sx = Math.max(0, Math.min(canvas.width - cropW, Math.round(centerX - cropW * 0.5)));
+      const sy = Math.max(0, Math.min(canvas.height - cropH, Math.round(centerY - cropH * 0.5)));
+      const crop = document.createElement("canvas");
+      crop.width = cropW;
+      crop.height = cropH;
+      crop.getContext("2d").drawImage(canvas, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+      outCanvas = crop;
+    }
   }
 
   const a = document.createElement("a");
@@ -14256,7 +14358,14 @@ function initUI() {
   // 上部ボタン
   $("btnTheme").addEventListener("click", () => {
     applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
-    if (state.rom && syncViewportHeight()) applyCanvasZoom();
+    if (state.rom && syncViewportHeight()) {
+      if (useInfiniteLoopBufferInCenter()) {
+        renderMap();
+        ensureSelectedCellVisible({ instant: true });
+      } else {
+        applyCanvasZoom();
+      }
+    }
   });
   $("btnJumpBack").addEventListener("click", goJumpBack);
   $("btnStartPos").addEventListener("click", goDefaultStart);
@@ -14294,9 +14403,6 @@ function initUI() {
       else if (v.cols >= 3 && state.zoom === "2") state.zoom = "1";
     }
     state.prevMultiZoom = null;
-    if (useInfiniteLoopBufferInCenter() && (state.zoom === "fit" || state.zoom === "fit-w")) {
-      state.zoom = "1";
-    }
     centerLoopOriginOnKey(state.curKey);
     syncAnnotScopeForViewMode();
     syncAndRender();
@@ -14307,17 +14413,15 @@ function initUI() {
     const fromSingle = (state.viewMode === "single");
     state.viewMode = "unfold";
     state.prevMultiMode = "unfold";
-    if (useInfiniteLoopBufferInCenter()) {
-      if (state.zoom === "fit" || state.zoom === "fit-w") state.zoom = "1";
-      centerLoopOriginOnKey(state.curKey);
-    } else if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
+    if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
       state.zoom = state.prevMultiZoom;
-    } else {
+    } else if (!useInfiniteLoopBufferInCenter()) {
       const uGeo = getUnfoldedGeometryCached();
       if (uGeo && (uGeo.cols >= 5 || uGeo.rows >= 5)) state.zoom = "fit";
       else if (state.zoom === "2") state.zoom = "1";
     }
     state.prevMultiZoom = null;
+    centerLoopOriginOnKey(state.curKey);
     syncAnnotScopeForViewMode();
     syncAndRender();
     scrollToSelectedScreen(true);
@@ -14353,9 +14457,6 @@ function initUI() {
       return;
     }
     if (state.viewMode === "single" || useInfiniteLoopBufferInCenter() || isInfiniteLoopMapForCenter() || (state.viewMode === "full" && canUseLoopMap())) {
-      if (state.centerScroll && state.viewMode !== "single" && (state.zoom === "fit" || state.zoom === "fit-w")) {
-        state.zoom = "1";
-      }
       if (state.selectedCell) {
         delete state.selectedCell.gx;
         delete state.selectedCell.gy;
@@ -14365,19 +14466,9 @@ function initUI() {
       ensureSelectedCellVisible({ instant: true });
       return;
     }
+    syncControls();
     if (state.centerScroll) {
-      const vp = $("viewport");
-      const canvas = $("mapCanvas");
-      if (vp && canvas && vp.scrollWidth <= vp.clientWidth && vp.scrollHeight <= vp.clientHeight) {
-        if (state.zoom === "fit" || state.zoom === "fit-w" || state.zoom === "0.5") {
-          state.zoom = (canvas.width <= vp.clientWidth && canvas.height <= vp.clientHeight) ? "2" : "1";
-          applyCanvasZoom();
-        }
-      }
-      syncControls();
       ensureSelectedCellVisible();
-    } else {
-      syncControls();
     }
   };
   $("btnCenterScroll").addEventListener("click", toggleCenterScroll);
@@ -14401,9 +14492,6 @@ function initUI() {
 
   // 倍率
   const setCanvasZoom = nextZoom => {
-    if (useInfiniteLoopBufferInCenter() && state.viewMode !== "single" && (nextZoom === "fit" || nextZoom === "fit-w")) {
-      nextZoom = "1";
-    }
     state.zoom = nextZoom;
     syncControls();
     if (useInfiniteLoopBufferInCenter()) {
@@ -14419,15 +14507,17 @@ function initUI() {
     if (!state.rom) return;
     const canvas = $("mapCanvas");
     const vp = $("viewport");
+    const vpWrap = vp ? vp.parentElement : null;
     if (!canvas || !vp || !canvas.width || !canvas.height) return;
     const curScale = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
-    const availW = Math.max(200, vp.clientWidth - 20);
-    const availH = Math.max(200, vp.clientHeight - 20);
-    const fitScale = Math.min(availW / canvas.width, availH / canvas.height);
+    const isInfOrSingleWin = useInfiniteLoopBufferInCenter() || isSingleCenterWindowMode();
+    const { refW, refH } = isInfOrSingleWin ? getFitReferenceSize() : { refW: canvas.width, refH: canvas.height };
+    const availW = Math.max(200, (vpWrap ? vpWrap.clientWidth : vp.clientWidth) - 20);
+    const availH = Math.max(200, (vpWrap ? vpWrap.clientHeight : vp.clientHeight) - 20);
+    const fitScale = Math.min(availW / refW, availH / refH);
 
-    const allowFit = !(useInfiniteLoopBufferInCenter() && state.viewMode !== "single");
     const candidates = [
-      ...(allowFit ? [{ zoom: "fit", scale: fitScale }] : []),
+      { zoom: "fit", scale: fitScale },
       { zoom: "0.5", scale: 0.5 },
       { zoom: "1",   scale: 1 },
       { zoom: "2",   scale: 2 }
@@ -15546,14 +15636,12 @@ function initUI() {
 
     if ((e.key === "PageUp" && !e.shiftKey) || e.key === "," || e.key === "<") {
       e.preventDefault();
-      const idx = getMapListIndex();
-      if (idx > 0) selectMapListIndex(idx - 1);
+      selectMapListIndex(getMapListIndex() - 1);
       return;
     }
     if ((e.key === "PageDown" && !e.shiftKey) || e.key === "." || e.key === ">") {
       e.preventDefault();
-      const idx = getMapListIndex();
-      if (idx < MAP_LIST_ENTRIES.length - 1) selectMapListIndex(idx + 1);
+      selectMapListIndex(getMapListIndex() + 1);
       return;
     }
     if (e.key === "m" || e.key === "M") {
@@ -15596,10 +15684,6 @@ function initUI() {
     if (e.key === "f" || e.key === "F") {
       e.preventDefault();
       if (!e.repeat) {
-        if (useInfiniteLoopBufferInCenter() && state.viewMode !== "single") {
-          setStatus("無限ループの中央スクロール動作中は Fit / 幅Fit を使用できません。", "");
-          return;
-        }
         setCanvasZoom(state.zoom === "fit" ? "fit-w" : "fit");
       }
       return;
