@@ -6711,11 +6711,36 @@ function isCellVisibleInPlacement(pl, col, row) {
   return false;
 }
 
+function ensureGeoPlacementGrid(geo) {
+  if (!geo || geo.mode === "single") return null;
+  if (geo._plGrid !== undefined) return geo._plGrid;
+  if (!geo.cols || !geo.rows || !geo.stride) {
+    geo._plGrid = null;
+    return null;
+  }
+  const grid = new Array(geo.rows * geo.cols).fill(null);
+  for (const pl of geo.placements) {
+    if (
+      pl.gx < 0 || pl.gx >= geo.cols || pl.gy < 0 || pl.gy >= geo.rows ||
+      pl.cellX !== pl.gx * geo.stride || pl.cellY !== pl.gy * geo.stride
+    ) {
+      geo._plGrid = null;
+      return null;
+    }
+    grid[pl.gy * geo.cols + pl.gx] = pl;
+  }
+  geo._plGrid = grid;
+  return grid;
+}
+
 function findPlacementForCell(geo, cell) {
   if (!geo || !cell) return null;
   if (cell.gx !== undefined && cell.gy !== undefined) {
-    const exact = geo.placements.find(p => p.gx === cell.gx && p.gy === cell.gy && p.key === cell.key);
-    if (exact && (geo.hasRealtimeMask || cell.col === undefined || isCellVisibleInPlacement(exact, cell.col, cell.row))) {
+    const plGrid = ensureGeoPlacementGrid(geo);
+    const exact = (plGrid && cell.gx >= 0 && cell.gx < geo.cols && cell.gy >= 0 && cell.gy < geo.rows)
+      ? plGrid[cell.gy * geo.cols + cell.gx]
+      : geo.placements.find(p => p.gx === cell.gx && p.gy === cell.gy && p.key === cell.key);
+    if (exact && exact.key === cell.key && (geo.hasRealtimeMask || cell.col === undefined || isCellVisibleInPlacement(exact, cell.col, cell.row))) {
       return exact;
     }
   }
@@ -6763,6 +6788,55 @@ let vpScrollRedrawRaf = null;
 let vpGlideRafId = null;
 let vpGlideTarget = null;
 let vpGlideLastTs = 0;
+let lastRenderedScrollL = -1;
+let lastRenderedScrollT = -1;
+const frameStripCache = new Map();
+const areaBadgeCache = new Map();
+
+function getDashedLineStrip(len, isHoriz, strokeStyle) {
+  const ck = `${len}:${isHoriz ? 1 : 0}:${strokeStyle}`;
+  let cvs = frameStripCache.get(ck);
+  if (cvs) return cvs;
+  cvs = document.createElement("canvas");
+  cvs.width = isHoriz ? len : 1;
+  cvs.height = isHoriz ? 1 : len;
+  const cctx = cvs.getContext("2d");
+  cctx.strokeStyle = strokeStyle;
+  cctx.lineWidth = 1;
+  cctx.setLineDash([4, 4]);
+  cctx.beginPath();
+  if (isHoriz) {
+    cctx.moveTo(0, 0.5);
+    cctx.lineTo(len, 0.5);
+  } else {
+    cctx.moveTo(0.5, 0);
+    cctx.lineTo(0.5, len);
+  }
+  cctx.stroke();
+  frameStripCache.set(ck, cvs);
+  return cvs;
+}
+
+function getAreaBadgeCanvas(key, isLoop) {
+  const ck = `${key}:${isLoop ? 1 : 0}`;
+  let cvs = areaBadgeCache.get(ck);
+  if (cvs) return cvs;
+  cvs = document.createElement("canvas");
+  cvs.width = 30;
+  cvs.height = 15;
+  const cctx = cvs.getContext("2d");
+  cctx.fillStyle = isLoop ? "rgba(72,42,0,0.78)" : "rgba(0,14,88,0.78)";
+  cctx.fillRect(0, 0, 30, 15);
+  cctx.strokeStyle = isLoop ? "rgba(240,176,0,0.72)" : "rgba(255,255,255,0.5)";
+  cctx.lineWidth = 1;
+  cctx.strokeRect(0.5, 0.5, 29, 14);
+  cctx.fillStyle = isLoop ? "#ffd880" : "#ffffff";
+  cctx.font = "bold 11px monospace";
+  cctx.textBaseline = "top";
+  cctx.fillText(`${hex2(key)}H`, 4, 2);
+  areaBadgeCache.set(ck, cvs);
+  return cvs;
+}
 let onViewportGlideScrollHook = null;
 let lastMouseClient = null;
 
@@ -7035,6 +7109,15 @@ function getGeoGlobalActors(geo) {
   const hasDefeated = (state.defeatedActors.size > 0);
   const out = [];
   const seen = new Set();
+  const makeActorView = (wa, col, row, gx, gy, pl) => {
+    const v = Object.create(wa);
+    v.col = col;
+    v.row = row;
+    v.gx = gx;
+    v.gy = gy;
+    v.pl = pl;
+    return v;
+  };
 
   if (geo.mode === "single") {
     const refPls = worldGeo.placements.filter(p => p.key === state.curKey);
@@ -7048,7 +7131,7 @@ function getGeoGlobalActors(geo) {
         const sk = `${wa.uid}:${col}:${row}`;
         if (seen.has(sk)) continue;
         seen.add(sk);
-        out.push({ ...wa, col, row, gx: col, gy: row, pl: singlePl });
+        out.push(makeActorView(wa, col, row, col, row, singlePl));
       }
     }
   } else if (geo.mode === "unfold") {
@@ -7067,7 +7150,7 @@ function getGeoGlobalActors(geo) {
         const sk = `${wa.uid}:${gx}:${gy}`;
         if (seen.has(sk)) continue;
         seen.add(sk);
-        out.push({ ...wa, col: wa.homeCol, row: wa.homeRow, gx, gy, pl });
+        out.push(makeActorView(wa, wa.homeCol, wa.homeRow, gx, gy, pl));
       }
     }
   } else {
@@ -7085,7 +7168,7 @@ function getGeoGlobalActors(geo) {
         const sk = `${wa.uid}:${gx}:${gy}`;
         if (seen.has(sk)) continue;
         seen.add(sk);
-        out.push({ ...wa, col: wa.homeCol, row: wa.homeRow, gx, gy, pl });
+        out.push(makeActorView(wa, wa.homeCol, wa.homeRow, gx, gy, pl));
       }
     }
   }
@@ -8964,6 +9047,44 @@ function renderMap(opts = {}) {
     ctx.restore();
   }
 
+  // 画面枠とエリア番号バッジ（静的レイヤへキャッシュ画像で高速描画・選択中エリアの強調枠はDOMオーバーレイ）
+  if (state.ovFrame && state.viewMode !== "single" && (geo.mode === "full" || geo.mode === "unfold")) {
+    ctx.save();
+    const hNorm = (geo.overlap === 2) ? getDashedLineStrip(321, true, "rgba(255,255,255,0.42)") : null;
+    const vNorm = (geo.overlap === 2) ? getDashedLineStrip(319, false, "rgba(255,255,255,0.42)") : null;
+    const hLoop = (geo.overlap === 2) ? getDashedLineStrip(321, true, "rgba(240,180,40,0.34)") : null;
+    const vLoop = (geo.overlap === 2) ? getDashedLineStrip(319, false, "rgba(240,180,40,0.34)") : null;
+    for (const pl of geo.placements) {
+      if (pl.hiddenByMask) continue;
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const b = pl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
+      if (pl.cellMask) {
+        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.38)" : "rgba(255,255,255,0.42)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(ox + b.c0 * 16 + 0.5, oy + b.r0 * 16 + 0.5, (b.c1 - b.c0 + 1) * 16 - 1, (b.r1 - b.r0 + 1) * 16 - 1);
+        ctx.setLineDash([]);
+      } else if (geo.overlap === 2) {
+        const hs = pl.isLoop ? hLoop : hNorm;
+        const vs = pl.isLoop ? vLoop : vNorm;
+        ctx.drawImage(hs, ox + 16, oy + 16);
+        ctx.drawImage(hs, ox + 16, oy + 336);
+        ctx.drawImage(vs, ox + 16, oy + 17);
+        ctx.drawImage(vs, ox + 336, oy + 17);
+      } else {
+        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.45)" : "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ox + 0.5, oy + 0.5, 22 * 16 - 1, 22 * 16 - 1);
+      }
+
+      const lx = ox + (pl.cellMask ? (b.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
+      const ly = oy + (pl.cellMask ? (b.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
+      ctx.drawImage(getAreaBadgeCanvas(pl.key, !!pl.isLoop), lx, ly);
+    }
+    ctx.restore();
+  }
+
   if (!opts.skipZoom) {
     applyCanvasZoom();
     if (state.renderGeo !== geo) return;
@@ -9133,7 +9254,7 @@ function drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, f
   const mKey = `${ent.uid}:${frameIdx}:${sprPalKey}:${blink ? 1 : 0}:${maskInfo.maskSig}`;
   let cachedCvs = state.maskedSpriteCache.get(mKey);
   if (!cachedCvs) {
-    if (state.maskedSpriteCache.size >= 512) state.maskedSpriteCache.clear();
+    if (state.maskedSpriteCache.size >= 2048) state.maskedSpriteCache.clear();
     const dec = state.spriteCache.getDecoded(ent, frameIdx, sprPal, sprPalKey, { blink });
     const masked = SpriteMaskComposer.applyMaskToScaledRgba(
       dec,
@@ -9161,7 +9282,12 @@ function renderDynamicLayer(opts = {}) {
   if (!screenMap) return;
 
   const full = !!opts.full;
-  const vis = full ? { x0: 0, y0: 0, x1: wPx, y1: hPx } : getViewportCanvasRect(geo, 192);
+  const vp = $("viewport");
+  if (!full && vp) {
+    lastRenderedScrollL = vp.scrollLeft;
+    lastRenderedScrollT = vp.scrollTop;
+  }
+  const vis = full ? { x0: 0, y0: 0, x1: wPx, y1: hPx } : getViewportCanvasRect(geo, 64);
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
 
@@ -9187,13 +9313,16 @@ function renderDynamicLayer(opts = {}) {
   const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
   const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
 
-  const visiblePlacements = full
-    ? geo.placements
-    : geo.placements.filter(pl => {
-        const px0 = pl.cellX * 16 - 32;
-        const py0 = pl.cellY * 16 - 32;
-        return (px0 + 22 * 16 + 64 >= vis.x0 && px0 <= vis.x1 && py0 + 22 * 16 + 64 >= vis.y0 && py0 <= vis.y1);
-      });
+  const needVisPls = state.ovAnnot || state.mapId === 0x1E;
+  const visiblePlacements = !needVisPls
+    ? []
+    : (full
+        ? geo.placements
+        : geo.placements.filter(pl => {
+            const px0 = pl.cellX * 16 - 32;
+            const py0 = pl.cellY * 16 - 32;
+            return (px0 + 22 * 16 + 64 >= vis.x0 && px0 <= vis.x1 && py0 + 22 * 16 + 64 >= vis.y0 && py0 <= vis.y1);
+          }));
 
   const nowTs = performance.now();
 
@@ -9428,6 +9557,11 @@ function renderDynamicLayer(opts = {}) {
   // 3. 注釈オーバーレイ（第2層: クラスタ代表バッジ）
   if (state.ovAnnot) {
     ctx.save();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let lastFont = "";
     for (const pl of visiblePlacements) {
       if (pl.hiddenByMask) continue;
       const scr = screenMap.get(pl.key);
@@ -9443,59 +9577,18 @@ function renderDynamicLayer(opts = {}) {
         const st = ANNOT_CAT_STYLE[prim.category] || ANNOT_CAT_STYLE.info;
         const bx = ox + cl.repCol * 16 + 1;
         const by = oy + cl.repRow * 16 + 1;
+        if (bx + 14 < vis.x0 || bx > vis.x1 || by + 14 < vis.y0 || by > vis.y1) continue;
         ctx.fillStyle = st.badgeBg;
         ctx.fillRect(bx, by, 14, 14);
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1;
         ctx.strokeRect(bx + 0.5, by + 0.5, 13, 13);
         ctx.fillStyle = st.badgeFg;
-        ctx.font = (prim.badge.length >= 2) ? "bold 8px monospace" : "bold 10px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+        const nextFont = (prim.badge.length >= 2) ? "bold 8px monospace" : "bold 10px sans-serif";
+        if (nextFont !== lastFont) {
+          ctx.font = nextFont;
+          lastFont = nextFont;
+        }
         ctx.fillText(prim.badge, bx + 7, by + 7.5);
       }
-    }
-    ctx.restore();
-  }
-
-  // 4. 画面枠とエリア番号バッジ（選択中エリアの強調枠はDOMオーバーレイで軽量描画・画面単位の中央窓表示時は非表示）
-  if (state.ovFrame && state.viewMode !== "single" && (geo.mode === "full" || geo.mode === "unfold")) {
-    ctx.save();
-    for (const pl of visiblePlacements) {
-      if (pl.hiddenByMask) continue;
-      const ox = pl.cellX * 16;
-      const oy = pl.cellY * 16;
-      const b = pl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
-      if (pl.cellMask) {
-        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.38)" : "rgba(255,255,255,0.42)";
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-        ctx.strokeRect(ox + b.c0 * 16 + 0.5, oy + b.r0 * 16 + 0.5, (b.c1 - b.c0 + 1) * 16 - 1, (b.r1 - b.r0 + 1) * 16 - 1);
-        ctx.setLineDash([]);
-      } else if (geo.overlap === 2) {
-        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.34)" : "rgba(255,255,255,0.42)";
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-        ctx.strokeRect(ox + 16.5, oy + 16.5, 20 * 16, 20 * 16);
-        ctx.setLineDash([]);
-      } else {
-        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.45)" : "rgba(255,255,255,0.55)";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(ox + 0.5, oy + 0.5, 22 * 16 - 1, 22 * 16 - 1);
-      }
-
-      const lbl = `${hex2(pl.key)}H`;
-      const lx = ox + (pl.cellMask ? (b.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-      const ly = oy + (pl.cellMask ? (b.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-      ctx.fillStyle = pl.isLoop ? "rgba(72,42,0,0.78)" : "rgba(0,14,88,0.78)";
-      ctx.fillRect(lx, ly, 30, 15);
-      ctx.strokeStyle = pl.isLoop ? "rgba(240,176,0,0.72)" : "rgba(255,255,255,0.5)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(lx + 0.5, ly + 0.5, 29, 14);
-      ctx.fillStyle = pl.isLoop ? "#ffd880" : "#ffffff";
-      ctx.font = "bold 11px monospace";
-      ctx.textBaseline = "top";
-      ctx.fillText(lbl, lx + 4, ly + 2);
     }
     ctx.restore();
   }
@@ -9932,6 +10025,37 @@ function resolveGlobalCell(geo, gc, gr, preferPl = null) {
     return { key: state.curKey, col: gc, row: gr, gx: 0, gy: 0, isLoop: false };
   }
 
+  const plGrid = ensureGeoPlacementGrid(geo);
+  let candidates = geo.placements;
+  if (plGrid) {
+    const stride = geo.stride;
+    const gx0 = Math.floor(gc / stride);
+    const gy0 = Math.floor(gr / stride);
+    const yStart = Math.max(0, gy0 - 1);
+    const yEnd = Math.min(geo.rows - 1, gy0);
+    const xStart = Math.max(0, gx0 - 1);
+    const xEnd = Math.min(geo.cols - 1, gx0);
+    candidates = [];
+    for (let gy = yStart; gy <= yEnd; gy++) {
+      const rowOff = gy * geo.cols;
+      for (let gx = xStart; gx <= xEnd; gx++) {
+        const pl = plGrid[rowOff + gx];
+        if (!pl || pl.hiddenByMask) continue;
+        if (gc >= pl.cellX && gc < pl.cellX + 22 && gr >= pl.cellY && gr < pl.cellY + 22) {
+          const lc = gc - pl.cellX, lr = gr - pl.cellY;
+          if (!pl.cellMask || pl.cellMask[lr * 22 + lc]) {
+            candidates.push(pl);
+          }
+        }
+      }
+    }
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) {
+      const pl = candidates[0];
+      return { key: pl.key, col: gc - pl.cellX, row: gr - pl.cellY, gx: pl.gx, gy: pl.gy, isLoop: !!pl.isLoop };
+    }
+  }
+
   // まず現在選択中の画面の範囲内か確認（2セル重複部での操作安定化）
   const curPl = preferPl ||
                 findPlacementForCell(geo, state.selectedCell) ||
@@ -9940,7 +10064,6 @@ function resolveGlobalCell(geo, gc, gr, preferPl = null) {
   if (curPl && !curPl.hiddenByMask && gc >= curPl.cellX && gc < curPl.cellX + 22 && gr >= curPl.cellY && gr < curPl.cellY + 22) {
     const lc = gc - curPl.cellX, lr = gr - curPl.cellY;
     if (!curPl.cellMask || curPl.cellMask[lr * 22 + lc]) {
-      // ただし他画面の実効中心側（重複の奥側）に深く入っている場合はそちらへ譲る
       const inInner = (geo.overlap !== 2) || (
         gc >= curPl.cellX + 1 && gc < curPl.cellX + 21 &&
         gr >= curPl.cellY + 1 && gr < curPl.cellY + 21
@@ -9952,9 +10075,9 @@ function resolveGlobalCell(geo, gc, gr, preferPl = null) {
   }
 
   // 重複2セル時は各画面の中心区画 [cellX+1 .. cellX+20] を優先して判定
-  for (const pl of geo.placements) {
-    if (pl.hiddenByMask) continue;
-    if (geo.overlap === 2) {
+  if (geo.overlap === 2) {
+    for (const pl of candidates) {
+      if (pl.hiddenByMask) continue;
       if (gc >= pl.cellX + 1 && gc < pl.cellX + 21 && gr >= pl.cellY + 1 && gr < pl.cellY + 21) {
         const lc = gc - pl.cellX, lr = gr - pl.cellY;
         if (pl.cellMask && !pl.cellMask[lr * 22 + lc]) continue;
@@ -9962,7 +10085,7 @@ function resolveGlobalCell(geo, gc, gr, preferPl = null) {
       }
     }
   }
-  for (const pl of geo.placements) {
+  for (const pl of candidates) {
     if (pl.hiddenByMask) continue;
     if (gc >= pl.cellX && gc < pl.cellX + 22 && gr >= pl.cellY && gr < pl.cellY + 22) {
       const lc = gc - pl.cellX, lr = gr - pl.cellY;
@@ -14475,13 +14598,14 @@ function initUI() {
   });
   $("viewport").addEventListener("scroll", () => {
     if (!state.rom || scrollAnim) return;
-    if (vpGlideRafId === null) {
-      if (isCanvasDragging && onViewportGlideScrollHook) {
-        onViewportGlideScrollHook(true);
-      } else if (!isCanvasDragging) {
-        syncHoverWithPointer();
-      }
+    if (vpGlideRafId !== null) return;
+    if (isCanvasDragging && onViewportGlideScrollHook) {
+      onViewportGlideScrollHook(true);
+    } else if (!isCanvasDragging) {
+      syncHoverWithPointer();
     }
+    const vp = $("viewport");
+    if (vp && vp.scrollLeft === lastRenderedScrollL && vp.scrollTop === lastRenderedScrollT) return;
     if (vpScrollRedrawRaf !== null) return;
     vpScrollRedrawRaf = requestAnimationFrame(() => {
       vpScrollRedrawRaf = null;
