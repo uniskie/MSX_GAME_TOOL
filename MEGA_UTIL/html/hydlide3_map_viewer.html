@@ -472,6 +472,10 @@
     flex-shrink:0;
     line-height:0;
     overflow:hidden;
+    margin:auto;
+  }
+  .viewport.single-window .map-stage{
+    margin:0;
   }
   #mapCanvas{
     display:block;
@@ -1135,8 +1139,8 @@
         <div class="ctrl-grp">
           <span class="ctrl-lbl">倍率</span>
           <div class="seg" id="zoomSeg">
-            <button data-zoom="fit" class="active" title="表示枠の幅・高さに合わせて縮小・拡大">Fit</button>
-            <button data-zoom="fit-w" title="表示枠の横幅に合わせて縮小・拡大">幅Fit</button>
+            <button data-zoom="fit" class="active" title="表示枠の幅・高さに合わせて縮小・拡大（Fキーで Fit ⇔ 幅Fit 切替）">Fit</button>
+            <button data-zoom="fit-w" title="表示枠の横幅に合わせて縮小・拡大（Fキーで Fit ⇔ 幅Fit 切替）">幅Fit</button>
             <button data-zoom="0.5">0.5x</button>
             <button data-zoom="1">1x</button>
             <button data-zoom="2">2x</button>
@@ -1192,15 +1196,14 @@
             <option value="fixed" selected>キャラ:固定NPC</option>
             <option value="all">キャラ:すべて</option>
           </select>
-          <button id="btnRerollSpawn" class="mini" disabled title="ランダム歩行NPC・出現敵の配置を再抽選します（攻撃で消したキャラも復活 / Rキー）">↻</button>
+          <button id="btnRerollSpawn" class="mini" disabled title="ランダム歩行NPC・出現敵の配置を再抽選し、攻撃で消した固定NPC・ランダムNPC・敵を復活させます（Rキー）">↻</button>
           <button id="btnPlayerMode" class="mini" title="自機の表示・歩行・攻撃モードを切り替え（Pキーで切替）">自機</button>
         </div>
 
         <div class="ctrl-grp">
           <span class="ctrl-lbl" title="アクション設定（なし / 歩行 / 攻撃 / A・Shift+Aキーで切替）">アクション</span>
           <button id="btnActionMode" class="mini" title="アクション設定: なし（クリックまたはA・Shift+Aキーで なし→歩行→攻撃 を切替）">なし</button>
-          <span class="ctrl-lbl" title="リポップ出現設定（なし / 敵 / すべて / O・Shift+Oキーで切替 / アクションがなしの時は停止）">出現</span>
-          <button id="btnRespawnMode" class="mini active" title="出現設定: 敵（クリックまたはO・Shift+Oキーで なし→敵→すべて を切替）">敵</button>
+          <button id="btnRespawnMode" class="mini active" title="出現（自動リポップ）: ON（倒された敵・NPCを復活 / アクションがなしの時は停止 / Oキーで切替）">出現</button>
         </div>
 
         <div class="ctrl-grp">
@@ -3010,6 +3013,7 @@ function calcGameTimerMs(baseMs, minMs = TIMER_SPEC.precisionMs) {
 const TIMER = Object.freeze({
   // --- ゲーム進行・アニメーション周期（ベースティック連動） ---
   actorStepMs:           calcGameTimerMs(60),   // 敵・NPC移動 / 攻撃判定 / 敵弾移動
+  playerMoveStepMs:      calcGameTimerMs(120),  // カーソル・自機通常移動（実機2ループ=速度1の敵と等速）
   playerShotStepMs:      calcGameTimerMs(65),   // 自機飛び道具移動
   idleAnimMs:            calcGameTimerMs(240),  // 妖精・足踏みアニメ
   loopResumeResetMs:     1000,                  // 非アクティブ復帰時の経過時刻リセット閾値
@@ -4087,6 +4091,7 @@ const ScreenEntityPlacer = {
     };
 
     const worldActors = [];
+    const npcFixedSlots = [];
     const npcRandomSlots = [];
     const enemySlots = [];
     let enemyPool = [];
@@ -4097,7 +4102,7 @@ const ScreenEntityPlacer = {
         if (pl.cellMask && !isActorVisibleInCellMask({ col: npc.col, row: npc.row, hCells: 2 }, pl.cellMask)) continue;
         markAt(pl, npc.col, npc.row, 2);
         if (npcMode !== "none") {
-          worldActors.push({
+          const fixedWa = {
             ...npc,
             entityKind: "npc_fixed",
             hCells: 2,
@@ -4125,7 +4130,17 @@ const ScreenEntityPlacer = {
             homeRow: npc.row,
             gx: pl.cellX + npc.col,
             gy: pl.cellY + npc.row,
+            spawnBlinkUntil: 0,
             uid: `fixed:${pl.key}:${pl.gx},${pl.gy}:${npc.slot}:${npc.col},${npc.row}`
+          };
+          worldActors.push(fixedWa);
+          npcFixedSlots.push({
+            uid: fixedWa.uid,
+            pl,
+            key: pl.key,
+            active: true,
+            waitTicks: 0,
+            wa: fixedWa
           });
         }
       }
@@ -4312,6 +4327,7 @@ const ScreenEntityPlacer = {
     const slotsByUid = new Map();
     for (const sl of enemySlots) slotsByUid.set(sl.uid, sl);
     for (const sl of npcRandomSlots) slotsByUid.set(sl.uid, sl);
+    for (const sl of npcFixedSlots) slotsByUid.set(sl.uid, sl);
     return {
       worldGeo,
       worldActors,
@@ -4323,6 +4339,7 @@ const ScreenEntityPlacer = {
       enemyPool,
       enemySlots,
       npcRandomSlots,
+      npcFixedSlots,
       slotsByUid
     };
   },
@@ -6083,7 +6100,7 @@ const state = {
   // Phase 3: プレイヤー仮置き・歩行・装備・攻撃・キャラアニメ
   playerMode: "none",     // "none" | "show" | "attack"
   playerEquipCfg: 0,      // 0..8
-  playerWeaponNum: 3,     // 0=なし, 1..14
+  playerWeaponNum: 6,     // 0=なし, 1..14（初期値: 6=炎の剣）
   playerDir: 0x02,        // 01H:上, 02H:下, 04H:左, 08H:右
   playerWalkStep: 0,
   playerCollision: true,
@@ -6102,7 +6119,7 @@ const state = {
   actorMoveVersion: 0,
   hitEffects: [],
   actionMode: "none", // "none" | "move" | "attack"
-  respawnMode: "enemy", // "none" | "enemy" | "all"
+  respawnMode: "all", // "none" | "all"
   spawnBlinkMaxUntil: 0,
   animPhase: 0,
   waterCastleBridge: false,
@@ -6284,6 +6301,16 @@ function stepKeyNav(isRepeat) {
   return moveSelectedCell(d[0], d[1]);
 }
 
+function getKeyNavInterval(isInitial) {
+  if (keyNav.areaMod) {
+    return isInitial ? TIMER.keyRepeatInitAreaMs : TIMER.keyRepeatAreaMs;
+  }
+  if (keyNav.forceNoClip) {
+    return isInitial ? TIMER.keyRepeatInitCellMs : TIMER.keyRepeatCellMs;
+  }
+  return TIMER.playerMoveStepMs;
+}
+
 function tickKeyNav(now) {
   keyNav.rafId = null;
   if (!state.rom || keyNav.dirs.length === 0) return;
@@ -6307,8 +6334,7 @@ function tickKeyNav(now) {
     if (scrollAnim) {
       keyNav.wasScrollAnim = true;
     } else {
-      const interval = keyNav.areaMod ? TIMER.keyRepeatAreaMs : TIMER.keyRepeatCellMs;
-      keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + interval);
+      keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + getKeyNavInterval(false));
     }
   }
   if (keyNav.dirs.length > 0) {
@@ -6333,11 +6359,11 @@ function isSingleCenterWindowMode() {
   return state.viewMode === "single" && state.centerScroll;
 }
 
-// 地上(00H)および洞窟3マップ(14H〜16H: 慰霊の洞窟・禁断の洞窟B1F/B2F)は、
+// 地上(00H)・洞窟3マップ(14H〜16H)・宇宙空間(17H)は、
 // 中央維持スクロール時はゲームマップ・画面単位・全体RAWを問わず無限ループタイリングバッファを使用する
-// （さらにゲームマップ・画面単位では自機区画からのリアルタイム接続検査マスクを適用し、未接続の部屋・別区画を隠蔽する）
+// （さらに洞窟3マップのゲームマップ・画面単位では自機区画からのリアルタイム接続検査マスクを適用し、未接続の部屋・別区画を隠蔽する）
 function isInfiniteLoopMapForCenter(mapId = state.mapId, vIdx = state.variantIdx) {
-  return (mapId === 0x00 || (mapId >= 0x14 && mapId <= 0x16)) && canUseLoopMap(mapId, vIdx);
+  return (mapId === 0x00 || (mapId >= 0x14 && mapId <= 0x17)) && canUseLoopMap(mapId, vIdx);
 }
 
 function useInfiniteLoopBufferInCenter() {
@@ -6725,7 +6751,6 @@ function findPlacementForCell(geo, cell) {
 let lastBaseCanvas = null;
 let lastBaseKey = "";
 let staticLayerCanvas = null;
-let sightMaskCanvas = null;
 let scrollPrevCanvas = null;
 let scrollNextCanvas = null;
 let dynamicLoopRafId = null;
@@ -6898,14 +6923,105 @@ function getWorldGeometryCached() {
   return geo;
 }
 
+function syncCastleVaultGuard(res) {
+  if (state.mapId !== 0x04 || !res || res._castleVaultOpen === state.castleVaultOpen) return;
+  res._castleVaultOpen = state.castleVaultOpen;
+  if (state.npcMode === "none") return;
+  const pl08 = res.mainPls.find(p => p.key === 0x08);
+  if (!pl08) return;
+
+  const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, 0x04, 0x08, state.timeKey, getLoadOpts());
+  const newGuard = npcInfo.fixed.find(n => n.k === 0) || null;
+  const oldIdx = res.worldActors.findIndex(a => a.entityKind === "npc_fixed" && a.homeKey === 0x08 && a.k === 0);
+  const oldGuard = oldIdx >= 0 ? res.worldActors[oldIdx] : null;
+
+  if (oldGuard && newGuard) {
+    placeActorAt(oldGuard, pl08, newGuard.col, newGuard.row, res.actorsByKey);
+    oldGuard.initCol = newGuard.col;
+    oldGuard.initRow = newGuard.row;
+    oldGuard.initGx = pl08.cellX + newGuard.col;
+    oldGuard.initGy = pl08.cellY + newGuard.row;
+    oldGuard.note = newGuard.note;
+    state.actorMoveVersion++;
+  } else if (oldGuard && !newGuard) {
+    res.worldActors.splice(oldIdx, 1);
+    const arr = res.actorsByKey.get(0x08);
+    if (arr) {
+      const p = arr.indexOf(oldGuard);
+      if (p >= 0) arr.splice(p, 1);
+    }
+    if (res.npcFixedSlots) {
+      const si = res.npcFixedSlots.findIndex(s => s.uid === oldGuard.uid);
+      if (si >= 0) res.npcFixedSlots.splice(si, 1);
+    }
+    res.slotsByUid.delete(oldGuard.uid);
+    state.defeatedActors.delete(oldGuard.uid);
+    state.dyingActors.delete(oldGuard.uid);
+    state.actorMoveVersion++;
+  } else if (!oldGuard && newGuard) {
+    const fixedWa = {
+      ...newGuard,
+      entityKind: "npc_fixed",
+      hCells: 2,
+      walkStep: 0,
+      canMove: !newGuard.stationary,
+      initCol: newGuard.col,
+      initRow: newGuard.row,
+      initGx: pl08.cellX + newGuard.col,
+      initGy: pl08.cellY + newGuard.row,
+      initDir: newGuard.dir,
+      initWalkStep: 0,
+      initHomePl: pl08,
+      homePl: pl08,
+      attackMask: newGuard.aux ?? 0xFF,
+      straightBase: newGuard.animParam || 0,
+      atkState: 0,
+      atkPoseUntil: 0,
+      tickCounter: (newGuard.slot * 3) & 0xFF,
+      initStraightLeft: newGuard.straightSteps || 0,
+      straightLeft: newGuard.straightSteps || 0,
+      homeKey: 0x08,
+      homePlGx: pl08.gx,
+      homePlGy: pl08.gy,
+      homeCol: newGuard.col,
+      homeRow: newGuard.row,
+      gx: pl08.cellX + newGuard.col,
+      gy: pl08.cellY + newGuard.row,
+      spawnBlinkUntil: 0,
+      uid: `fixed:${pl08.key}:${pl08.gx},${pl08.gy}:${newGuard.slot}:${newGuard.col},${newGuard.row}`
+    };
+    res.worldActors.push(fixedWa);
+    let arr = res.actorsByKey.get(0x08);
+    if (!arr) { arr = []; res.actorsByKey.set(0x08, arr); }
+    arr.push(fixedWa);
+    const sl = { uid: fixedWa.uid, pl: pl08, key: 0x08, active: true, waitTicks: 0, wa: fixedWa };
+    if (res.npcFixedSlots) res.npcFixedSlots.push(sl);
+    res.slotsByUid.set(sl.uid, sl);
+    state.actorMoveVersion++;
+  }
+}
+
 function getWorldEntitiesCached() {
-  const ck = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.spawnSeed}:${getGimmickFlagsKey()}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
-  if (state.entityCache.has(ck)) return state.entityCache.get(ck);
+  const ck = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
+  const gk = getGimmickFlagsKey();
+  if (state.entityCache.has(ck)) {
+    const cached = state.entityCache.get(ck);
+    if (cached._gimmickKey !== gk) {
+      cached._gimmickKey = gk;
+      for (const k of cached.screenMap.keys()) {
+        cached.screenMap.set(k, loadScreenWithState(state.mapId, k));
+      }
+      syncCastleVaultGuard(cached);
+    }
+    return cached;
+  }
   const worldGeo = getWorldGeometryCached();
   const res = ScreenEntityPlacer.buildWorldEntities(
     state.rom, state.profile, state.mapId, worldGeo, state.timeKey,
     { npcMode: state.npcMode, ovEnemy: state.ovEnemy, spawnSeed: state.spawnSeed, loadOpts: getLoadOpts() }
   );
+  res._gimmickKey = gk;
+  res._castleVaultOpen = state.castleVaultOpen;
   state.entityCache.set(ck, res);
   return res;
 }
@@ -6980,7 +7096,7 @@ function getGeoGlobalActors(geo) {
 }
 
 function defeatActor(actor) {
-  if (!actor || (actor.entityKind !== "enemy" && actor.entityKind !== "npc_random")) return false;
+  if (!actor || (actor.entityKind !== "enemy" && actor.entityKind !== "npc_random" && actor.entityKind !== "npc_fixed")) return false;
   if (state.defeatedActors.has(actor.uid) || state.dyingActors.has(actor.uid)) return false;
   const now = performance.now();
   state.dyingActors.set(actor.uid, {
@@ -6994,7 +7110,9 @@ function defeatActor(actor) {
     until: now + TIMER.hitFxEndMs,
     shown: false
   });
-  const kindLbl = (actor.entityKind === "enemy") ? "敵" : "ランダムNPC";
+  const btnRr = $("btnRerollSpawn");
+  if (btnRr && btnRr.disabled) btnRr.disabled = false;
+  const kindLbl = (actor.entityKind === "enemy") ? "敵" : (actor.entityKind === "npc_fixed" ? "固定NPC" : "ランダムNPC");
   showMapToast(`消去: ${actor.jp} (${kindLbl})`, "event", TIMER.toastDefeatMs);
   return true;
 }
@@ -8080,17 +8198,67 @@ function commitRespawnNpc(slot, col, row, dir, blinkMs, nowTs, opts = {}) {
   return wa;
 }
 
+function canRespawnFixedNpcAt(slot, renderPl, activeRects, playerWorldRects, playerRenderRect) {
+  const wa = slot && slot.wa;
+  if (!wa) return false;
+  const initPl = wa.initHomePl || slot.pl;
+  if (!initPl) return false;
+  const wx = initPl.cellX + wa.initCol;
+  const wy = initPl.cellY + wa.initRow;
+  const wx1 = wx + 1;
+  const wy1 = wy + 1;
+  for (const ar of activeRects) {
+    if (CollisionUtil.rectsOverlap(wx, wy, wx1, wy1, ar.x0, ar.y0, ar.x1, ar.y1)) return false;
+  }
+  for (const pr of playerWorldRects) {
+    if (CollisionUtil.rectsOverlap(wx, wy, wx1, wy1, pr.x0, pr.y0, pr.x1, pr.y1)) return false;
+  }
+  if (playerRenderRect && renderPl) {
+    const rx = renderPl.cellX + wa.initCol;
+    const ry = renderPl.cellY + wa.initRow;
+    if (CollisionUtil.rectsOverlap(rx, ry, rx + 1, ry + 1, playerRenderRect.x0, playerRenderRect.y0, playerRenderRect.x1, playerRenderRect.y1)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function commitRespawnFixedNpc(slot, blinkMs, nowTs) {
+  const wa = slot && slot.wa;
+  if (!wa) return null;
+  const initPl = wa.initHomePl || slot.pl;
+  if (!initPl) return null;
+  placeActorAt(wa, initPl, wa.initCol, wa.initRow, getWorldEntitiesCached().actorsByKey);
+  wa.dir = wa.initDir;
+  wa.walkStep = wa.initWalkStep || 0;
+  wa.atkState = 0;
+  wa.atkPoseUntil = 0;
+  wa.straightLeft = wa.initStraightLeft || 0;
+  wa.enteringDir = 0;
+  wa.spawnBlinkUntil = blinkMs > 0 ? (nowTs + blinkMs) : 0;
+  slot.active = true;
+  slot.waitTicks = 0;
+  state.defeatedActors.delete(slot.uid);
+  state.defeatedVersion++;
+  state.actorMoveVersion++;
+  if (blinkMs > 0) {
+    state.spawnBlinkMaxUntil = Math.max(state.spawnBlinkMaxUntil, nowTs + blinkMs);
+  }
+  return wa;
+}
+
 function stepRespawns(nowTs = performance.now()) {
   if (!state.rom || state.actionMode === "none" || state.respawnMode === "none") return false;
-  if (!state.ovEnemy && state.npcMode !== "all") return false;
+  if (!state.ovEnemy && state.npcMode === "none") return false;
   const geo = state.renderGeo;
   if (!geo) return false;
 
   const entities = getWorldEntitiesCached();
-  const { worldGeo, worldActors, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots } = entities;
+  const { worldGeo, worldActors, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots } = entities;
   const allowEnemy = !!(state.ovEnemy && enemyPool.length > 0);
   const allowNpc = !!(state.respawnMode === "all" && state.npcMode === "all" && npcRandomSlots.length > 0);
-  if (!allowEnemy && !allowNpc) return false;
+  const allowFixedNpc = !!(state.respawnMode === "all" && state.npcMode !== "none" && npcFixedSlots && npcFixedSlots.length > 0);
+  if (!allowEnemy && !allowNpc && !allowFixedNpc) return false;
 
   const activeRects = [];
   for (const wa of worldActors) {
@@ -8289,6 +8457,24 @@ function stepRespawns(nowTs = performance.now()) {
         }
       }
     }
+
+    if (allowFixedNpc) {
+      for (const slot of npcFixedSlots) {
+        if (slot.active || !visKeys.has(slot.key)) continue;
+        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+        if (!shouldNpcRespawn(slot.wa)) continue;
+        const renderPl = geo.placements.find(p =>
+          p.key === slot.key && !p.hiddenByMask &&
+          !(p.cellX + 21 < winGx0 || p.cellX > winGx1 || p.cellY + 21 < winGy0 || p.cellY > winGy1)
+        ) || null;
+        if (!canRespawnFixedNpcAt(slot, renderPl, activeRects, playerWorldRects, playerRenderRect)) continue;
+        const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
+        if (wa) {
+          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+          respawnedAny = true;
+        }
+      }
+    }
     return respawnedAny;
   }
 
@@ -8326,6 +8512,20 @@ function stepRespawns(nowTs = performance.now()) {
         const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
           enteringDir: spot.enteringDir || 0
         });
+        if (wa) {
+          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+          respawnedAny = true;
+        }
+      }
+    }
+
+    if (allowFixedNpc) {
+      for (const slot of npcFixedSlots) {
+        if (slot.active || slot.key !== state.curKey) continue;
+        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+        if (!shouldNpcRespawn(slot.wa)) continue;
+        if (!canRespawnFixedNpcAt(slot, pl, activeRects, playerWorldRects, playerRenderRect)) continue;
+        const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
         if (wa) {
           activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
           respawnedAny = true;
@@ -8393,14 +8593,31 @@ function stepRespawns(nowTs = performance.now()) {
       }
     }
   }
+
+  if (allowFixedNpc) {
+    for (const slot of npcFixedSlots) {
+      if (slot.active) continue;
+      const rep = visRepByKey.get(slot.key);
+      if (!rep) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      if (!rep.isSelf && Math.random() >= 0.5) continue;
+      if (!shouldNpcRespawn(slot.wa)) continue;
+      if (!canRespawnFixedNpcAt(slot, rep.pl, activeRects, playerWorldRects, playerRenderRect)) continue;
+      const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
+      if (wa) {
+        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+        respawnedAny = true;
+      }
+    }
+  }
   return respawnedAny;
 }
 
 function rerollSpawns() {
   if (!state.rom) return;
-  const can = ScreenEntityPlacer.canRerollMap(
+  const can = state.defeatedActors.size > 0 || state.dyingActors.size > 0 || ScreenEntityPlacer.canRerollMap(
     state.rom, state.profile, state.mapId, getVariant(),
-    state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.animMode
+    state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.actionMode
   );
   if (!can) return;
   state.spawnSeed++;
@@ -8413,7 +8630,8 @@ function rerollSpawns() {
   state.enemyShots = [];
   state.enemyMeleeEffects = [];
   state.playerBlinkUntil = 0;
-  renderMap();
+  if (!scrollAnim) renderDynamicLayer({ full: false });
+  syncControls();
   renderCellInfo();
   renderAreaAnnotationList();
   setStatus(`キャラ配置をリセット・再抽選しました (seed=${state.spawnSeed})`, "ok");
@@ -8746,63 +8964,6 @@ function renderMap(opts = {}) {
     ctx.restore();
   }
 
-  // 可視範囲（スポット表示プレビュー：画面単位表示時のみ 22×22 内で区切り、それ以外は境界をまたいで表示）
-  if (state.sightMode > 0 && state.selectedCell) {
-    const targetPl = findPlacementForCell(geo, state.selectedCell) || geo.placements[0];
-    if (targetPl) {
-      const spans = (geo.mode !== "single")
-        ? MapDataLoader.getSightSpans(state.rom, state.profile, state.sightMode)
-        : null;
-      const mask = (geo.mode === "single")
-        ? MapDataLoader.buildSightMask(state.rom, state.profile, state.sightMode, state.selectedCell.col + 3, state.selectedCell.row + 3)
-        : null;
-      if (mask || spans) {
-        if (!sightMaskCanvas) sightMaskCanvas = document.createElement("canvas");
-        if (sightMaskCanvas.width !== wPx || sightMaskCanvas.height !== hPx) {
-          sightMaskCanvas.width = wPx;
-          sightMaskCanvas.height = hPx;
-        }
-        const mctx = sightMaskCanvas.getContext("2d");
-        mctx.globalCompositeOperation = "source-over";
-        mctx.clearRect(0, 0, wPx, hPx);
-        mctx.fillStyle = "rgba(0,0,0,0.88)";
-        mctx.fillRect(0, 0, wPx, hPx);
-        mctx.globalCompositeOperation = "destination-out";
-
-        const ox = targetPl.cellX * 16;
-        const oy = targetPl.cellY * 16;
-        if (geo.mode === "single" && mask) {
-          for (let r = 0; r < 22; r++) {
-            for (let c = 0; c < 22; c++) {
-              if (mask[r * 22 + c]) mctx.fillRect(ox + c * 16, oy + r * 16, 16, 16);
-            }
-          }
-        } else if (spans) {
-          const pgX = targetPl.cellX + state.selectedCell.col;
-          const pgY = targetPl.cellY + state.selectedCell.row;
-          for (const sp of spans) {
-            const gr = pgY + sp.dy;
-            if (gr < 0 || gr >= geo.totalRows) continue;
-            const gc0 = Math.max(0, pgX + sp.dxStart);
-            const gc1 = Math.min(geo.totalCols, pgX + sp.dxStart + sp.width);
-            if (gc1 > gc0) {
-              mctx.fillRect(gc0 * 16, gr * 16, (gc1 - gc0) * 16, 16);
-            }
-          }
-        }
-        mctx.globalCompositeOperation = "source-over";
-        ctx.drawImage(sightMaskCanvas, 0, 0);
-
-        ctx.save();
-        ctx.strokeStyle = "#30d0ff";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([3, 2]);
-        ctx.strokeRect(ox + state.selectedCell.col * 16 + 0.75, oy + state.selectedCell.row * 16 + 0.75, 30.5, 30.5);
-        ctx.restore();
-      }
-    }
-  }
-
   if (!opts.skipZoom) {
     applyCanvasZoom();
     if (state.renderGeo !== geo) return;
@@ -8889,6 +9050,70 @@ function resolveSpriteMaskAtGlobal(geo, bgDecoded, ent, gx, gy, maskLowerMode) {
     rawR,
     maskSig: hasOcclusion ? `${bgDecoded.gfxBank}:${effL.join(",")}|${effR.join(",")}` : ""
   };
+}
+
+function drawSightOverlay(ctx, geo, vis) {
+  if (state.sightMode <= 0 || !state.selectedCell) return;
+  const targetPl = findPlacementForCell(geo, state.selectedCell) || geo.placements[0];
+  if (!targetPl) return;
+  const spans = (geo.mode !== "single")
+    ? MapDataLoader.getSightSpans(state.rom, state.profile, state.sightMode)
+    : null;
+  const mask = (geo.mode === "single")
+    ? MapDataLoader.buildSightMask(state.rom, state.profile, state.sightMode, state.selectedCell.col + 3, state.selectedCell.row + 3)
+    : null;
+  if (!mask && !spans) return;
+
+  const ox = targetPl.cellX * 16;
+  const oy = targetPl.cellY * 16;
+  const vx0 = vis.x0, vy0 = vis.y0, vx1 = vis.x1, vy1 = vis.y1;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(vx0, vy0, vx1 - vx0, vy1 - vy0);
+
+  const addHoleRect = (x0, y0, x1, y1) => {
+    const cx0 = Math.max(vx0, x0);
+    const cy0 = Math.max(vy0, y0);
+    const cx1 = Math.min(vx1, x1);
+    const cy1 = Math.min(vy1, y1);
+    if (cx1 > cx0 && cy1 > cy0) {
+      ctx.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+    }
+  };
+
+  if (geo.mode === "single" && mask) {
+    for (let r = 0; r < 22; r++) {
+      let c = 0;
+      while (c < 22) {
+        if (!mask[r * 22 + c]) { c++; continue; }
+        const cStart = c;
+        while (c < 22 && mask[r * 22 + c]) c++;
+        addHoleRect(ox + cStart * 16, oy + r * 16, ox + c * 16, oy + (r + 1) * 16);
+      }
+    }
+  } else if (spans) {
+    const pgX = targetPl.cellX + state.selectedCell.col;
+    const pgY = targetPl.cellY + state.selectedCell.row;
+    for (const sp of spans) {
+      const gr = pgY + sp.dy;
+      if (gr < 0 || gr >= geo.totalRows) continue;
+      const gc0 = Math.max(0, pgX + sp.dxStart);
+      const gc1 = Math.min(geo.totalCols, pgX + sp.dxStart + sp.width);
+      if (gc1 > gc0) {
+        addHoleRect(gc0 * 16, gr * 16, gc1 * 16, (gr + 1) * 16);
+      }
+    }
+  }
+
+  ctx.fillStyle = "rgba(0,0,0,0.88)";
+  ctx.fill("evenodd");
+
+  ctx.strokeStyle = "#30d0ff";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([3, 2]);
+  ctx.strokeRect(ox + state.selectedCell.col * 16 + 0.75, oy + state.selectedCell.row * 16 + 0.75, 30.5, 30.5);
+  ctx.restore();
 }
 
 function drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, frameIdx, gx, gy, extraMaskMode = null, maskEnabled = true, blink = false) {
@@ -9193,6 +9418,11 @@ function renderDynamicLayer(opts = {}) {
         drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, hitEnt, 0, he.gx, he.gy, 0xFF);
       }
     }
+  }
+
+  // 2.8 可視範囲（スポット表示プレビュー：動的レイヤで可視領域のみ高速描画）
+  if (state.sightMode > 0) {
+    drawSightOverlay(ctx, geo, vis);
   }
 
   // 3. 注釈オーバーレイ（第2層: クラスタ代表バッジ）
@@ -9595,11 +9825,12 @@ function applyCanvasZoom() {
   const hasCanvas = !!(canvas.width && canvas.height);
   const isSingleWin = isSingleCenterWindowMode() && (canvas.width > 352 || canvas.height > 352);
 
-  // 1×1px 退避によってブラウザが scrollLeft/scrollTop を (0,0) にリセットするため、事前に比率を退避
+  // 1×1px 退避によってブラウザが scrollLeft/scrollTop を (0,0) にリセットするため、事前に比率を退避し進行中イージングを停止
   const prevDispW = parseFloat(canvas.style.width) || 0;
   const prevDispH = parseFloat(canvas.style.height) || 0;
-  const prevScrollL = vp ? vp.scrollLeft : 0;
-  const prevScrollT = vp ? vp.scrollTop : 0;
+  const prevScrollL = vpGlideTarget ? vpGlideTarget.left : (vp ? vp.scrollLeft : 0);
+  const prevScrollT = vpGlideTarget ? vpGlideTarget.top : (vp ? vp.scrollTop : 0);
+  cancelViewportGlide();
 
   // 計測前にオーバーレイと（Fit系・初回未設定時の）キャンバスを一時退避し、
   // 巨大な元サイズや旧カーソル位置によるスクロールバー残存を防ぐ
@@ -10020,7 +10251,6 @@ function focusCellOnMap(key, col, row, plMeta = null, opts = {}) {
 
   const canFastFocus =
     state.viewMode !== "single" &&
-    state.sightMode === 0 &&
     state.renderGeo &&
     !!findPlacementForCell(state.renderGeo, state.selectedCell);
 
@@ -10032,7 +10262,7 @@ function focusCellOnMap(key, col, row, plMeta = null, opts = {}) {
       renderAreaAnnotationList();
     }
     updateHeaderDim(state.renderGeo);
-    if (state.playerMode !== "none") renderDynamicLayer({ full: false });
+    if (state.playerMode !== "none" || state.sightMode > 0) renderDynamicLayer({ full: false });
     updateCellCursors({ restartBlink: true });
     renderCellInfo();
     if (prevKey === key) updateAnnotRowHighlights(true);
@@ -11296,10 +11526,8 @@ function applyGimmickRenderAndFocus(shouldFocus) {
         state.selectedCell = { key: spot.key, col, row };
         state.hoverCell = null;
         syncAndRender();
-        if (!isSameArea && (state.viewMode !== "single" || isSingleCenterWindowMode())) {
+        if (!state.centerScroll && !isSameArea && state.viewMode !== "single") {
           scrollToSelectedScreen();
-        } else {
-          ensureSelectedCellVisible({ instant: isSameArea });
         }
         return;
       }
@@ -11812,11 +12040,9 @@ function moveAdjacentKey(dx, dy, opts = {}) {
     renderMapInfo();
     renderAreaAnnotationList();
     state.playerShots = [];
-    if (state.sightMode > 0) {
-      renderMap();
-    } else if (state.renderGeo) {
+    if (state.renderGeo) {
       updateHeaderDim(state.renderGeo);
-      if (state.playerMode !== "none") renderDynamicLayer({ full: false });
+      if (state.playerMode !== "none" || state.sightMode > 0) renderDynamicLayer({ full: false });
       updateCellCursors({ restartBlink: !instantScroll });
     }
     renderCellInfo();
@@ -11857,12 +12083,8 @@ function moveAdjacentKey(dx, dy, opts = {}) {
     renderMapInfo();
     renderAreaAnnotationList();
     updateHeaderDim(prevGeo);
-    if (state.sightMode > 0) {
-      renderMap();
-    } else {
-      renderDynamicLayer({ full: false });
-      updateCellCursors({ restartBlink: !instantScroll });
-    }
+    renderDynamicLayer({ full: false });
+    updateCellCursors({ restartBlink: !instantScroll });
     renderCellInfo();
     ensureSelectedCellVisible({ instant: instantScroll || !state.useScroll });
     return true;
@@ -11890,13 +12112,13 @@ function moveAdjacentKey(dx, dy, opts = {}) {
     return true;
   }
 
-  if (state.viewMode !== "single" && !isFullLoopMove && state.sightMode === 0 && state.renderGeo) {
+  if (state.viewMode !== "single" && !isFullLoopMove && state.renderGeo) {
     $("selKey").value = String(nextKey);
     updateNavButtons();
     renderMapInfo();
     renderAreaAnnotationList();
     updateHeaderDim(state.renderGeo);
-    if (state.playerMode !== "none") renderDynamicLayer({ full: false });
+    if (state.playerMode !== "none" || state.sightMode > 0) renderDynamicLayer({ full: false });
     updateCellCursors({ restartBlink: !instantScroll });
     renderCellInfo();
     scrollToSelectedScreen(instantScroll);
@@ -12050,8 +12272,9 @@ function ensureSelectedCellVisible(opts = {}) {
   const actorW = (isPlayer ? 2 : 1) * cellW;
   const actorH = (isPlayer ? 2 : 1) * cellH;
 
-  const baseLeft = vp.classList.contains("single-window") ? 0 : 8;
-  const baseTop  = vp.classList.contains("single-window") ? 0 : 8;
+  const stage = $("mapStage");
+  const baseLeft = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetLeft : 8);
+  const baseTop  = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetTop : 8);
 
   const hasMoveDir = (opts.dx !== undefined || opts.dy !== undefined);
   const inAreaCooldown = !!opts.dragCooldownActive;
@@ -12128,8 +12351,9 @@ function ensureSelectedCellVisible(opts = {}) {
 
   const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
   const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
-  const refL = vpGlideTarget ? vpGlideTarget.left : vp.scrollLeft;
-  const refT = vpGlideTarget ? vpGlideTarget.top : vp.scrollTop;
+  const useGlide = !opts.instant && state.useScroll;
+  const refL = (useGlide && vpGlideTarget) ? vpGlideTarget.left : vp.scrollLeft;
+  const refT = (useGlide && vpGlideTarget) ? vpGlideTarget.top : vp.scrollTop;
 
   if (state.centerScroll) {
     const actCenterX = baseLeft + (pl.cellX + state.selectedCell.col) * cellW + actorW * 0.5;
@@ -12137,9 +12361,9 @@ function ensureSelectedCellVisible(opts = {}) {
     const nextL = Math.max(0, Math.min(maxL, Math.round(actCenterX - vp.clientWidth * 0.5)));
     const nextT = Math.max(0, Math.min(maxT, Math.round(actCenterY - vp.clientHeight * 0.5)));
     if (Math.abs(nextL - refL) < 1 && Math.abs(nextT - refT) < 1) {
+      if (!useGlide) cancelViewportGlide();
       return { moved: false, areaTriggered: false, blockedByCooldown: false };
     }
-    const useGlide = !opts.instant && state.useScroll;
     setViewportScroll(nextL, nextT, useGlide);
     return { moved: true, areaTriggered: false, blockedByCooldown: false };
   }
@@ -12156,9 +12380,9 @@ function ensureSelectedCellVisible(opts = {}) {
   );
 
   if (Math.abs(nextL - refL) < 1 && Math.abs(nextT - refT) < 1) {
+    if (!useGlide) cancelViewportGlide();
     return { moved: false, areaTriggered: false, blockedByCooldown };
   }
-  const useGlide = !opts.instant && state.useScroll;
   setViewportScroll(nextL, nextT, useGlide);
   return { moved: true, areaTriggered, blockedByCooldown };
 }
@@ -12180,7 +12404,7 @@ function moveSelectedCell(dx, dy) {
       state.hoverCell = null;
       state.selectedCell = { key: state.curKey, col: nc, row: nr, gx: 0, gy: 0, isLoop: false };
       if (state.sightMode > 0) {
-        renderMap();
+        renderDynamicLayer({ full: false });
       }
       updateCellCursors({ restartBlink: true });
       renderCellInfo();
@@ -12298,8 +12522,8 @@ function moveSelectedCell(dx, dy) {
   if (keyChanged || plChanged || recentered) {
     updateHeaderDim(state.renderGeo || geo);
   }
-  if (state.sightMode > 0) {
-    if (!recentered) renderMap();
+  if (state.sightMode > 0 && !recentered) {
+    renderDynamicLayer({ full: false });
   }
   updateCellCursors({ restartBlink: true });
   renderCellInfo();
@@ -12466,6 +12690,22 @@ function resolvePlayerStepTarget(geo, curPl, baseCol, baseRow, dx, dy, allowHidd
     const lr = gr - nextPl.cellY;
     const nextScr = (geo.screenMap && geo.screenMap.get(nextPl.key)) || loadScreenWithState(state.mapId, nextPl.key);
     return { kind: "cross_pl", pl: nextPl, key: nextPl.key, scr: nextScr, col: lc, row: lr };
+  }
+
+  // overlap === 0 の連結／無限タイリングバッファ（宇宙空間17H等）で自機(2×2)が枠端を越えた場合：
+  // 隣接枠 (curPl.gx + dx, curPl.gy + dy) の反対端へシームレス遷移する
+  if ((geo.overlap || 0) === 0 && (nc < 0 || nc > 20 || nr < 0 || nr > 20)) {
+    const adjPl = geo.placements.find(p => p.gx === curPl.gx + dx && p.gy === curPl.gy + dy && !p.hiddenByMask);
+    if (adjPl) {
+      let lc = baseCol;
+      let lr = baseRow;
+      if (dx > 0) lc = 0;
+      else if (dx < 0) lc = 20;
+      if (dy > 0) lr = 0;
+      else if (dy < 0) lr = 20;
+      const nextScr = (geo.screenMap && geo.screenMap.get(adjPl.key)) || loadScreenWithState(state.mapId, adjPl.key);
+      return { kind: "cross_pl", pl: adjPl, key: adjPl.key, scr: nextScr, col: lc, row: lr };
+    }
   }
 
   // ゲームマップ (unfold) で展開図上は隣接枠がない境界を越えた場合：
@@ -12763,12 +13003,8 @@ function applyUnfoldBoundaryWarp(geo, res) {
     renderAreaAnnotationList();
   }
   updateHeaderDim(geo);
-  if (state.sightMode > 0) {
-    renderMap();
-  } else {
-    renderDynamicLayer({ full: false });
-    updateCellCursors({ restartBlink: true });
-  }
+  renderDynamicLayer({ full: false });
+  updateCellCursors({ restartBlink: true });
   renderCellInfo();
   updateAnnotRowHighlights(true);
   scrollToSelectedScreen(!state.useScroll);
@@ -12874,12 +13110,14 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
   }
 
   const inDir = dirVecToBit(dx, dy);
-  // 攻撃押しっぱなし中（戦士の石連射中含む）は移動せず向きのみ変更
+  // 攻撃押しっぱなし中（戦士の石連射中含む）は移動せず向きのみ変更し、武器出現中なら即座に近接判定
   if (state.playerMode === "attack" && state.playerAtkHeld) {
     if (state.playerDir !== inDir) {
       state.playerDir = inDir;
       syncPlayerBarControls();
+      if (isPlayerAttackingNow()) applyPlayerMeleeHit();
       renderDynamicLayer({ full: false });
+      syncDynamicLoop();
     }
     return false;
   }
@@ -13038,12 +13276,8 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
   if (keyChanged || res.kind === "cross_pl" || isWarp || recentered) {
     updateHeaderDim(state.renderGeo || geo);
   }
-  if (state.sightMode > 0) {
-    if (!recentered) renderMap();
-  } else {
-    if (!recentered) renderDynamicLayer({ full: false });
-    updateCellCursors();
-  }
+  if (!recentered) renderDynamicLayer({ full: false });
+  updateCellCursors();
   renderCellInfo();
   if (!keyChanged) updateAnnotRowHighlights(true);
   if (isWarp) {
@@ -13082,7 +13316,7 @@ function hitActorsInGlobalLine(geo, gCol, gRow, dir, meleeRange) {
     const tx = sx + d.dx * step;
     const ty = sy + d.dy * step;
     for (const a of globalActors) {
-      if (a.entityKind !== "enemy" && a.entityKind !== "npc_random") continue;
+      if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
       if (a.spawnBlinkUntil && a.spawnBlinkUntil > nowAtk) continue;
       if (tx >= a.gx && tx <= a.gx + 1 && ty >= a.gy && ty <= a.gy + a.hCells - 1) {
         if (defeatActor(a)) hitAny = true;
@@ -13098,13 +13332,31 @@ function hitShotActorAtGlobal(geo, sgx, sgy) {
   // 実機バンク13 4458H/4495H/44A4H 準拠: 弾の座標 (sgx, sgy) の1セルのみで敵占有ビットを判定（先着1体）
   const nowShot = performance.now();
   for (const a of globalActors) {
-    if (a.entityKind !== "enemy" && a.entityKind !== "npc_random") continue;
+    if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
     if (a.spawnBlinkUntil && a.spawnBlinkUntil > nowShot) continue;
     if (sgx >= a.gx && sgx <= a.gx + 1 && sgy >= a.gy && sgy <= a.gy + a.hCells - 1) {
       return defeatActor(a);
     }
   }
   return false;
+}
+
+function applyPlayerMeleeHit() {
+  if (!state.rom || state.playerMode !== "attack" || !state.selectedCell) return false;
+  const wEnt = (state.playerWeaponNum > 0 && state.spriteCatalog)
+    ? state.spriteCatalog.getWeapon(state.playerWeaponNum)
+    : null;
+  const wMeta = wEnt && wEnt.weaponMeta;
+  const meleeRange = wMeta ? (wMeta.meleeRange || 0) : 1; // 武器なし(素手)は実機539BH準拠で直接距離1
+  if (meleeRange <= 0) return false;
+  const geo = state.renderGeo || computeRenderGeometry();
+  const pPl = findPlacementForCell(geo, state.selectedCell);
+  if (!pPl) return false;
+  const gCol = pPl.cellX + state.selectedCell.col;
+  const gRow = pPl.cellY + state.selectedCell.row;
+  const hit = hitActorsInGlobalLine(geo, gCol, gRow, state.playerDir, meleeRange);
+  if (hit) renderCellInfo();
+  return hit;
 }
 
 function triggerPlayerAttack() {
@@ -13118,15 +13370,10 @@ function triggerPlayerAttack() {
     ? state.spriteCatalog.getWeapon(state.playerWeaponNum)
     : null;
   const wMeta = wEnt && wEnt.weaponMeta;
-  const meleeRange = wMeta ? (wMeta.meleeRange || 0) : 1; // 武器なし(素手)は実機539BH準拠で直接距離1
   let defeatedAny = false;
 
-  // 1. 近接攻撃の命中判定（実機 4824H 準拠: 幅1セル直線で邪魔なランダムNPC・敵を消去）
-  if (pPl && meleeRange > 0) {
-    const gCol = pPl.cellX + state.selectedCell.col;
-    const gRow = pPl.cellY + state.selectedCell.row;
-    if (hitActorsInGlobalLine(geo, gCol, gRow, state.playerDir, meleeRange)) defeatedAny = true;
-  }
+  // 1. 近接攻撃の命中判定（実機 4824H 準拠: 幅1セル直線で邪魔な敵・NPCを消去）
+  if (applyPlayerMeleeHit()) defeatedAny = true;
 
   // 2. 飛び道具発射（画面単位は現在画面内、それ以外は自機を中心とした1画面[22×22セル]範囲内の弾数で同時発射数を制限）
   if (pPl && wMeta && (wMeta.kind === "ranged" || wMeta.kind === "both")) {
@@ -13350,6 +13597,9 @@ function tickDynamicLoop(now) {
     state.animPhase ^= 1;
     if (state.mapId === 0x1E) dirty = true;
   }
+  if (isPlayerAttackingNow(now) && applyPlayerMeleeHit()) {
+    dirty = true;
+  }
   if (dirty && !scrollAnim) {
     renderDynamicLayer({ full: false });
     if (movedActors || disappearedActors) renderCellInfo();
@@ -13392,15 +13642,13 @@ function syncPlayerBarControls() {
   }
   const btnRsp = $("btnRespawnMode");
   if (btnRsp) {
-    const rspLabels = { none: "なし", enemy: "敵", all: "すべて" };
-    btnRsp.textContent = rspLabels[state.respawnMode] || "敵";
-    btnRsp.classList.toggle("active", state.respawnMode !== "none");
+    const rspOn = (state.respawnMode !== "none");
+    btnRsp.textContent = "出現";
+    btnRsp.classList.toggle("active", rspOn);
     const stopNote = (state.actionMode === "none") ? "（※アクションがなしのため停止中）" : "";
-    btnRsp.title = (state.respawnMode === "all")
-      ? `出現設定: すべて（倒された敵＋ランダムNPCのみリポップ / 外周出現のみ / O・Shift+Oキーで切替）${stopNote}`
-      : ((state.respawnMode === "enemy")
-          ? `出現設定: 敵（倒された出現敵のみリポップ / 外周出現のみ / O・Shift+Oキーで切替）${stopNote}`
-          : "出現設定: なし（自動リポップ停止 / クリックまたはO・Shift+Oキーで なし→敵→すべて を切替）");
+    btnRsp.title = rspOn
+      ? `出現（自動リポップ）: ON（倒された敵・ランダムNPCは外周から、固定NPCは初期位置へ点滅復活 / Oキーで切替）${stopNote}`
+      : "出現（自動リポップ）: OFF（自動リポップ停止 / クリックまたはOキーで切替）";
   }
   $("selPlayerEquip").value = String(state.playerEquipCfg);
   $("selPlayerWeapon").value = String(state.playerWeaponNum);
@@ -13453,8 +13701,9 @@ function scrollToSelectedScreen(instant = false) {
   const vp = $("viewport");
   const scale = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
   if (!scale) return;
-  const baseLeft = vp.classList.contains("single-window") ? 0 : 8;
-  const baseTop  = vp.classList.contains("single-window") ? 0 : 8;
+  const stage = $("mapStage");
+  const baseLeft = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetLeft : 8);
+  const baseTop  = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetTop : 8);
   const halfSpan = (state.playerMode !== "none") ? 1.0 : 0.5;
   const cellCol = state.selectedCell ? state.selectedCell.col : 10;
   const cellRow = state.selectedCell ? state.selectedCell.row : 10;
@@ -13571,9 +13820,12 @@ function syncControls() {
     : (state.npcMode === "fixed" ? "fixed" : "none");
   $("selOvNpc").value = charSelVal;
   $("selOvNpc").classList.toggle("active", charSelVal !== "none");
-  const canReroll = !!(state.rom && ScreenEntityPlacer.canRerollMap(
-    state.rom, state.profile, state.mapId, getVariant(),
-    state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.actionMode
+  const canReroll = !!(state.rom && (
+    state.defeatedActors.size > 0 || state.dyingActors.size > 0 ||
+    ScreenEntityPlacer.canRerollMap(
+      state.rom, state.profile, state.mapId, getVariant(),
+      state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.actionMode
+    )
   ));
   $("btnRerollSpawn").disabled = !canReroll;
   syncPlayerBarControls();
@@ -14145,14 +14397,12 @@ function initUI() {
     cycleActionMode(1);
     e.currentTarget.blur();
   });
-  const RESPAWN_ORDER = ["none", "enemy", "all"];
-  const cycleRespawnMode = (step = 1) => {
-    const idx = RESPAWN_ORDER.indexOf(state.respawnMode);
-    state.respawnMode = RESPAWN_ORDER[(Math.max(0, idx) + step + RESPAWN_ORDER.length) % RESPAWN_ORDER.length];
+  const toggleRespawnMode = () => {
+    state.respawnMode = (state.respawnMode === "none") ? "all" : "none";
     syncControls();
   };
   $("btnRespawnMode").addEventListener("click", e => {
-    cycleRespawnMode(1);
+    toggleRespawnMode();
     e.currentTarget.blur();
   });
   $("selPlayerEquip").addEventListener("change", e => {
@@ -14256,7 +14506,8 @@ function initUI() {
   });
   $("selSight").addEventListener("change", e => {
     state.sightMode = Number(e.target.value);
-    syncAndRender();
+    syncControls();
+    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
     e.target.blur();
   });
 
@@ -14385,12 +14636,8 @@ function initUI() {
     if ((keyChanged || plChanged) && state.renderGeo) {
       updateHeaderDim(state.renderGeo);
     }
-    if (state.sightMode > 0) {
-      renderMap();
-    } else {
-      if (isPlayer) renderDynamicLayer({ full: false });
-      updateCellCursors({ restartBlink: !isCanvasDragging });
-    }
+    if (isPlayer || state.sightMode > 0) renderDynamicLayer({ full: false });
+    updateCellCursors({ restartBlink: !isCanvasDragging });
     renderCellInfo();
     if (!keyChanged) updateAnnotRowHighlights(true);
 
@@ -15147,7 +15394,7 @@ function initUI() {
         if (scrollAnim) {
           keyNav.wasScrollAnim = true;
         } else {
-          keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + (keyNav.areaMod ? TIMER.keyRepeatInitAreaMs : TIMER.keyRepeatInitCellMs));
+          keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + getKeyNavInterval(true));
         }
       } else {
         keyNav.wasScrollAnim = true;
@@ -15207,12 +15454,24 @@ function initUI() {
       }
       return;
     }
+    if (e.key === "f" || e.key === "F") {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (useInfiniteLoopBufferInCenter() && state.viewMode !== "single") {
+          setStatus("無限ループの中央スクロール動作中は Fit / 幅Fit を使用できません。", "");
+          return;
+        }
+        setCanvasZoom(state.zoom === "fit" ? "fit-w" : "fit");
+      }
+      return;
+    }
     if (e.key === "v" || e.key === "V") {
       e.preventDefault();
       if (!e.repeat) {
         const step = e.shiftKey ? -1 : 1;
         state.sightMode = (state.sightMode + step + 4) % 4;
-        syncAndRender();
+        syncControls();
+        if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
       }
       return;
     }
@@ -15334,7 +15593,7 @@ function initUI() {
     if (e.key === "o" || e.key === "O") {
       e.preventDefault();
       if (!e.repeat) {
-        cycleRespawnMode(e.shiftKey ? -1 : 1);
+        toggleRespawnMode();
       }
       return;
     }
