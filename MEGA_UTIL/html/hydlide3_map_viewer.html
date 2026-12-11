@@ -1294,7 +1294,7 @@
             <label class="chk-inline" title="ON: 実機準拠2.5D当たり判定（Shift+カーソルキーで一時的にすり抜け可 / Xキーで切替） / OFF: 常時壁すり抜け自由歩行">
               <input type="checkbox" id="chkPlayerCollision" checked>当たり判定
             </label>
-            <label class="chk-inline" title="ON: 足元左下で階段・出入口・ワープを踏んだ時に自動で移動先へ遷移 / OFF: 遷移せず通知のみ（Space/Enterで手動移動可）">
+            <label class="chk-inline" title="ON: 足元左下で階段・出入口・ワープを踏んだ時に自動で移動先へ遷移 / OFF: 遷移せず通知のみ（Space/Enterで手動移動可 / Jキーで切替）">
               <input type="checkbox" id="chkPlayerAutoWarp" checked>自動遷移
             </label>
           </div>
@@ -6492,106 +6492,150 @@ function getAreaGridPos(key, variant = getVariant()) {
   };
 }
 
-let isCanvasDragging = false;
+// ポインタ・ドラッグ・キーボード連続移動制御モジュール
+const InputCtrl = {
+  KEY_DIR_MAP: { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] },
+  dragging: false,
+  pointer: null,
+  keyNav: { dirs: [], areaMod: false, forceNoClip: false, rafId: null, nextAt: 0, wasScrollAnim: false },
 
-const KEY_DIR_MAP = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1]
-};
+  isDragging() { return this.dragging; },
+  setDragging(v) { this.dragging = !!v; },
+  setPointer(x, y) { this.pointer = { x, y }; },
+  clearPointer() { this.pointer = null; },
+  isDirKey(key) { return !!this.KEY_DIR_MAP[key]; },
 
-const keyNav = {
-  dirs: [],
-  areaMod: false,
-  forceNoClip: false,
-  rafId: null,
-  nextAt: 0,
-  wasScrollAnim: false
-};
+  syncHoverWithPointer() {
+    if (!state.rom || !state.renderGeo || ViewportCtrl.isAnimating() || this.dragging || !this.pointer) return;
+    const canvas = $("mapCanvas");
+    const vp = $("viewport");
+    if (!canvas || !vp) return;
+    const vRect = vp.getBoundingClientRect();
+    const cRect = canvas.getBoundingClientRect();
+    const vl = vRect.left + vp.clientLeft, vt = vRect.top + vp.clientTop;
+    const vr = vl + vp.clientWidth, vb = vt + vp.clientHeight;
+    const { x, y } = this.pointer;
+    const inBounds = (
+      x >= Math.max(vl, cRect.left) && x < Math.min(vr, cRect.right) &&
+      y >= Math.max(vt, cRect.top) && y < Math.min(vb, cRect.bottom)
+    );
+    const hit = inBounds ? hitTestCell(x, y) : null;
+    const prev = state.hoverCell;
+    const same = (hit === prev) || !!(hit && prev &&
+      hit.key === prev.key && hit.col === prev.col && hit.row === prev.row &&
+      hit.gx === prev.gx && hit.gy === prev.gy
+    );
+    if (!same) {
+      state.hoverCell = hit;
+      updateCellCursors();
+      renderCellInfo();
+    }
+  },
 
-function syncKeyNavModifiers(e) {
-  const isPlayer = (state.playerMode !== "none");
-  keyNav.areaMod = isPlayer ? !!e.ctrlKey : !!(e.ctrlKey || e.shiftKey);
-  keyNav.forceNoClip = isPlayer && !!e.shiftKey && !e.ctrlKey;
-}
+  syncKeyModifiers(e) {
+    const isPlayer = (state.playerMode !== "none");
+    this.keyNav.areaMod = isPlayer ? !!e.ctrlKey : !!(e.ctrlKey || e.shiftKey);
+    this.keyNav.forceNoClip = isPlayer && !!e.shiftKey && !e.ctrlKey;
+  },
 
-function stopKeyNavLoop() {
-  if (keyNav.rafId !== null) {
-    cancelAnimationFrame(keyNav.rafId);
-    keyNav.rafId = null;
-  }
-}
+  stopKeyNavLoop() {
+    if (this.keyNav.rafId !== null) {
+      cancelAnimationFrame(this.keyNav.rafId);
+      this.keyNav.rafId = null;
+    }
+  },
 
-function resetKeyNav() {
-  keyNav.dirs.length = 0;
-  keyNav.areaMod = false;
-  keyNav.forceNoClip = false;
-  keyNav.nextAt = 0;
-  keyNav.wasScrollAnim = false;
-  stopKeyNavLoop();
-}
+  resetKeyNav() {
+    const kn = this.keyNav;
+    kn.dirs.length = 0;
+    kn.areaMod = false;
+    kn.forceNoClip = false;
+    kn.nextAt = 0;
+    kn.wasScrollAnim = false;
+    this.stopKeyNavLoop();
+  },
 
-function stepKeyNav(isRepeat) {
-  if (!state.rom || keyNav.dirs.length === 0) return false;
-  const d = KEY_DIR_MAP[keyNav.dirs[keyNav.dirs.length - 1]];
-  if (!d) return false;
-  if (keyNav.areaMod) {
-    return moveAdjacentKey(d[0], d[1], { isRepeat });
-  }
-  if (state.playerMode !== "none") {
-    const alt = (keyNav.dirs.length >= 2) ? KEY_DIR_MAP[keyNav.dirs[keyNav.dirs.length - 2]] : null;
-    return movePlayerStep(d[0], d[1], alt, { forceNoClip: keyNav.forceNoClip });
-  }
-  return moveSelectedCell(d[0], d[1]);
-}
+  applyWarpCooldown(ms = TIMER.boundaryWarpCoolMs) {
+    if (this.keyNav.dirs.length > 0) {
+      this.keyNav.nextAt = Math.max(this.keyNav.nextAt, performance.now() + ms);
+    }
+  },
 
-function getKeyNavInterval(isInitial) {
-  if (keyNav.areaMod) {
-    return isInitial ? TIMER.keyRepeatInitAreaMs : TIMER.keyRepeatAreaMs;
-  }
-  if (keyNav.forceNoClip) {
-    return isInitial ? TIMER.keyRepeatInitCellMs : TIMER.keyRepeatCellMs;
-  }
-  return TIMER.playerMoveStepMs;
-}
+  stepKeyNav(isRepeat) {
+    const kn = this.keyNav;
+    if (!state.rom || kn.dirs.length === 0) return false;
+    const d = this.KEY_DIR_MAP[kn.dirs[kn.dirs.length - 1]];
+    if (!d) return false;
+    if (kn.areaMod) return moveAdjacentKey(d[0], d[1], { isRepeat });
+    if (state.playerMode !== "none") {
+      const alt = (kn.dirs.length >= 2) ? this.KEY_DIR_MAP[kn.dirs[kn.dirs.length - 2]] : null;
+      return movePlayerStep(d[0], d[1], alt, { forceNoClip: kn.forceNoClip });
+    }
+    return moveSelectedCell(d[0], d[1]);
+  },
 
-function tickKeyNav(now) {
-  keyNav.rafId = null;
-  if (!state.rom || keyNav.dirs.length === 0) return;
+  getKeyNavInterval(isInitial) {
+    if (this.keyNav.areaMod) return isInitial ? TIMER.keyRepeatInitAreaMs : TIMER.keyRepeatAreaMs;
+    if (this.keyNav.forceNoClip) return isInitial ? TIMER.keyRepeatInitCellMs : TIMER.keyRepeatCellMs;
+    return TIMER.playerMoveStepMs;
+  },
 
-  if (ViewportCtrl.isAnimating()) {
-    keyNav.wasScrollAnim = true;
-    keyNav.rafId = requestAnimationFrame(tickKeyNav);
-    return;
-  }
-
-  if (keyNav.wasScrollAnim) {
-    keyNav.wasScrollAnim = false;
-    keyNav.nextAt = now + TIMER.keyScrollResumeWaitMs;
-    keyNav.rafId = requestAnimationFrame(tickKeyNav);
-    return;
-  }
-
-  if (now >= keyNav.nextAt) {
-    stepKeyNav(true);
-    if (keyNav.dirs.length === 0) return;
+  tickKeyNav(now) {
+    const kn = this.keyNav;
+    kn.rafId = null;
+    if (!state.rom || kn.dirs.length === 0) return;
     if (ViewportCtrl.isAnimating()) {
-      keyNav.wasScrollAnim = true;
+      kn.wasScrollAnim = true;
+      kn.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
+      return;
+    }
+    if (kn.wasScrollAnim) {
+      kn.wasScrollAnim = false;
+      kn.nextAt = now + TIMER.keyScrollResumeWaitMs;
+      kn.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
+      return;
+    }
+    if (now >= kn.nextAt) {
+      this.stepKeyNav(true);
+      if (kn.dirs.length === 0) return;
+      if (ViewportCtrl.isAnimating()) kn.wasScrollAnim = true;
+      else kn.nextAt = Math.max(kn.nextAt, performance.now() + this.getKeyNavInterval(false));
+    }
+    if (kn.dirs.length > 0) kn.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
+  },
+
+  startKeyNavLoop() {
+    if (this.keyNav.rafId === null && this.keyNav.dirs.length > 0) {
+      this.keyNav.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
+    }
+  },
+
+  onDirKeyDown(e) {
+    this.syncKeyModifiers(e);
+    const kn = this.keyNav;
+    if (e.repeat || kn.dirs.includes(e.key)) return;
+    kn.dirs.push(e.key);
+    if (!ViewportCtrl.isAnimating()) {
+      this.stepKeyNav(false);
+      if (kn.dirs.length === 0) return;
+      if (ViewportCtrl.isAnimating()) kn.wasScrollAnim = true;
+      else kn.nextAt = Math.max(kn.nextAt, performance.now() + this.getKeyNavInterval(true));
     } else {
-      keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + getKeyNavInterval(false));
+      kn.wasScrollAnim = true;
+    }
+    this.startKeyNavLoop();
+  },
+
+  onDirKeyUp(key) {
+    const kn = this.keyNav;
+    const idx = kn.dirs.indexOf(key);
+    if (idx >= 0) kn.dirs.splice(idx, 1);
+    if (kn.dirs.length === 0) {
+      kn.wasScrollAnim = false;
+      this.stopKeyNavLoop();
     }
   }
-  if (keyNav.dirs.length > 0) {
-    keyNav.rafId = requestAnimationFrame(tickKeyNav);
-  }
-}
-
-function startKeyNavLoop() {
-  if (keyNav.rafId === null && keyNav.dirs.length > 0) {
-    keyNav.rafId = requestAnimationFrame(tickKeyNav);
-  }
-}
+};
 
 function isSingleCenterWindowMode() {
   return state.viewMode === "single" && state.centerScroll;
@@ -7125,36 +7169,6 @@ const RenderBuffers = {
     this.staticLayer = null;
   }
 };
-let lastMouseClient = null;
-
-function syncHoverWithPointer() {
-  if (!state.rom || !state.renderGeo || ViewportCtrl.isAnimating() || isCanvasDragging || !lastMouseClient) return;
-  const canvas = $("mapCanvas");
-  const vp = $("viewport");
-  if (!canvas || !vp) return;
-  const vRect = vp.getBoundingClientRect();
-  const cRect = canvas.getBoundingClientRect();
-  const vl = vRect.left + vp.clientLeft;
-  const vt = vRect.top + vp.clientTop;
-  const vr = vl + vp.clientWidth;
-  const vb = vt + vp.clientHeight;
-  const { x, y } = lastMouseClient;
-  const inBounds = (
-    x >= Math.max(vl, cRect.left) && x < Math.min(vr, cRect.right) &&
-    y >= Math.max(vt, cRect.top) && y < Math.min(vb, cRect.bottom)
-  );
-  const hit = inBounds ? hitTestCell(x, y) : null;
-  const prev = state.hoverCell;
-  const same = (hit === prev) || !!(hit && prev &&
-    hit.key === prev.key && hit.col === prev.col && hit.row === prev.row &&
-    hit.gx === prev.gx && hit.gy === prev.gy
-  );
-  if (!same) {
-    state.hoverCell = hit;
-    updateCellCursors();
-    renderCellInfo();
-  }
-}
 
 // ビューポート・スクロール演出・追跡イージング・再中心化制御モジュール
 const ViewportCtrl = {
@@ -7256,11 +7270,11 @@ const ViewportCtrl = {
       this.glideTarget = null;
       this.glideLastTs = 0;
       if (this.onGlideScrollHook) this.onGlideScrollHook(true);
-      syncHoverWithPointer();
+      InputCtrl.syncHoverWithPointer();
       return;
     }
     if (this.onGlideScrollHook) this.onGlideScrollHook(false);
-    syncHoverWithPointer();
+    InputCtrl.syncHoverWithPointer();
     this.glideRafId = requestAnimationFrame(t => this.stepGlide(t));
   },
 
@@ -7279,7 +7293,7 @@ const ViewportCtrl = {
       if (moved) {
         if (state.rom && !this.scrollAnim) renderDynamicLayer({ full: false });
         if (this.onGlideScrollHook) this.onGlideScrollHook(true);
-        syncHoverWithPointer();
+        InputCtrl.syncHoverWithPointer();
       }
       return;
     }
@@ -7693,7 +7707,7 @@ function defeatActor(actor) {
   const btnRr = $("btnRerollSpawn");
   if (btnRr && btnRr.disabled) btnRr.disabled = false;
   const kindLbl = (actor.entityKind === "enemy") ? "敵" : (actor.entityKind === "npc_fixed" ? "固定NPC" : "ランダムNPC");
-  showMapToast(`消去: ${actor.jp} (${kindLbl})`, "event", TIMER.toastDefeatMs);
+  UiToast.show(`消去: ${actor.jp} (${kindLbl})`, "event", TIMER.toastDefeatMs);
   return true;
 }
 
@@ -7854,9 +7868,9 @@ function resolveEnemyShotKindCode(dirIdx, bx, by, pgX, pgY) {
 }
 
 function hitPlayerByEnemy(src, kindLabel, nowTs) {
-  if (nowTs < state.playerBlinkUntil) return;
+  if (!state.playerCollision || nowTs < state.playerBlinkUntil) return;
   state.playerBlinkUntil = nowTs + TIMER.playerHitBlinkMs;
-  showMapToast(`被弾: ${src.jp} の${kindLabel}`, "trap", TIMER.toastActorHitMs);
+  UiToast.show(`被弾: ${src.jp} の${kindLabel}`, "trap", TIMER.toastActorHitMs);
 }
 
 function tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs, loopPlsByKey = null) {
@@ -8018,7 +8032,7 @@ function stepEnemyShots(nowTs) {
   const nextShots = [];
   for (const s of state.enemyShots) {
     // 1. 移動前座標のプレイヤー当たり判定 (6CC5H)
-    if (s.gx >= pgX && s.gx <= pgX + 1 && s.gy >= pgY && s.gy <= pgY + 1) {
+    if (state.playerCollision && s.gx >= pgX && s.gx <= pgX + 1 && s.gy >= pgY && s.gy <= pgY + 1) {
       hitPlayerByEnemy(s, "遠距離攻撃", nowTs);
       continue;
     }
@@ -8062,7 +8076,7 @@ function stepEnemyShots(nowTs) {
     if (CollisionUtil.isShotWall(worldGeo, nx, ny + 1, screenMap)) continue;
 
     // 5. 移動後のプレイヤー・他敵ヒット判定 (6D6DH-6D76H)
-    if (nx >= pgX && nx <= pgX + 1 && ny >= pgY && ny <= pgY + 1) {
+    if (state.playerCollision && nx >= pgX && nx <= pgX + 1 && ny >= pgY && ny <= pgY + 1) {
       hitPlayerByEnemy(s, "遠距離攻撃", nowTs);
       continue;
     }
@@ -10259,7 +10273,7 @@ function updateCellCursors(opts = {}) {
   const showSelCursor = (state.playerMode === "none");
   const shownSel = showSelCursor ? positionCursorEl(selEl, geo, state.selectedCell, scaleX, scaleY) : (selEl.style.display = "none", false);
   if (shownSel) {
-    if (opts.noBlink || isCanvasDragging) {
+    if (opts.noBlink || InputCtrl.isDragging()) {
       selEl.classList.remove("blink");
     } else if (opts.restartBlink) {
       selEl.classList.remove("blink");
@@ -10902,7 +10916,7 @@ function executeJump(jump) {
   if (!land) return;
   if (jump.dir && !isKeepPos) state.playerDir = jump.dir;
   // 転送機などで移動先着地座標の真上に帰還イベントがあるケースで、キー押しっぱなしによる高速往復暴発を防止するため連続移動を停止
-  resetKeyNav();
+  InputCtrl.resetKeyNav();
   selectMap(land.mapId, {
     variantIdx: land.variantIdx,
     key: land.key,
@@ -10920,7 +10934,7 @@ function executeJump(jump) {
 function goJumpBack() {
   if (!state.rom || state.jumpHistory.length === 0) return;
   const prev = state.jumpHistory.pop();
-  resetKeyNav();
+  InputCtrl.resetKeyNav();
   selectMap(prev.mapId, {
     variantIdx: prev.variantIdx,
     key: prev.key,
@@ -11838,7 +11852,7 @@ function focusMapSpawnActor(entry) {
       msg = `現在の配置には ${entry.jp} がいません（Rキー / ↻ で再抽選できます）`;
     }
     setStatus(msg, "");
-    showMapToast(msg, "event", TIMER.toastDefaultMs);
+    UiToast.show(msg, "event", TIMER.toastDefaultMs);
     return;
   }
 
@@ -11884,7 +11898,7 @@ function focusMapSpawnActor(entry) {
   const idxTxt = matches.length > 1 ? ` (${targetIdx + 1}/${matches.length})` : "";
   const autoTxt = displayChanged ? " [キャラ表示自動ON]" : "";
   setStatus(`${target.jp}${idxTxt}: エリア ${hex2(target.homeKey)}H (X=${tCol + 3}, Y=${tRow + 3})${autoTxt}`, "ok");
-  showMapToast(`${target.jp}${idxTxt} (A=${hex2(target.homeKey)}H, X=${tCol + 3}, Y=${tRow + 3})`, target.isNpc ? "actor" : "event", TIMER.toastShortMs);
+  UiToast.show(`${target.jp}${idxTxt} (A=${hex2(target.homeKey)}H, X=${tCol + 3}, Y=${tRow + 3})`, target.isNpc ? "actor" : "event", TIMER.toastShortMs);
 }
 
 function syncEventNavButtons(lot, gimmickKey) {
@@ -12267,7 +12281,7 @@ function setMapVariant(idx) {
   }
   ViewportCtrl.cancelScrollAnim();
   ViewportCtrl.cancelGlide();
-  hideMapToast();
+  UiToast.hide();
   state.hoverCell = null;
   if (areaChanged) {
     state.playerShots = [];
@@ -12362,7 +12376,7 @@ function tryActivateGimmickAt(key, col, row, opts = {}) {
   const finishActivate = () => {
     setGimmickOpen(spec, true, targetAreaKey);
     applyGimmickRenderAndFocus(false);
-    showMapToast(act.toast, "warp", TIMER.toastEventMs);
+    UiToast.show(act.toast, "warp", TIMER.toastEventMs);
     setStatus(act.toast, "ok");
     return true;
   };
@@ -12686,7 +12700,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
       ViewportCtrl.scrollAnim = null;
       renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo, skipZoom: true });
       ensureSelectedCellVisible({ dx, dy, instant: true });
-      syncHoverWithPointer();
+      InputCtrl.syncHoverWithPointer();
       return;
     }
     ViewportCtrl.scrollAnim = { rafId: requestAnimationFrame(tick) };
@@ -13267,7 +13281,7 @@ function handlePlayerStepEvent(mapId, key, scr, col, row, opts = {}) {
   const list = annotData.byCell.get(fIdx) || [];
   if (list.length === 0) {
     if ((mapId === 0x10 || mapId === 0x11 || mapId === 0x12 || mapId === 0x13) && dispR === 0x1E) {
-      showMapToast("雲の切れ目（即死落下） — 足元右下も1EHで即死落下 5149H", "trap", TIMER.toastEventMs);
+      UiToast.show("雲の切れ目（即死落下） — 足元右下も1EHで即死落下 5149H", "trap", TIMER.toastEventMs);
     }
     return false;
   }
@@ -13277,16 +13291,16 @@ function handlePlayerStepEvent(mapId, key, scr, col, row, opts = {}) {
       executeJump(jumpAnnot.jump);
       return true;
     }
-    showMapToast(`${jumpAnnot.title}（Space / Enter で移動）`, "warp", TIMER.toastWarpPromptMs);
+    UiToast.show(`${jumpAnnot.title}（Space / Enter で移動）`, "warp", TIMER.toastWarpPromptMs);
     return false;
   }
   const first = list[0];
   if (first.kind === "足もと" || first.category === "chest") {
-    showMapToast(`足もと: ${first.title}`, "event", TIMER.toastEventMs);
+    UiToast.show(`足もと: ${first.title}`, "event", TIMER.toastEventMs);
   } else if (first.category === "trap" || first.category === "hole") {
-    showMapToast(`${first.title} — ${first.detail.split("\n")[0]}`, "trap", TIMER.toastEventMs);
+    UiToast.show(`${first.title} — ${first.detail.split("\n")[0]}`, "trap", TIMER.toastEventMs);
   } else {
-    showMapToast(`${first.title} — ${first.detail.split("\n")[0]}`, "event", TIMER.toastEventMs);
+    UiToast.show(`${first.title} — ${first.detail.split("\n")[0]}`, "event", TIMER.toastEventMs);
   }
   return false;
 }
@@ -13632,9 +13646,7 @@ function findBoundaryWarpForCell(geo, pl, hitCol, hitRow) {
 
 function applyUnfoldBoundaryWarp(geo, res) {
   if (!res) return false;
-  if (keyNav.dirs.length > 0) {
-    keyNav.nextAt = performance.now() + TIMER.boundaryWarpCoolMs;
-  }
+  InputCtrl.applyWarpCooldown();
   const prevKey = state.curKey;
   state.playerShots = [];
   state.hoverCell = null;
@@ -13659,14 +13671,14 @@ function applyUnfoldBoundaryWarp(geo, res) {
   renderCellInfo();
   updateAnnotRowHighlights(true);
   scrollToSelectedScreen(!state.useScroll);
-  syncHoverWithPointer();
+  InputCtrl.syncHoverWithPointer();
 
   let eventHandled = false;
   if (state.playerMode !== "none" && state.playerCollision) {
     eventHandled = handlePlayerStepEvent(state.mapId, res.key, res.scr, res.col, res.row);
   }
   if (!eventHandled && (state.playerMode === "none" || ((res.scr.effAttr[(res.row + 1) * 22 + res.col] & 0x40) === 0))) {
-    showMapToast(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", TIMER.toastWarpDoneMs);
+    UiToast.show(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", TIMER.toastWarpDoneMs);
   }
   return true;
 }
@@ -13849,7 +13861,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
     syncPlayerBarControls();
     if (dirChanged || shouldAnim) renderDynamicLayer({ full: false });
     if (hitActor && attempt.actor) {
-      showMapToast(`接触: ${attempt.actor.jp} (${attempt.actor.en})`, "actor", TIMER.toastActorHitMs);
+      UiToast.show(`接触: ${attempt.actor.jp} (${attempt.actor.en})`, "actor", TIMER.toastActorHitMs);
     }
     return false;
   }
@@ -13903,9 +13915,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
   const isWarp = (res.kind === "unfold_warp");
   if (isWarp) {
     state.playerShots = [];
-    if (keyNav.dirs.length > 0) {
-      keyNav.nextAt = performance.now() + TIMER.boundaryWarpCoolMs;
-    }
+    InputCtrl.applyWarpCooldown();
   }
   state.selectedCell = {
     key: res.key,
@@ -13943,7 +13953,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
     eventHandled = handlePlayerStepEvent(state.mapId, res.key, res.scr, res.col, res.row);
   }
   if (isWarp && !eventHandled && ((res.scr.effAttr[(res.row + 1) * 22 + res.col] & 0x40) === 0)) {
-    showMapToast(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", TIMER.toastWarpDoneMs);
+    UiToast.show(`境界移動 → ${hex2(res.key)}H (X=${res.col + 3}, Y=${res.row + 3})`, "warp", TIMER.toastWarpDoneMs);
   }
   return true;
 }
@@ -14339,7 +14349,7 @@ function setPlayerMode(nextMode) {
   state.playerAtkUntil = 0;
   state.playerRapidNextAt = 0;
   if (isNone) {
-    hideMapToast();
+    UiToast.hide();
     state.playerShots = [];
     state.enemyShots = [];
     state.enemyMeleeEffects = [];
@@ -14389,7 +14399,7 @@ function scrollToSelectedScreen(instant = false) {
 function resetTransientBattleState() {
   ViewportCtrl.cancelScrollAnim();
   ViewportCtrl.cancelGlide();
-  hideMapToast();
+  UiToast.hide();
   state.hoverCell = null;
   state.playerShots = [];
   state.enemyShots = [];
@@ -14436,7 +14446,7 @@ function selectMap(mapId, opts = {}) {
   if (isSameMap) {
     ViewportCtrl.cancelScrollAnim();
     ViewportCtrl.cancelGlide();
-    hideMapToast();
+    UiToast.hide();
     state.hoverCell = null;
     state.playerShots = [];
     state.enemyShots = [];
@@ -14456,7 +14466,7 @@ function selectMap(mapId, opts = {}) {
 
   syncAndRender();
   scrollToSelectedScreen(true);
-  syncHoverWithPointer();
+  InputCtrl.syncHoverWithPointer();
 }
 
 function toggleSingleViewMode() {
@@ -14620,37 +14630,40 @@ function updateTilesetHeaderBadge() {
   $("tilesetSub").classList.toggle("hidden", isMsx1 || dragChip !== null || pinnedCnt > 0);
 }
 
-let mapToastTimer = null;
+// マップ枠内トースト通知モジュール
+const UiToast = {
+  timer: null,
 
-function hideMapToast() {
-  if (mapToastTimer !== null) {
-    clearTimeout(mapToastTimer);
-    mapToastTimer = null;
-  }
-  const el = $("mapToast");
-  if (el) el.classList.remove("show");
-}
+  hide() {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const el = $("mapToast");
+    if (el) el.classList.remove("show");
+  },
 
-function showMapToast(text, kind = "", durationMs = TIMER.toastDefaultMs) {
-  const el = $("mapToast");
-  if (!el) return;
-  if (mapToastTimer !== null) {
-    clearTimeout(mapToastTimer);
-    mapToastTimer = null;
+  show(text, kind = "", durationMs = TIMER.toastDefaultMs) {
+    const el = $("mapToast");
+    if (!el) return;
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const cls = "map-toast" + (kind ? ` t-${kind}` : "");
+    const isSameShown = el.classList.contains("show") && el.textContent === text && el.className === `${cls} show`;
+    if (!isSameShown) {
+      el.textContent = text;
+      el.className = cls;
+      void el.offsetWidth;
+      el.classList.add("show");
+    }
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      el.classList.remove("show");
+    }, durationMs);
   }
-  const cls = "map-toast" + (kind ? ` t-${kind}` : "");
-  const isSameShown = el.classList.contains("show") && el.textContent === text && el.className === `${cls} show`;
-  if (!isSameShown) {
-    el.textContent = text;
-    el.className = cls;
-    void el.offsetWidth;
-    el.classList.add("show");
-  }
-  mapToastTimer = setTimeout(() => {
-    mapToastTimer = null;
-    el.classList.remove("show");
-  }, durationMs);
-}
+};
 
 function setStatus(text, type = "") {
   const el = $("statusMsg");
@@ -14720,7 +14733,7 @@ function openRomFile(file) {
       ViewportCtrl.cancelScrollAnim();
       ViewportCtrl.cancelGlide();
       SimCtrl.reset();
-      resetKeyNav();
+      InputCtrl.resetKeyNav();
       MapCache.clear("all", { keepPersist: wasLoaded });
       if (!wasLoaded) {
         state.playerShots = [];
@@ -15173,10 +15186,10 @@ function initUI() {
   $("viewport").addEventListener("scroll", () => {
     if (!state.rom || ViewportCtrl.isAnimating()) return;
     if (ViewportCtrl.isGliding()) return;
-    if (isCanvasDragging && ViewportCtrl.onGlideScrollHook) {
+    if (InputCtrl.isDragging() && ViewportCtrl.onGlideScrollHook) {
       ViewportCtrl.onGlideScrollHook(true);
-    } else if (!isCanvasDragging) {
-      syncHoverWithPointer();
+    } else if (!InputCtrl.isDragging()) {
+      InputCtrl.syncHoverWithPointer();
     }
     ViewportCtrl.scheduleScrollRedraw();
   });
@@ -15261,7 +15274,7 @@ function bindMapCanvasDragInput() {
       dragCooldownTimer = null;
       const info = pendingDragScroll;
       pendingDragScroll = null;
-      if (!isCanvasDragging || !state.rom || !state.renderGeo || state.renderGeo.mode === "single") return;
+      if (!InputCtrl.isDragging() || !state.rom || !state.renderGeo || state.renderGeo.mode === "single") return;
       if (dragHasMoved && dragPointer && !ViewportCtrl.isAnimating()) {
         const curHit = hitTestCell(dragPointer.x, dragPointer.y);
         if (curHit) {
@@ -15318,14 +15331,11 @@ function bindMapCanvasDragInput() {
           isLoop: hit.isLoop
         };
     if (isSameHit(state.selectedCell, targetCell)) return;
-    if (isCanvasDragging && !opts.fromScrollSync) dragHasMoved = true;
+    if (InputCtrl.isDragging() && !opts.fromScrollSync) dragHasMoved = true;
     const prevCell = state.selectedCell;
     const prevKey = state.curKey;
     const prevPl = findPlacementForCell(state.renderGeo, prevCell);
     state.selectedCell = targetCell;
-    if (isPlayer) {
-      state.playerShots = [];
-    }
     const nextPl = findPlacementForCell(state.renderGeo, state.selectedCell);
     const keyChanged = (prevKey !== hit.key);
     const plChanged = (prevPl !== nextPl);
@@ -15340,17 +15350,17 @@ function bindMapCanvasDragInput() {
       updateHeaderDim(state.renderGeo);
     }
     if (isPlayer || state.sightMode > 0) renderDynamicLayer({ full: false });
-    updateCellCursors({ restartBlink: !isCanvasDragging });
+    updateCellCursors({ restartBlink: !InputCtrl.isDragging() });
     renderCellInfo();
     if (!keyChanged) updateAnnotRowHighlights(true);
 
     if (!opts.skipEnsureVisible && state.centerScroll && state.renderGeo) {
-      if (!isCanvasDragging) {
+      if (!InputCtrl.isDragging()) {
         ensureSelectedCellVisible({ instant: !state.useScroll });
       }
     } else if (!opts.skipEnsureVisible && state.renderGeo && state.renderGeo.mode !== "single") {
       let mdx, mdy;
-      if (isCanvasDragging && prevPl && nextPl && prevCell) {
+      if (InputCtrl.isDragging() && prevPl && nextPl && prevCell) {
         const pgx = prevPl.cellX + prevCell.col;
         const pgy = prevPl.cellY + prevCell.row;
         const ngx = nextPl.cellX + targetCell.col;
@@ -15360,7 +15370,7 @@ function bindMapCanvasDragInput() {
       }
       const nowTs = performance.now();
       // スクロール最終予測地点におけるマウス下のエリア枠を基準にクールダウンリセットを判定
-      if (!opts.fromScrollSync && isCanvasDragging && dragCooldownPl) {
+      if (!opts.fromScrollSync && InputCtrl.isDragging() && dragCooldownPl) {
         const predictedPl = computePredictedCooldownPl(nextPl);
         if (predictedPl && predictedPl !== dragCooldownPl) {
           dragAreaScrollCoolUntil = 0;
@@ -15369,14 +15379,14 @@ function bindMapCanvasDragInput() {
         }
       }
       const suppressGlideChurn = !!(
-        isCanvasDragging &&
+        InputCtrl.isDragging() &&
         ViewportCtrl.isGliding() &&
         dragScrollAnchor &&
         dragPointer &&
         Math.hypot(dragPointer.x - dragScrollAnchor.x, dragPointer.y - dragScrollAnchor.y) < 8
       );
-      const forceHoldScroll = !!(opts.fromScrollSync && isCanvasDragging);
-      const dragCooldownActive = forceHoldScroll || !!(isCanvasDragging && nowTs < dragAreaScrollCoolUntil);
+      const forceHoldScroll = !!(opts.fromScrollSync && InputCtrl.isDragging());
+      const dragCooldownActive = forceHoldScroll || !!(InputCtrl.isDragging() && nowTs < dragAreaScrollCoolUntil);
       if (suppressGlideChurn && !forceHoldScroll) {
         scheduleDragCooldownRecheck({ dx: mdx, dy: mdy, plChanged }, dragCooldownActive ? null : TIMER.dragGlideSuppressMs);
       } else {
@@ -15390,11 +15400,11 @@ function bindMapCanvasDragInput() {
         if (scrollRes && scrollRes.moved) {
           stopDragCooldownTimer();
           if (dragPointer) dragScrollAnchor = { x: dragPointer.x, y: dragPointer.y };
-          if (isCanvasDragging && (scrollRes.areaTriggered || plChanged)) {
+          if (InputCtrl.isDragging() && (scrollRes.areaTriggered || plChanged)) {
             dragAreaScrollCoolUntil = nowTs + TIMER.dragAreaScrollCoolMs;
             dragCooldownPl = computePredictedCooldownPl(nextPl);
           }
-        } else if (isCanvasDragging && scrollRes && scrollRes.blockedByCooldown) {
+        } else if (InputCtrl.isDragging() && scrollRes && scrollRes.blockedByCooldown) {
           scheduleDragCooldownRecheck({ dx: mdx, dy: mdy, plChanged });
         }
       }
@@ -15406,7 +15416,7 @@ function bindMapCanvasDragInput() {
       const ov = getPlayerOverlapState(state.renderGeo, nextPl, targetCell.key, scr, targetCell.col, targetCell.row);
       if (ov.actors.length > 0) {
         const a = ov.actors[0].actor;
-        showMapToast(`接触: ${a.jp} (${a.en})`, "actor", 1600);
+        UiToast.show(`接触: ${a.jp} (${a.en})`, "actor", TIMER.toastActorHitMs);
       } else {
         handlePlayerStepEvent(state.mapId, targetCell.key, scr, targetCell.col, targetCell.row, { allowAutoWarp: false });
       }
@@ -15430,7 +15440,7 @@ function bindMapCanvasDragInput() {
 
   // イージングスクロール中・完了時の毎フレームでマウス真下のセルへカーソルを追従
   ViewportCtrl.onGlideScrollHook = isDone => {
-    if (!isCanvasDragging || !dragHasMoved || !dragPointer || ViewportCtrl.isAnimating()) return;
+    if (!InputCtrl.isDragging() || !dragHasMoved || !dragPointer || ViewportCtrl.isAnimating()) return;
     const hit = hitTestCell(dragPointer.x, dragPointer.y);
     if (!hit) return;
     state.hoverCell = hit;
@@ -15438,7 +15448,7 @@ function bindMapCanvasDragInput() {
   };
 
   const resetDragState = () => {
-    isCanvasDragging = false;
+    InputCtrl.setDragging(false);
     dragPointer = null;
     dragStartClient = null;
     dragHasMoved = false;
@@ -15529,7 +15539,7 @@ function bindMapCanvasDragInput() {
 
   const processOutDrag = () => {
     outDragTimer = null;
-    if (!isCanvasDragging || !dragPointer) return;
+    if (!InputCtrl.isDragging() || !dragPointer) return;
     const info = getOutDragInfo(dragPointer.x, dragPointer.y);
     if (!info) {
       outDragWasOutside = false;
@@ -15572,7 +15582,7 @@ function bindMapCanvasDragInput() {
 
   const stepAutoScroll = ts => {
     autoScrollRafId = null;
-    if (!isCanvasDragging || !dragPointer || ViewportCtrl.isAnimating()) {
+    if (!InputCtrl.isDragging() || !dragPointer || ViewportCtrl.isAnimating()) {
       autoScrollLastTs = 0;
       return;
     }
@@ -15631,7 +15641,7 @@ function bindMapCanvasDragInput() {
     if (document.activeElement && document.activeElement.tagName === "BUTTON") {
       document.activeElement.blur();
     }
-    lastMouseClient = { x: e.clientX, y: e.clientY };
+    InputCtrl.setPointer(e.clientX, e.clientY);
     const now = performance.now();
     const prevMeta = lastClickMeta;
     const isSameMousePosDbl = !!(
@@ -15646,7 +15656,7 @@ function bindMapCanvasDragInput() {
       lastClickMeta = null;
       return;
     }
-    isCanvasDragging = true;
+    InputCtrl.setDragging(true);
     dragPointer = { x: e.clientX, y: e.clientY };
     dragStartClient = { x: e.clientX, y: e.clientY };
     dragHasMoved = false;
@@ -15674,7 +15684,7 @@ function bindMapCanvasDragInput() {
     updateCellCursors({ noBlink: true });
   });
   window.addEventListener("mouseup", () => {
-    if (!isCanvasDragging) return;
+    if (!InputCtrl.isDragging()) return;
     const moved = dragHasMoved;
     resetDragState();
     updateCellCursors({ restartBlink: true });
@@ -15684,21 +15694,21 @@ function bindMapCanvasDragInput() {
     if (state.centerScroll && !(lastClickMeta && lastClickMeta.canDblClick)) {
       ensureSelectedCellVisible({ instant: !state.useScroll });
     }
-    syncHoverWithPointer();
+    InputCtrl.syncHoverWithPointer();
   });
   window.addEventListener("blur", () => {
-    lastMouseClient = null;
-    if (!isCanvasDragging) return;
+    InputCtrl.clearPointer();
+    if (!InputCtrl.isDragging()) return;
     resetDragState();
     updateCellCursors({ restartBlink: true });
   });
   window.addEventListener("mousemove", e => {
-    lastMouseClient = { x: e.clientX, y: e.clientY };
-    if (!isCanvasDragging) return;
+    InputCtrl.setPointer(e.clientX, e.clientY);
+    if (!InputCtrl.isDragging()) return;
     if (e.buttons !== undefined && !(e.buttons & 1)) {
       resetDragState();
       updateCellCursors({ restartBlink: true });
-      syncHoverWithPointer();
+      InputCtrl.syncHoverWithPointer();
       return;
     }
     dragPointer = { x: e.clientX, y: e.clientY };
@@ -15801,8 +15811,8 @@ function bindMapCanvasDragInput() {
     if (hit) selectCellFromHit(hit);
   });
   mapCanvas.addEventListener("mousemove", e => {
-    lastMouseClient = { x: e.clientX, y: e.clientY };
-    if (ViewportCtrl.isAnimating() || isCanvasDragging) return;
+    InputCtrl.setPointer(e.clientX, e.clientY);
+    if (ViewportCtrl.isAnimating() || InputCtrl.isDragging()) return;
     const hit = hitTestCell(e.clientX, e.clientY);
     const changed = (!hit !== !state.hoverCell) || (hit && state.hoverCell && !isSameHit(hit, state.hoverCell));
     if (changed) {
@@ -15812,9 +15822,9 @@ function bindMapCanvasDragInput() {
     }
   });
   mapCanvas.addEventListener("mouseleave", () => {
-    lastMouseClient = null;
+    InputCtrl.clearPointer();
     if (ViewportCtrl.isAnimating()) return;
-    if (!isCanvasDragging && state.hoverCell) {
+    if (!InputCtrl.isDragging() && state.hoverCell) {
       state.hoverCell = null;
       updateCellCursors();
       renderCellInfo();
@@ -16005,7 +16015,7 @@ function bindMapMiddleScrollInput() {
     ) {
       toggleSingleViewMode();
     }
-    syncHoverWithPointer();
+    InputCtrl.syncHoverWithPointer();
   };
   window.addEventListener("mouseup", endMidScroll);
   window.addEventListener("blur", () => endMidScroll(null));
@@ -16056,7 +16066,7 @@ function bindMapRightPanInput() {
     }, 50);
     document.body.style.cursor = "";
     mapCanvas.style.cursor = "";
-    syncHoverWithPointer();
+    InputCtrl.syncHoverWithPointer();
   };
   window.addEventListener("mouseup", endRightPan);
   window.addEventListener("blur", () => endRightPan(null));
@@ -16330,31 +16340,16 @@ function bindKeyboardInput() {
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
     if (e.key === "Control" || e.key === "Shift") {
-      syncKeyNavModifiers(e);
+      InputCtrl.syncKeyModifiers(e);
       return;
     }
     if (e.metaKey || e.altKey) return;
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-    if (KEY_DIR_MAP[e.key]) {
+    if (InputCtrl.isDirKey(e.key)) {
       e.preventDefault();
-      syncKeyNavModifiers(e);
-      // OS のキーリピート発火は無視し、押下状態＋rAF ループで1ステップ完了ごとに制御する
-      if (e.repeat || keyNav.dirs.includes(e.key)) return;
-      keyNav.dirs.push(e.key);
-      if (!ViewportCtrl.isAnimating()) {
-        stepKeyNav(false);
-        if (keyNav.dirs.length === 0) return;
-        if (ViewportCtrl.isAnimating()) {
-          keyNav.wasScrollAnim = true;
-        } else {
-          keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + getKeyNavInterval(true));
-        }
-      } else {
-        keyNav.wasScrollAnim = true;
-      }
-      startKeyNavLoop();
+      InputCtrl.onDirKeyDown(e);
       return;
     }
 
@@ -16463,7 +16458,18 @@ function bindKeyboardInput() {
         if (!e.repeat) {
           state.playerCollision = !state.playerCollision;
           syncPlayerBarControls();
-          showMapToast(`当たり判定: ${state.playerCollision ? "ON" : "OFF"}`, state.playerCollision ? "warp" : "event", TIMER.toastShortMs);
+          UiToast.show(`当たり判定: ${state.playerCollision ? "ON" : "OFF"}`, state.playerCollision ? "warp" : "event", TIMER.toastShortMs);
+        }
+      }
+      return;
+    }
+    if (e.key === "j" || e.key === "J") {
+      if (state.playerMode !== "none") {
+        e.preventDefault();
+        if (!e.repeat) {
+          state.playerAutoWarp = !state.playerAutoWarp;
+          syncPlayerBarControls();
+          UiToast.show(`自動遷移: ${state.playerAutoWarp ? "ON" : "OFF"}`, state.playerAutoWarp ? "warp" : "event", TIMER.toastShortMs);
         }
       }
       return;
@@ -16616,25 +16622,20 @@ function bindKeyboardInput() {
   };
   document.addEventListener("keyup", e => {
     if (e.key === "Control" || e.key === "Shift") {
-      syncKeyNavModifiers(e);
+      InputCtrl.syncKeyModifiers(e);
       return;
     }
     if (e.key === "z" || e.key === "Z" || e.key === " " || e.code === "Space") {
       releaseAtkHold();
       return;
     }
-    if (KEY_DIR_MAP[e.key]) {
-      const idx = keyNav.dirs.indexOf(e.key);
-      if (idx >= 0) keyNav.dirs.splice(idx, 1);
-      if (keyNav.dirs.length === 0) {
-        keyNav.wasScrollAnim = false;
-        stopKeyNavLoop();
-      }
+    if (InputCtrl.isDirKey(e.key)) {
+      InputCtrl.onDirKeyUp(e.key);
     }
   });
-  window.addEventListener("blur", () => { resetKeyNav(); releaseAtkHold(); });
+  window.addEventListener("blur", () => { InputCtrl.resetKeyNav(); releaseAtkHold(); });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { resetKeyNav(); releaseAtkHold(); }
+    if (document.hidden) { InputCtrl.resetKeyNav(); releaseAtkHold(); }
   });
 
 }
