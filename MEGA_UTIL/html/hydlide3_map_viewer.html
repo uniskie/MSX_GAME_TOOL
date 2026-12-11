@@ -14460,6 +14460,176 @@ function openRomFile(file) {
  * 9. 初期化・イベント接続
  * ============================================================================ */
 
+function switchToMultiMode(targetMode) {
+  if (state.viewMode === targetMode) return;
+  if (targetMode === "unfold" && !canUseUnfoldMap()) return;
+  const fromSingle = (state.viewMode === "single");
+  state.viewMode = targetMode;
+  state.prevMultiMode = targetMode;
+  if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
+    state.zoom = state.prevMultiZoom;
+  }
+  state.prevMultiZoom = null;
+  centerLoopOriginOnKey(state.curKey);
+  syncAnnotScopeForViewMode();
+  syncAndRender();
+  scrollToSelectedScreen(true);
+}
+
+function toggleMultiViewMode() {
+  if (!state.rom) return;
+  if (state.viewMode === "unfold") {
+    switchToMultiMode("full");
+  } else if (state.viewMode === "full") {
+    if (!canUseUnfoldMap()) {
+      setStatus("このマップはゲームマップ展開に非対応のため、全体RAWのまま維持します。", "");
+      return;
+    }
+    switchToMultiMode("unfold");
+  } else {
+    if (state.prevMultiMode === "unfold" || !canUseUnfoldMap()) {
+      switchToMultiMode("full");
+    } else {
+      switchToMultiMode("unfold");
+    }
+  }
+}
+
+function toggleCenterScroll() {
+  state.centerScroll = !state.centerScroll;
+  if (!state.rom) {
+    syncControls();
+    return;
+  }
+  if (state.viewMode === "single" || useInfiniteLoopBufferInCenter() || isInfiniteLoopMapForCenter() || (state.viewMode === "full" && canUseLoopMap())) {
+    if (state.selectedCell) {
+      delete state.selectedCell.gx;
+      delete state.selectedCell.gy;
+    }
+    centerLoopOriginOnKey(state.curKey);
+    syncAndRender();
+    ensureSelectedCellVisible({ instant: true });
+    return;
+  }
+  syncControls();
+  if (state.centerScroll) {
+    ensureSelectedCellVisible();
+  }
+}
+
+function setCanvasZoom(nextZoom) {
+  state.zoom = nextZoom;
+  syncControls();
+  if (useInfiniteLoopBufferInCenter()) {
+    renderMap();
+    ensureSelectedCellVisible({ instant: true });
+    return;
+  }
+  applyCanvasZoom();
+  scrollToSelectedScreen(true);
+}
+
+function stepCanvasZoom(dir) {
+  if (!state.rom) return;
+  const { canvas, vp, scaleX: curScale } = getCanvasMetrics();
+  const vpWrap = vp ? vp.parentElement : null;
+  if (!canvas || !vp || !canvas.width || !canvas.height) return;
+  const isInfOrSingleWin = useInfiniteLoopBufferInCenter() || isSingleCenterWindowMode();
+  const { refW, refH } = isInfOrSingleWin ? getFitReferenceSize() : { refW: canvas.width, refH: canvas.height };
+  const availW = Math.max(200, (vpWrap ? vpWrap.clientWidth : vp.clientWidth) - 20);
+  const availH = Math.max(200, (vpWrap ? vpWrap.clientHeight : vp.clientHeight) - 20);
+  const fitScale = Math.min(availW / refW, availH / refH);
+
+  const candidates = [
+    { zoom: "fit",  scale: fitScale },
+    { zoom: "0.25", scale: 0.25 },
+    { zoom: "0.5",  scale: 0.5 },
+    { zoom: "1",    scale: 1 },
+    { zoom: "2",    scale: 2 },
+    { zoom: "3",    scale: 3 },
+    { zoom: "4",    scale: 4 }
+  ].sort((a, b) => (a.scale - b.scale) || (a.zoom === "fit" ? -1 : 1));
+
+  const curIdx = candidates.findIndex(c => c.zoom === state.zoom);
+  let next = null;
+  if (curIdx >= 0) {
+    const nextIdx = curIdx + (dir > 0 ? 1 : -1);
+    if (nextIdx >= 0 && nextIdx < candidates.length) {
+      next = candidates[nextIdx];
+    }
+  } else if (dir > 0) {
+    next = candidates.find(c => c.scale > curScale);
+  } else {
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      if (candidates[i].scale < curScale) {
+        next = candidates[i];
+        break;
+      }
+    }
+  }
+  if (next) setCanvasZoom(next.zoom);
+}
+
+function setCharDisplayMode(v) {
+  if (v === "all") {
+    state.npcMode = "all";
+    state.ovEnemy = true;
+  } else if (v === "fixed") {
+    state.npcMode = "fixed";
+    state.ovEnemy = false;
+  } else {
+    state.npcMode = "none";
+    state.ovEnemy = false;
+  }
+  clearMapCaches("entities");
+  syncAndRender();
+}
+
+const ACTION_ORDER = ["none", "move", "attack"];
+
+function setActionMode(nextMode) {
+  if (state.actionMode === nextMode) return;
+  state.actionMode = nextMode;
+  if (nextMode !== "attack") {
+    state.enemyShots = [];
+    state.enemyMeleeEffects = [];
+    state.playerBlinkUntil = 0;
+    if (state.rom) {
+      const { worldActors } = getWorldEntitiesCached();
+      for (const wa of worldActors) {
+        wa.atkState = 0;
+        wa.atkPoseUntil = 0;
+      }
+    }
+  }
+  if (nextMode === "none") {
+    state.animPhase = 0;
+    state.spawnBlinkMaxUntil = 0;
+    if (state.rom) {
+      const { worldActors } = getWorldEntitiesCached();
+      for (const wa of worldActors) wa.spawnBlinkUntil = 0;
+    }
+    resetWorldActorPositions();
+  }
+  syncControls();
+  syncDynamicLoop();
+  if (state.rom && !scrollAnim) {
+    renderDynamicLayer({ full: false });
+    renderCellInfo();
+  }
+}
+
+function cycleActionMode(step = 1) {
+  const idx = ACTION_ORDER.indexOf(state.actionMode);
+  const next = ACTION_ORDER[(Math.max(0, idx) + step + ACTION_ORDER.length) % ACTION_ORDER.length];
+  setActionMode(next);
+}
+
+function toggleRespawnMode() {
+  state.respawnMode = (state.respawnMode === "none") ? "all" : "none";
+  syncControls();
+}
+
 function initUI() {
   initTheme();
 
@@ -14531,68 +14701,12 @@ function initUI() {
     syncAndRender();
     ensureSelectedCellVisible();
   });
-  const switchToMultiMode = targetMode => {
-    if (state.viewMode === targetMode) return;
-    if (targetMode === "unfold" && !canUseUnfoldMap()) return;
-    const fromSingle = (state.viewMode === "single");
-    state.viewMode = targetMode;
-    state.prevMultiMode = targetMode;
-    if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
-      state.zoom = state.prevMultiZoom;
-    }
-    state.prevMultiZoom = null;
-    centerLoopOriginOnKey(state.curKey);
-    syncAnnotScopeForViewMode();
-    syncAndRender();
-    scrollToSelectedScreen(true);
-  };
-  const switchToFullMode = () => switchToMultiMode("full");
-  const switchToUnfoldMode = () => switchToMultiMode("unfold");
-  const toggleMultiViewMode = () => {
-    if (!state.rom) return;
-    if (state.viewMode === "unfold") {
-      switchToFullMode();
-    } else if (state.viewMode === "full") {
-      if (!canUseUnfoldMap()) {
-        setStatus("このマップはゲームマップ展開に非対応のため、全体RAWのまま維持します。", "");
-        return;
-      }
-      switchToUnfoldMode();
-    } else {
-      if (state.prevMultiMode === "unfold" || !canUseUnfoldMap()) {
-        switchToFullMode();
-      } else {
-        switchToUnfoldMode();
-      }
-    }
-  };
-  $("btnModeFull").addEventListener("click", switchToFullMode);
-  $("btnModeUnfold").addEventListener("click", switchToUnfoldMode);
+  $("btnModeFull").addEventListener("click", () => switchToMultiMode("full"));
+  $("btnModeUnfold").addEventListener("click", () => switchToMultiMode("unfold"));
   $("btnScrollAnim").addEventListener("click", () => {
     state.useScroll = !state.useScroll;
     syncControls();
   });
-  const toggleCenterScroll = () => {
-    state.centerScroll = !state.centerScroll;
-    if (!state.rom) {
-      syncControls();
-      return;
-    }
-    if (state.viewMode === "single" || useInfiniteLoopBufferInCenter() || isInfiniteLoopMapForCenter() || (state.viewMode === "full" && canUseLoopMap())) {
-      if (state.selectedCell) {
-        delete state.selectedCell.gx;
-        delete state.selectedCell.gy;
-      }
-      centerLoopOriginOnKey(state.curKey);
-      syncAndRender();
-      ensureSelectedCellVisible({ instant: true });
-      return;
-    }
-    syncControls();
-    if (state.centerScroll) {
-      ensureSelectedCellVisible();
-    }
-  };
   $("btnCenterScroll").addEventListener("click", toggleCenterScroll);
 
   // エリア選択・隣接移動
@@ -14613,59 +14727,6 @@ function initUI() {
   $("btnNavD").addEventListener("click", () => moveAdjacentKey(0, 1));
 
   // 倍率
-  const setCanvasZoom = nextZoom => {
-    state.zoom = nextZoom;
-    syncControls();
-    if (useInfiniteLoopBufferInCenter()) {
-      renderMap();
-      ensureSelectedCellVisible({ instant: true });
-      return;
-    }
-    applyCanvasZoom();
-    scrollToSelectedScreen(true);
-  };
-
-  const stepCanvasZoom = dir => {
-    if (!state.rom) return;
-    const { canvas, vp, scaleX: curScale } = getCanvasMetrics();
-    const vpWrap = vp ? vp.parentElement : null;
-    if (!canvas || !vp || !canvas.width || !canvas.height) return;
-    const isInfOrSingleWin = useInfiniteLoopBufferInCenter() || isSingleCenterWindowMode();
-    const { refW, refH } = isInfOrSingleWin ? getFitReferenceSize() : { refW: canvas.width, refH: canvas.height };
-    const availW = Math.max(200, (vpWrap ? vpWrap.clientWidth : vp.clientWidth) - 20);
-    const availH = Math.max(200, (vpWrap ? vpWrap.clientHeight : vp.clientHeight) - 20);
-    const fitScale = Math.min(availW / refW, availH / refH);
-
-    const candidates = [
-      { zoom: "fit",  scale: fitScale },
-      { zoom: "0.25", scale: 0.25 },
-      { zoom: "0.5",  scale: 0.5 },
-      { zoom: "1",    scale: 1 },
-      { zoom: "2",    scale: 2 },
-      { zoom: "3",    scale: 3 },
-      { zoom: "4",    scale: 4 }
-    ].sort((a, b) => (a.scale - b.scale) || (a.zoom === "fit" ? -1 : 1));
-
-    const curIdx = candidates.findIndex(c => c.zoom === state.zoom);
-    let next = null;
-    if (curIdx >= 0) {
-      const nextIdx = curIdx + (dir > 0 ? 1 : -1);
-      if (nextIdx >= 0 && nextIdx < candidates.length) {
-        next = candidates[nextIdx];
-      }
-    } else if (dir > 0) {
-      next = candidates.find(c => c.scale > curScale);
-    } else {
-      for (let i = candidates.length - 1; i >= 0; i--) {
-        if (candidates[i].scale < curScale) {
-          next = candidates[i];
-          break;
-        }
-      }
-    }
-    if (next) setCanvasZoom(next.zoom);
-  };
-
   document.querySelectorAll("#zoomSeg button").forEach(btn => {
     btn.addEventListener("click", () => setCanvasZoom(btn.dataset.zoom));
   });
@@ -14686,20 +14747,6 @@ function initUI() {
   $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRender(); });
   $("btnOvAnnot").addEventListener("click", () => { state.ovAnnot = !state.ovAnnot; syncAndRender(); });
   $("btnOvSprite").addEventListener("click", () => { state.ovSprite = !state.ovSprite; syncAndRender(); });
-  const setCharDisplayMode = v => {
-    if (v === "all") {
-      state.npcMode = "all";
-      state.ovEnemy = true;
-    } else if (v === "fixed") {
-      state.npcMode = "fixed";
-      state.ovEnemy = false;
-    } else {
-      state.npcMode = "none";
-      state.ovEnemy = false;
-    }
-    clearMapCaches("entities");
-    syncAndRender();
-  };
   $("selOvNpc").addEventListener("change", e => {
     setCharDisplayMode(e.target.value);
     e.target.blur();
@@ -14712,51 +14759,10 @@ function initUI() {
     e.currentTarget.blur();
     setPlayerMode(state.playerMode === "none" ? "attack" : "none");
   });
-  const ACTION_ORDER = ["none", "move", "attack"];
-  const setActionMode = nextMode => {
-    if (state.actionMode === nextMode) return;
-    state.actionMode = nextMode;
-    if (nextMode !== "attack") {
-      state.enemyShots = [];
-      state.enemyMeleeEffects = [];
-      state.playerBlinkUntil = 0;
-      if (state.rom) {
-        const { worldActors } = getWorldEntitiesCached();
-        for (const wa of worldActors) {
-          wa.atkState = 0;
-          wa.atkPoseUntil = 0;
-        }
-      }
-    }
-    if (nextMode === "none") {
-      state.animPhase = 0;
-      state.spawnBlinkMaxUntil = 0;
-      if (state.rom) {
-        const { worldActors } = getWorldEntitiesCached();
-        for (const wa of worldActors) wa.spawnBlinkUntil = 0;
-      }
-      resetWorldActorPositions();
-    }
-    syncControls();
-    syncDynamicLoop();
-    if (state.rom && !scrollAnim) {
-      renderDynamicLayer({ full: false });
-      renderCellInfo();
-    }
-  };
-  const cycleActionMode = (step = 1) => {
-    const idx = ACTION_ORDER.indexOf(state.actionMode);
-    const next = ACTION_ORDER[(Math.max(0, idx) + step + ACTION_ORDER.length) % ACTION_ORDER.length];
-    setActionMode(next);
-  };
   $("btnActionMode").addEventListener("click", e => {
     cycleActionMode(1);
     e.currentTarget.blur();
   });
-  const toggleRespawnMode = () => {
-    state.respawnMode = (state.respawnMode === "none") ? "all" : "none";
-    syncControls();
-  };
   $("btnRespawnMode").addEventListener("click", e => {
     toggleRespawnMode();
     e.currentTarget.blur();
@@ -14868,7 +14874,18 @@ function initUI() {
     e.target.blur();
   });
 
-  // マップキャンバス操作（ホバー・ドラッグ追従・クリック・ダブルクリック）
+  bindMapCanvasDragInput();
+  bindMapMiddleScrollInput();
+  bindMapRightPanInput();
+  bindMapWheelZoomInput();
+  bindTilesetInput();
+  bindAnnotAndResizeControls();
+  bindKeyboardInput();
+  bindFileDropInput();
+}
+
+// マップキャンバス操作（ホバー・ドラッグ追従・クリック・ダブルクリック）
+function bindMapCanvasDragInput() {
   const mapCanvas = $("mapCanvas");
 
   const isSameHit = (a, b) => !!(a && b &&
@@ -15507,262 +15524,268 @@ function initUI() {
     }
   });
 
-  // 中ボタン（スクロールボタン）操作：短押しで表示モード切替 / ドラッグ・長押しで速度指定スクロール
-  {
-    const vpEl = $("viewport");
-    const MID_DEADZONE_PX = 5;
-    const MID_MAX_SPEED = 2200;
-    const midAnchorEl = document.createElement("div");
-    midAnchorEl.style.cssText =
-      "position:fixed;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;" +
-      "border:2px solid rgba(255,255,255,0.92);background:rgba(0,14,88,0.72);" +
-      "box-shadow:0 0 0 1px rgba(0,0,0,0.85);pointer-events:none;z-index:9999;display:none;";
-    midAnchorEl.innerHTML =
-      '<div style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#30d0ff;"></div>';
-    document.body.appendChild(midAnchorEl);
+}
 
-    let midScrollState = null;
-    let midHoldTimer = null;
-    let midRafId = null;
+// 中ボタン（スクロールボタン）操作：短押しで表示モード切替 / ドラッグ・長押しで速度指定スクロール
+function bindMapMiddleScrollInput() {
+  const mapCanvas = $("mapCanvas");
+  const vpEl = $("viewport");
+  const MID_DEADZONE_PX = 5;
+  const MID_MAX_SPEED = 2200;
+  const midAnchorEl = document.createElement("div");
+  midAnchorEl.style.cssText =
+    "position:fixed;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;" +
+    "border:2px solid rgba(255,255,255,0.92);background:rgba(0,14,88,0.72);" +
+    "box-shadow:0 0 0 1px rgba(0,0,0,0.85);pointer-events:none;z-index:9999;display:none;";
+  midAnchorEl.innerHTML =
+    '<div style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#30d0ff;"></div>';
+  document.body.appendChild(midAnchorEl);
 
-    const calcAxisSpeed = delta => {
-      const abs = Math.abs(delta);
-      if (abs <= MID_DEADZONE_PX) return 0;
-      const eff = abs - MID_DEADZONE_PX;
-      const spd = Math.min(MID_MAX_SPEED, eff * 3.5 + eff * eff * 0.04);
-      return delta < 0 ? -spd : spd;
-    };
+  let midScrollState = null;
+  let midHoldTimer = null;
+  let midRafId = null;
 
-    const pickScrollCursor = (vx, vy) => {
-      if (vx === 0 && vy === 0) return "all-scroll";
-      if (vx !== 0 && vy === 0) return vx > 0 ? "e-resize" : "w-resize";
-      if (vx === 0 && vy !== 0) return vy > 0 ? "s-resize" : "n-resize";
-      if (vx > 0 && vy > 0) return "se-resize";
-      if (vx < 0 && vy < 0) return "nw-resize";
-      return vx > 0 ? "ne-resize" : "sw-resize";
-    };
+  const calcAxisSpeed = delta => {
+    const abs = Math.abs(delta);
+    if (abs <= MID_DEADZONE_PX) return 0;
+    const eff = abs - MID_DEADZONE_PX;
+    const spd = Math.min(MID_MAX_SPEED, eff * 3.5 + eff * eff * 0.04);
+    return delta < 0 ? -spd : spd;
+  };
 
-    const showMidAnchor = st => {
-      if (st.anchorShown) return;
-      st.anchorShown = true;
-      midAnchorEl.style.left = st.originX + "px";
-      midAnchorEl.style.top = st.originY + "px";
-      midAnchorEl.style.display = "block";
-    };
+  const pickScrollCursor = (vx, vy) => {
+    if (vx === 0 && vy === 0) return "all-scroll";
+    if (vx !== 0 && vy === 0) return vx > 0 ? "e-resize" : "w-resize";
+    if (vx === 0 && vy !== 0) return vy > 0 ? "s-resize" : "n-resize";
+    if (vx > 0 && vy > 0) return "se-resize";
+    if (vx < 0 && vy < 0) return "nw-resize";
+    return vx > 0 ? "ne-resize" : "sw-resize";
+  };
 
-    const stepMidScroll = ts => {
-      midRafId = null;
-      const st = midScrollState;
-      if (!st) return;
-      const dtSec = st.lastTs
-        ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - st.lastTs)) / 1000
-        : TIMER.rafDtDefaultMs / 1000;
-      st.lastTs = ts;
+  const showMidAnchor = st => {
+    if (st.anchorShown) return;
+    st.anchorShown = true;
+    midAnchorEl.style.left = st.originX + "px";
+    midAnchorEl.style.top = st.originY + "px";
+    midAnchorEl.style.display = "block";
+  };
 
-      const vx = calcAxisSpeed(st.curX - st.originX);
-      const vy = calcAxisSpeed(st.curY - st.originY);
-      const curName = pickScrollCursor(vx, vy);
-      document.body.style.cursor = curName;
-      mapCanvas.style.cursor = curName;
+  const stepMidScroll = ts => {
+    midRafId = null;
+    const st = midScrollState;
+    if (!st) return;
+    const dtSec = st.lastTs
+      ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - st.lastTs)) / 1000
+      : TIMER.rafDtDefaultMs / 1000;
+    st.lastTs = ts;
 
-      if (vx !== 0 || vy !== 0) {
-        const maxL = Math.max(0, vpEl.scrollWidth - vpEl.clientWidth);
-        const maxT = Math.max(0, vpEl.scrollHeight - vpEl.clientHeight);
-        st.scrollL = Math.max(0, Math.min(maxL, st.scrollL + vx * dtSec));
-        st.scrollT = Math.max(0, Math.min(maxT, st.scrollT + vy * dtSec));
-        vpEl.scrollLeft = Math.round(st.scrollL);
-        vpEl.scrollTop = Math.round(st.scrollT);
-      }
+    const vx = calcAxisSpeed(st.curX - st.originX);
+    const vy = calcAxisSpeed(st.curY - st.originY);
+    const curName = pickScrollCursor(vx, vy);
+    document.body.style.cursor = curName;
+    mapCanvas.style.cursor = curName;
+
+    if (vx !== 0 || vy !== 0) {
+      const maxL = Math.max(0, vpEl.scrollWidth - vpEl.clientWidth);
+      const maxT = Math.max(0, vpEl.scrollHeight - vpEl.clientHeight);
+      st.scrollL = Math.max(0, Math.min(maxL, st.scrollL + vx * dtSec));
+      st.scrollT = Math.max(0, Math.min(maxT, st.scrollT + vy * dtSec));
+      vpEl.scrollLeft = Math.round(st.scrollL);
+      vpEl.scrollTop = Math.round(st.scrollT);
+    }
+    midRafId = requestAnimationFrame(stepMidScroll);
+  };
+
+  const startMidScrollLoop = st => {
+    showMidAnchor(st);
+    if (midRafId === null) {
+      st.lastTs = 0;
+      st.scrollL = vpEl.scrollLeft;
+      st.scrollT = vpEl.scrollTop;
       midRafId = requestAnimationFrame(stepMidScroll);
-    };
+    }
+  };
 
-    const startMidScrollLoop = st => {
-      showMidAnchor(st);
-      if (midRafId === null) {
-        st.lastTs = 0;
-        st.scrollL = vpEl.scrollLeft;
-        st.scrollT = vpEl.scrollTop;
-        midRafId = requestAnimationFrame(stepMidScroll);
-      }
+  vpEl.addEventListener("mousedown", e => {
+    if (e.button !== 1 || !state.rom) return;
+    e.preventDefault();
+    cancelViewportGlide();
+    if (midHoldTimer !== null) {
+      clearTimeout(midHoldTimer);
+      midHoldTimer = null;
+    }
+    const st = {
+      originX: e.clientX,
+      originY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      scrollL: vpEl.scrollLeft,
+      scrollT: vpEl.scrollTop,
+      downAt: performance.now(),
+      moved: false,
+      anchorShown: false,
+      lastTs: 0,
+      onCanvas: (e.target === mapCanvas)
     };
+    midScrollState = st;
+    midHoldTimer = setTimeout(() => {
+      midHoldTimer = null;
+      if (midScrollState !== st) return;
+      document.body.style.cursor = "all-scroll";
+      mapCanvas.style.cursor = "all-scroll";
+      startMidScrollLoop(st);
+    }, TIMER.midClickMaxMs);
+  });
 
-    vpEl.addEventListener("mousedown", e => {
-      if (e.button !== 1 || !state.rom) return;
-      e.preventDefault();
-      cancelViewportGlide();
+  window.addEventListener("mousemove", e => {
+    const st = midScrollState;
+    if (!st) return;
+    st.curX = e.clientX;
+    st.curY = e.clientY;
+    if (!st.moved && Math.hypot(st.curX - st.originX, st.curY - st.originY) > MID_DEADZONE_PX) {
+      st.moved = true;
       if (midHoldTimer !== null) {
         clearTimeout(midHoldTimer);
         midHoldTimer = null;
       }
-      const st = {
-        originX: e.clientX,
-        originY: e.clientY,
-        curX: e.clientX,
-        curY: e.clientY,
-        scrollL: vpEl.scrollLeft,
-        scrollT: vpEl.scrollTop,
-        downAt: performance.now(),
-        moved: false,
-        anchorShown: false,
-        lastTs: 0,
-        onCanvas: (e.target === mapCanvas)
-      };
-      midScrollState = st;
-      midHoldTimer = setTimeout(() => {
-        midHoldTimer = null;
-        if (midScrollState !== st) return;
-        document.body.style.cursor = "all-scroll";
-        mapCanvas.style.cursor = "all-scroll";
-        startMidScrollLoop(st);
-      }, TIMER.midClickMaxMs);
-    });
+      startMidScrollLoop(st);
+    }
+  });
 
-    window.addEventListener("mousemove", e => {
-      const st = midScrollState;
-      if (!st) return;
-      st.curX = e.clientX;
-      st.curY = e.clientY;
-      if (!st.moved && Math.hypot(st.curX - st.originX, st.curY - st.originY) > MID_DEADZONE_PX) {
-        st.moved = true;
-        if (midHoldTimer !== null) {
-          clearTimeout(midHoldTimer);
-          midHoldTimer = null;
-        }
-        startMidScrollLoop(st);
-      }
-    });
+  const endMidScroll = e => {
+    if (!midScrollState) return;
+    if (e && e.type === "mouseup" && e.button !== 1) return;
+    const st = midScrollState;
+    midScrollState = null;
+    if (midHoldTimer !== null) {
+      clearTimeout(midHoldTimer);
+      midHoldTimer = null;
+    }
+    if (midRafId !== null) {
+      cancelAnimationFrame(midRafId);
+      midRafId = null;
+    }
+    midAnchorEl.style.display = "none";
+    document.body.style.cursor = "";
+    mapCanvas.style.cursor = "";
+    if (
+      e && e.type === "mouseup" &&
+      st.onCanvas && !st.moved &&
+      (performance.now() - st.downAt) < TIMER.midClickMaxMs &&
+      !scrollAnim
+    ) {
+      toggleSingleViewMode();
+    }
+    syncHoverWithPointer();
+  };
+  window.addEventListener("mouseup", endMidScroll);
+  window.addEventListener("blur", () => endMidScroll(null));
+  vpEl.addEventListener("auxclick", e => {
+    if (e.button === 1) e.preventDefault();
+  });
+}
 
-    const endMidScroll = e => {
-      if (!midScrollState) return;
-      if (e && e.type === "mouseup" && e.button !== 1) return;
-      const st = midScrollState;
-      midScrollState = null;
-      if (midHoldTimer !== null) {
-        clearTimeout(midHoldTimer);
-        midHoldTimer = null;
-      }
-      if (midRafId !== null) {
-        cancelAnimationFrame(midRafId);
-        midRafId = null;
-      }
-      midAnchorEl.style.display = "none";
-      document.body.style.cursor = "";
-      mapCanvas.style.cursor = "";
-      if (
-        e && e.type === "mouseup" &&
-        st.onCanvas && !st.moved &&
-        (performance.now() - st.downAt) < TIMER.midClickMaxMs &&
-        !scrollAnim
-      ) {
-        toggleSingleViewMode();
-      }
-      syncHoverWithPointer();
+// キャンバス上の右ドラッグによる掴み（パン）スクロール
+function bindMapRightPanInput() {
+  const mapCanvas = $("mapCanvas");
+  const vpEl = $("viewport");
+  let rightPanState = null;
+  let rightPanSuppressCtx = false;
+  let rightPanCtxTimer = null;
+
+  mapCanvas.addEventListener("mousedown", e => {
+    if (e.button !== 2 || !state.rom) return;
+    e.preventDefault();
+    cancelViewportGlide();
+    rightPanState = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startL: vpEl.scrollLeft,
+      startT: vpEl.scrollTop
     };
-    window.addEventListener("mouseup", endMidScroll);
-    window.addEventListener("blur", () => endMidScroll(null));
-    vpEl.addEventListener("auxclick", e => {
-      if (e.button === 1) e.preventDefault();
-    });
-  }
+    document.body.style.cursor = "grabbing";
+    mapCanvas.style.cursor = "grabbing";
+  });
 
-  // キャンバス上の右ドラッグによる掴み（パン）スクロール
-  {
-    const vpEl = $("viewport");
-    let rightPanState = null;
-    let rightPanSuppressCtx = false;
-    let rightPanCtxTimer = null;
+  window.addEventListener("mousemove", e => {
+    if (!rightPanState) return;
+    const dx = e.clientX - rightPanState.startX;
+    const dy = e.clientY - rightPanState.startY;
+    vpEl.scrollLeft = rightPanState.startL - dx;
+    vpEl.scrollTop = rightPanState.startT - dy;
+  });
 
-    mapCanvas.addEventListener("mousedown", e => {
-      if (e.button !== 2 || !state.rom) return;
+  const endRightPan = e => {
+    if (!rightPanState) return;
+    if (e && e.type === "mouseup" && e.button !== 2) return;
+    rightPanState = null;
+    rightPanSuppressCtx = true;
+    if (rightPanCtxTimer !== null) clearTimeout(rightPanCtxTimer);
+    rightPanCtxTimer = setTimeout(() => {
+      rightPanCtxTimer = null;
+      rightPanSuppressCtx = false;
+    }, 50);
+    document.body.style.cursor = "";
+    mapCanvas.style.cursor = "";
+    syncHoverWithPointer();
+  };
+  window.addEventListener("mouseup", endRightPan);
+  window.addEventListener("blur", () => endRightPan(null));
+
+  mapCanvas.addEventListener("contextmenu", e => {
+    if (state.rom) e.preventDefault();
+  });
+  window.addEventListener("contextmenu", e => {
+    if (rightPanSuppressCtx) {
       e.preventDefault();
-      cancelViewportGlide();
-      rightPanState = {
-        startX: e.clientX,
-        startY: e.clientY,
-        startL: vpEl.scrollLeft,
-        startT: vpEl.scrollTop
-      };
-      document.body.style.cursor = "grabbing";
-      mapCanvas.style.cursor = "grabbing";
-    });
+      rightPanSuppressCtx = false;
+    }
+  });
+}
 
-    window.addEventListener("mousemove", e => {
-      if (!rightPanState) return;
-      const dx = e.clientX - rightPanState.startX;
-      const dy = e.clientY - rightPanState.startY;
-      vpEl.scrollLeft = rightPanState.startL - dx;
-      vpEl.scrollTop = rightPanState.startT - dy;
-    });
+// キャンバス上での Ctrl + ホイールによる拡大率変更（+/- キー相当）
+function bindMapWheelZoomInput() {
+  const mapCanvas = $("mapCanvas");
+  const WHEEL_ZOOM_THRESHOLD = 80;
+  let wheelZoomAccum = 0;
+  let wheelZoomLastDir = 0;
+  let wheelZoomCoolUntil = 0;
+  let wheelZoomLastAt = 0;
 
-    const endRightPan = e => {
-      if (!rightPanState) return;
-      if (e && e.type === "mouseup" && e.button !== 2) return;
-      rightPanState = null;
-      rightPanSuppressCtx = true;
-      if (rightPanCtxTimer !== null) clearTimeout(rightPanCtxTimer);
-      rightPanCtxTimer = setTimeout(() => {
-        rightPanCtxTimer = null;
-        rightPanSuppressCtx = false;
-      }, 50);
-      document.body.style.cursor = "";
-      mapCanvas.style.cursor = "";
-      syncHoverWithPointer();
-    };
-    window.addEventListener("mouseup", endRightPan);
-    window.addEventListener("blur", () => endRightPan(null));
+  mapCanvas.addEventListener("wheel", e => {
+    if (!e.ctrlKey || !state.rom) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (scrollAnim) return;
 
-    mapCanvas.addEventListener("contextmenu", e => {
-      if (state.rom) e.preventDefault();
-    });
-    window.addEventListener("contextmenu", e => {
-      if (rightPanSuppressCtx) {
-        e.preventDefault();
-        rightPanSuppressCtx = false;
-      }
-    });
-  }
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 32;
+    else if (e.deltaMode === 2) dy *= 400;
+    if (Math.abs(dy) < 1) return;
 
-  // キャンバス上での Ctrl + ホイールによる拡大率変更（+/- キー相当）
-  {
-    const WHEEL_ZOOM_THRESHOLD = 80;
-    let wheelZoomAccum = 0;
-    let wheelZoomLastDir = 0;
-    let wheelZoomCoolUntil = 0;
-    let wheelZoomLastAt = 0;
-
-    mapCanvas.addEventListener("wheel", e => {
-      if (!e.ctrlKey || !state.rom) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (scrollAnim) return;
-
-      let dy = e.deltaY;
-      if (e.deltaMode === 1) dy *= 32;
-      else if (e.deltaMode === 2) dy *= 400;
-      if (Math.abs(dy) < 1) return;
-
-      const dir = (dy < 0) ? 1 : -1;
-      const now = performance.now();
-      if (now < wheelZoomCoolUntil && dir === wheelZoomLastDir) {
-        wheelZoomLastAt = now;
-        return;
-      }
-      if (dir !== wheelZoomLastDir || (now - wheelZoomLastAt) > TIMER.wheelZoomIdleResetMs) {
-        wheelZoomAccum = 0;
-      }
-      wheelZoomLastDir = dir;
+    const dir = (dy < 0) ? 1 : -1;
+    const now = performance.now();
+    if (now < wheelZoomCoolUntil && dir === wheelZoomLastDir) {
       wheelZoomLastAt = now;
-      wheelZoomAccum += Math.abs(dy);
+      return;
+    }
+    if (dir !== wheelZoomLastDir || (now - wheelZoomLastAt) > TIMER.wheelZoomIdleResetMs) {
+      wheelZoomAccum = 0;
+    }
+    wheelZoomLastDir = dir;
+    wheelZoomLastAt = now;
+    wheelZoomAccum += Math.abs(dy);
 
-      if (wheelZoomAccum >= WHEEL_ZOOM_THRESHOLD) {
-        wheelZoomAccum = 0;
-        wheelZoomCoolUntil = now + TIMER.wheelZoomCoolMs;
-        stepCanvasZoom(dir);
-      }
-    }, { passive: false });
-  }
+    if (wheelZoomAccum >= WHEEL_ZOOM_THRESHOLD) {
+      wheelZoomAccum = 0;
+      wheelZoomCoolUntil = now + TIMER.wheelZoomCoolMs;
+      stepCanvasZoom(dir);
+    }
+  }, { passive: false });
+}
 
-  // チップセット一覧操作（通常ドラッグ: 一時強調 / Ctrl+押下・ドラッグ: チップ毎に反転 / Shift+押下・ドラッグ: 連続範囲選択）
+// チップセット一覧操作（通常ドラッグ: 一時強調 / Ctrl+押下・ドラッグ: チップ毎に反転 / Shift+押下・ドラッグ: 連続範囲選択）
+function bindTilesetInput() {
   const tsCanvas = $("tilesetCanvas");
   let tsDragMode = null; // null | "preview" | "shift" | "ctrl"
   let tsLastChip = null;
@@ -15910,7 +15933,10 @@ function initUI() {
     tsHoverChip = null;
     tsCanvas.title = tsDefaultTitle;
   });
+}
 
+// 強調解除・注釈NPCパネル・リサイズ配線
+function bindAnnotAndResizeControls() {
   $("btnClearHl").addEventListener("click", () => {
     state.pinnedChips.clear();
     state.dragHighlightChip = null;
@@ -15968,7 +15994,10 @@ function initUI() {
     }
   });
 
-  // キーボード操作（カーソル:1セル / Shift+カーソル:自機表示時は一時当たり判定無視・非表示時はエリア / Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
+}
+
+// キーボード操作（カーソル:1セル / Shift+カーソル:自機表示時は一時当たり判定無視・非表示時はエリア / Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
+function bindKeyboardInput() {
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
     if (e.key === "Control" || e.key === "Shift") {
@@ -16279,7 +16308,10 @@ function initUI() {
     if (document.hidden) { resetKeyNav(); releaseAtkHold(); }
   });
 
-  // ファイルドロップ・選択
+}
+
+// ファイルドロップ・選択
+function bindFileDropInput() {
   const drop = $("drop"), fi = $("fileInput");
   drop.addEventListener("click", () => fi.click());
   fi.addEventListener("change", () => {
