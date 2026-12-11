@@ -5322,25 +5322,223 @@ const AnnotationResolver = {
 };
 
 const GIMMICK_SPECS = [
-  { key: "waterCastleBridge",   matchMap: id => id === 0x00, focusTerrain: true },
-  { key: "castleVaultOpen",     matchMap: id => id === 0x04, focusTerrain: true },
-  { key: "palaceBarrierOff",    matchMap: id => id === 0x1A, focusTerrain: false },
-  { key: "undergroundHoleOpen", matchMap: id => id === 0x03, focusTerrain: true },
-  { key: "forestHolyWaterUsed", matchMap: id => id === 0x02, focusTerrain: true },
-  { key: "towerEvOpen",         matchMap: hasTowerEvMap,     focusTerrain: true },
-  { key: "b2fDoorOpen",         matchMap: id => id === 0x16, focusTerrain: true },
-  { key: "spaceshipPodOpen",    matchMap: id => id === 0x18, focusTerrain: true },
-  { key: "palacePodOpen",       matchMap: id => id === 0x1B, focusTerrain: true }
+  {
+    key: "waterCastleBridge",
+    matchMap: id => id === 0x00,
+    focusTerrain: true,
+    barLabel: "33H橋 [G]",
+    options: [
+      { val: false, label: "未架設", tip: "33H 水のお城前：暗証カード使用前（水路のため通行不可 / Gキー切替）" },
+      { val: true,  label: "架設後", tip: "33H 水のお城前：暗証カード使用後（56AAH により橋チップ 64H が出現・通行可 / Gキー切替）" }
+    ],
+    spot: on => ({ key: 0x33, disp: 0x49, nth: 2, dx: 0, dy: on ? -3 : 0, alignFoot: true }),
+    activate: {
+      keys: [0x33],
+      matchAnnot: a => a.badge === "橋" && a.category === "event",
+      toast: "暗証カード：水のお城前の橋を架設しました"
+    }
+  },
+  {
+    key: "castleVaultOpen",
+    matchMap: id => id === 0x04,
+    focusTerrain: true,
+    barLabel: "08H衛兵 [G]",
+    options: [
+      { val: false, label: "牙前", tip: "08H 宝物庫衛兵：ドラゴンの牙を渡す前 (D08CH<2 / 通行不可・夜間も警備 / Gキー切替)" },
+      { val: true,  label: "牙後", tip: "08H 宝物庫衛兵：ドラゴンの牙を渡した後 (D08CH>=2 / 昼は右+3移動・夜間不在 / Gキー切替)" }
+    ],
+    spot: () => ({ key: 0x08, type: "npc_guard", dx: -2, dy: 0, alignFoot: false }),
+    activate: {
+      kind: "castle_npc",
+      keys: [0x00, 0x08],
+      toast: "ドラゴンの牙：08H 宝物庫の衛兵が移動しました"
+    }
+  },
+  {
+    key: "palaceBarrierOff",
+    matchMap: id => id === 0x1A,
+    focusTerrain: false,
+    barLabel: "バリア [G]",
+    options: [
+      { val: false, label: "稼働", tip: "レーザーバリア稼働中 (D0F2H=0 / 4E53H により砲台真下3マスが 40H 判定 / Gキー切替)" },
+      { val: true,  label: "解除", tip: "スイッチ解除後 (D0F2H=1 / 06H スイッチでバリア停止 / Gキー切替)" }
+    ],
+    spot: null,
+    activate: {
+      keys: [0x06],
+      matchAnnot: a => a.badge === "SW" && a.category === "event",
+      toast: "レーザーバリアを解除しました"
+    }
+  },
+  {
+    key: "undergroundHoleOpen",
+    matchMap: id => id === 0x03,
+    focusTerrain: true,
+    barLabel: "05H洞窟 [G]",
+    options: [
+      { val: false, label: "発見前", tip: "05H 慰霊の洞窟入口：宝箱#1(スリング)有効・データ上の入口位置は無効（Gキー切替）" },
+      { val: true,  label: "発見後", tip: "05H 慰霊の洞窟入口：宝箱#1再調査により1マス上(X=5,Y=8)で入口有効・宝箱無効（Gキー切替）" }
+    ],
+    spot: () => ({ key: 0x05, disp: 0x01, nth: 1, dx: 0, dy: 0, alignFoot: true }),
+    activate: {
+      keys: [0x05],
+      matchAnnot: a => a.badge === "穴" && a.category === "event",
+      toast: "再調査：慰霊の洞窟への入口を有効化しました"
+    }
+  },
+  {
+    key: "forestHolyWaterUsed",
+    matchMap: id => id === 0x02,
+    focusTerrain: true,
+    barLabel: "00H入口 [G]",
+    options: [
+      { val: false, label: "聖水前", tip: "00H 禁断の洞窟入口：聖水使用前（木の柵で進入不可 / Gキー切替）" },
+      { val: true,  label: "聖水後", tip: "00H 禁断の洞窟入口：聖水使用後（5DA9H により入口 4EH が出現・進入可 / Gキー切替）" }
+    ],
+    spot: on => ({ key: 0x00, disp: 0x0A, nth: 1, dx: 0, dy: on ? -2 : 0, alignFoot: true }),
+    activate: {
+      keys: [0x00],
+      matchAnnot: a => a.badge === "封" && a.category === "event",
+      toast: "聖水：禁断の洞窟の入口を開通しました"
+    }
+  },
+  {
+    key: "towerEvOpen",
+    matchMap: hasTowerEvMap,
+    focusTerrain: true,
+    perArea: true,
+    barLabel: "EV扉 [G]",
+    options: [
+      { val: false, label: "閉鎖", tip: "エレベータ扉 閉鎖（初期状態・76H / Gキー切替）" },
+      { val: true,  label: "開放", tip: "エレベータ扉 開放後（6F電源ON後に 518EH で開放・4DH 出現 / Gキー切替）" }
+    ],
+    targetArea: (mapId, areaKey) => {
+      if (mapId === 0x0E) {
+        const k = (areaKey !== null && areaKey !== undefined) ? areaKey : state.curKey;
+        return (k === 0x00 || k === 0x01) ? k : 0x00;
+      }
+      const evKeys = { 0x08: 0x04, 0x09: 0x03, 0x0A: 0x01, 0x0B: 0x00, 0x0C: 0x02 };
+      return evKeys[mapId] ?? 0x00;
+    },
+    spot: (on, _mapId, areaKey) => ({ key: areaKey, disp: 0x76, nth: 1, dx: 0, dy: on ? -2 : 0, alignFoot: true }),
+    activate: {
+      keys: null,
+      matchAnnot: a => a.badge === "EV" || a.badge === "SW",
+      toast: "エレベータ電源・扉を開放しました"
+    }
+  },
+  {
+    key: "b2fDoorOpen",
+    matchMap: id => id === 0x16,
+    focusTerrain: true,
+    barLabel: "00H扉 [G]",
+    options: [
+      { val: false, label: "封印", tip: "00H 呪いの封印扉：封印中（聖なる光10個未満 / Gキー切替）" },
+      { val: true,  label: "開放", tip: "00H 呪いの封印扉：開放後（聖なる光10個達成により 5C74H+5D0BH で開通 / Gキー切替）" }
+    ],
+    spot: on => ({ key: 0x00, disp: 0x08, nth: 1, dx: 0, dy: on ? -1 : 0, alignFoot: true }),
+    activate: {
+      keys: [0x00],
+      matchAnnot: a => a.badge === "封" && a.category === "event",
+      toast: "聖なる光10個：呪いの封印扉を開放しました"
+    }
+  },
+  {
+    key: "spaceshipPodOpen",
+    matchMap: id => id === 0x18,
+    focusTerrain: true,
+    perArea: true,
+    barLabel: "ポッド扉 [G]",
+    options: [
+      { val: false, label: "閉鎖", tip: "01H・02H 転送ポッド扉 閉鎖（初期状態 / Gキー切替）" },
+      { val: true,  label: "開放", tip: "01H・02H 転送ポッド扉 開放後（5CECH で扉開通・奥の転送ポッド有効 / Gキー切替）" }
+    ],
+    targetArea: (_mapId, areaKey) => {
+      const k = (areaKey !== null && areaKey !== undefined) ? areaKey : state.curKey;
+      return (k === 0x01 || k === 0x02) ? k : 0x02;
+    },
+    spot: (on, _mapId, areaKey) => ({ key: areaKey, disp: 0x0D, nth: 1, dx: 0, dy: on ? -3 : 0, alignFoot: true }),
+    activate: {
+      keys: [0x01, 0x02],
+      matchAnnot: a => a.badge === "扉" && a.category === "event",
+      toast: "転送ポッド扉を開放しました"
+    }
+  },
+  {
+    key: "palacePodOpen",
+    matchMap: id => id === 0x1B,
+    focusTerrain: true,
+    barLabel: "05H扉 [G]",
+    options: [
+      { val: false, label: "閉鎖", tip: "05H 転送ポッド扉：閉鎖中 (D0F1H=0 / 宇宙船からの転送前 / Gキー切替)" },
+      { val: true,  label: "開放", tip: "05H 転送ポッド扉：開放後 (D0F1H=1 / 5CECH で開通・宇宙船へ往来可 / Gキー切替)" }
+    ],
+    spot: on => ({ key: 0x05, disp: 0x97, nth: 1, dx: 0, dy: on ? -3 : 0, alignFoot: true }),
+    activate: {
+      keys: [0x05],
+      matchAnnot: a => a.badge === "封" && a.category === "event",
+      toast: "転送ポッド扉を開放しました"
+    }
+  }
 ];
 
-function getLoadOpts() {
+function findGimmickSpec(mapId = state.mapId) {
+  return GIMMICK_SPECS.find(g => g.matchMap(mapId)) || null;
+}
+
+function getGimmickTargetAreaKey(spec, mapId = state.mapId, areaKey = null) {
+  if (!spec || !spec.perArea) return null;
+  return spec.targetArea ? spec.targetArea(mapId, areaKey) : (areaKey ?? state.curKey);
+}
+
+function isGimmickOpen(spec, areaKey = null) {
+  const val = state[spec.key];
+  if (spec.perArea) {
+    if (!(val instanceof Set)) return false;
+    return (areaKey !== null && areaKey !== undefined) ? val.has(areaKey) : (val.size > 0);
+  }
+  return !!val;
+}
+
+function setGimmickOpen(spec, open, areaKey = null) {
+  if (spec.perArea) {
+    if (!(state[spec.key] instanceof Set)) state[spec.key] = new Set();
+    if (!open) {
+      if (areaKey !== null && areaKey !== undefined) state[spec.key].delete(areaKey);
+      else state[spec.key].clear();
+    } else if (areaKey !== null && areaKey !== undefined) {
+      state[spec.key].add(areaKey);
+    }
+    return;
+  }
+  state[spec.key] = !!open;
+}
+
+function resetAllGimmicks() {
+  for (const g of GIMMICK_SPECS) {
+    if (g.perArea) {
+      if (state[g.key] instanceof Set) state[g.key].clear();
+      else state[g.key] = new Set();
+    } else {
+      state[g.key] = false;
+    }
+  }
+}
+
+function getLoadOpts(areaKey = null) {
   const opts = {};
-  for (const g of GIMMICK_SPECS) opts[g.key] = state[g.key];
+  for (const g of GIMMICK_SPECS) opts[g.key] = isGimmickOpen(g, areaKey);
   return opts;
 }
 
 function getGimmickFlagsKey() {
-  return GIMMICK_SPECS.map(g => (state[g.key] ? 1 : 0)).join("");
+  return GIMMICK_SPECS.map(g => {
+    const v = state[g.key];
+    if (g.perArea) {
+      return (v instanceof Set && v.size > 0) ? Array.from(v).sort((a, b) => a - b).map(hex2).join(",") : "-";
+    }
+    return v ? "1" : "0";
+  }).join("|");
 }
 
 // キャッシュ一括クリア（scope: "all"=ROM切替時全消去 / "entities"=キャラ配置のみ / "visual"=描画キャッシュのみ）
@@ -5382,7 +5580,7 @@ function loadScreenWithState(mapId, key) {
   const cached = state.screenDataCache.get(ck);
   if (cached) return cached;
   if (state.screenDataCache.size >= 512) state.screenDataCache.clear();
-  const scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, mapId, key, getLoadOpts());
+  const scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, mapId, key, getLoadOpts(key));
   state.screenDataCache.set(ck, scr);
   return scr;
 }
@@ -5418,7 +5616,7 @@ function getScreenAnnotationsCached(mapId, key, scr) {
   const ck = `${mapId}:${key}:${lot}:${getGimmickFlagsKey()}`;
   if (state.annotCache.has(ck)) return state.annotCache.get(ck);
   const s = scr || loadScreenWithState(mapId, key);
-  const data = AnnotationResolver.buildScreenAnnotations(mapId, key, s, { lot, ...getLoadOpts() });
+  const data = AnnotationResolver.buildScreenAnnotations(mapId, key, s, { lot, ...getLoadOpts(key) });
   state.annotCache.set(ck, data);
   return data;
 }
@@ -6113,9 +6311,9 @@ const state = {
   palaceBarrierOff: false,
   undergroundHoleOpen: false,
   forestHolyWaterUsed: false,
-  towerEvOpen: false,
+  towerEvOpen: new Set(),
   b2fDoorOpen: false,
-  spaceshipPodOpen: false,
+  spaceshipPodOpen: new Set(),
   palacePodOpen: false,
   annotCache: new Map(),
   unfoldCache: new Map(),
@@ -10467,11 +10665,6 @@ function executeJump(jump) {
   });
   if (state.jumpHistory.length > 30) state.jumpHistory.shift();
 
-  // 水のお城 (04H/07H) 出口から地上 (00H/33H) へ脱出した際、実機 56AAH 同様に水のお城前の橋を自動架設
-  if (jump.autoWaterBridge && !state.waterCastleBridge) {
-    state.waterCastleBridge = true;
-  }
-
   const isKeepPos = !!(jump.keepPosIfSameArea !== undefined && state.selectedCell && state.selectedCell.key === jump.keepPosIfSameArea);
   const land = AnnotationResolver.resolveJumpLanding(state.rom, state.profile, state.tilesetCache, jump, state.selectedCell);
   if (!land) return;
@@ -10483,7 +10676,9 @@ function executeJump(jump) {
     key: land.key,
     col: land.col,
     row: land.row,
-    floor: land.floor
+    floor: land.floor,
+    // 水のお城 (04H/07H) 出口から地上 (00H/33H) へ脱出した際、実機 56AAH 同様に水のお城前の橋を自動架設
+    enableGimmick: jump.autoWaterBridge ? "waterCastleBridge" : null
   });
   if (state.viewMode !== "single" || isSingleCenterWindowMode()) scrollToSelectedScreen();
   const destDef = getMapDef(land.mapId);
@@ -11835,6 +12030,7 @@ function setMapVariant(idx) {
     state.curKey = stPos.key;
     state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
   }
+  resetTransientBattleState();
   syncAndRender();
   scrollToSelectedScreen(true);
   return true;
@@ -11847,34 +12043,10 @@ function cycleMapVariant(dir = 1) {
 }
 
 function getTerrainGimmickSpot(mapId = state.mapId) {
-  if (mapId === 0x00) {
-    return { key: 0x33, disp: 0x49, nth: 2, dx: 0, dy: state.waterCastleBridge ? -3 : 0, alignFoot: true };
-  }
-  if (mapId === 0x02) {
-    return { key: 0x00, disp: 0x0A, nth: 1, dx: 0, dy: state.forestHolyWaterUsed ? -2 : 0, alignFoot: true };
-  }
-  if (mapId === 0x03) {
-    return { key: 0x05, disp: 0x01, nth: 1, dx: 0, dy: 0, alignFoot: true };
-  }
-  if (mapId === 0x04) {
-    return { key: 0x08, type: "npc_guard", dx: -2, dy: 0, alignFoot: false };
-  }
-  if (hasTowerEvMap(mapId)) {
-    const evKeys = { 0x08: 0x04, 0x09: 0x03, 0x0A: 0x01, 0x0B: 0x00, 0x0C: 0x02 };
-    const key = (mapId === 0x0E) ? 0x00 : evKeys[mapId];
-    return { key, disp: 0x76, nth: 1, dx: 0, dy: state.towerEvOpen ? -2 : 0, alignFoot: true };
-  }
-  if (mapId === 0x16) {
-    return { key: 0x00, disp: 0x08, nth: 1, dx: 0, dy: state.b2fDoorOpen ? -1 : 0, alignFoot: true };
-  }
-  if (mapId === 0x18) {
-    const key = (state.curKey === 0x01 || state.curKey === 0x02) ? state.curKey : 0x02;
-    return { key, disp: 0x0D, nth: 1, dx: 0, dy: state.spaceshipPodOpen ? -3 : 0, alignFoot: true };
-  }
-  if (mapId === 0x1B) {
-    return { key: 0x05, disp: 0x97, nth: 1, dx: 0, dy: state.palacePodOpen ? -3 : 0, alignFoot: true };
-  }
-  return null;
+  const spec = findGimmickSpec(mapId);
+  if (!spec || !spec.spot) return null;
+  const areaKey = getGimmickTargetAreaKey(spec, mapId);
+  return spec.spot(isGimmickOpen(spec, areaKey), mapId, areaKey);
 }
 
 function applyGimmickRenderAndFocus(shouldFocus) {
@@ -11936,92 +12108,51 @@ function applyGimmickRenderAndFocus(shouldFocus) {
 
 function tryActivateGimmickAt(key, col, row, opts = {}) {
   if (!state.rom) return false;
-  const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(key))
-    || loadScreenWithState(state.mapId, key);
-  const idx = row * 22 + col;
-  const annotData = getScreenAnnotationsCached(state.mapId, key, scr);
-  const cellAnnots = annotData.byCell.get(idx) || [];
+  const spec = findGimmickSpec(state.mapId);
+  const targetAreaKey = getGimmickTargetAreaKey(spec, state.mapId, key);
+  if (!spec || !spec.activate || isGimmickOpen(spec, targetAreaKey)) return false;
+  const act = spec.activate;
+  if (act.keys && !act.keys.includes(key)) return false;
 
-  const finishActivate = (flagName, toastMsg) => {
-    state[flagName] = true;
+  const finishActivate = () => {
+    setGimmickOpen(spec, true, targetAreaKey);
     applyGimmickRenderAndFocus(false);
-    showMapToast(toastMsg, "warp", TIMER.toastEventMs);
-    setStatus(toastMsg, "ok");
+    showMapToast(act.toast, "warp", TIMER.toastEventMs);
+    setStatus(act.toast, "ok");
     return true;
   };
 
-  // 1. セル注釈（OFF状態の地形イベント・スイッチ）判定
-  if (state.mapId === 0x00 && key === 0x33 && !state.waterCastleBridge) {
-    if (cellAnnots.some(a => a.badge === "橋" && a.category === "event")) {
-      return finishActivate("waterCastleBridge", "暗証カード：水のお城前の橋を架設しました");
-    }
-  }
-  if (state.mapId === 0x02 && key === 0x00 && !state.forestHolyWaterUsed) {
-    if (cellAnnots.some(a => a.badge === "封" && a.category === "event")) {
-      return finishActivate("forestHolyWaterUsed", "聖水：禁断の洞窟の入口を開通しました");
-    }
-  }
-  if (state.mapId === 0x03 && key === 0x05 && !state.undergroundHoleOpen) {
-    if (cellAnnots.some(a => a.badge === "穴" && a.category === "event")) {
-      return finishActivate("undergroundHoleOpen", "再調査：慰霊の洞窟への入口を有効化しました");
-    }
-  }
-  if ((hasTowerEvMap(state.mapId) || state.mapId === 0x0C) && !state.towerEvOpen) {
-    if (cellAnnots.some(a => a.badge === "EV" || a.badge === "SW")) {
-      return finishActivate("towerEvOpen", "エレベータ電源・扉を開放しました");
-    }
-  }
-  if (state.mapId === 0x16 && key === 0x00 && !state.b2fDoorOpen) {
-    if (cellAnnots.some(a => a.badge === "封" && a.category === "event")) {
-      return finishActivate("b2fDoorOpen", "聖なる光10個：呪いの封印扉を開放しました");
-    }
-  }
-  if (state.mapId === 0x18 && (key === 0x01 || key === 0x02) && !state.spaceshipPodOpen) {
-    if (cellAnnots.some(a => a.badge === "扉" && a.category === "event")) {
-      return finishActivate("spaceshipPodOpen", "転送ポッド扉を開放しました");
-    }
-  }
-  if (state.mapId === 0x1A && key === 0x06 && !state.palaceBarrierOff) {
-    if (cellAnnots.some(a => a.badge === "SW" && a.category === "event")) {
-      return finishActivate("palaceBarrierOff", "レーザーバリアを解除しました");
-    }
-  }
-  if (state.mapId === 0x1B && key === 0x05 && !state.palacePodOpen) {
-    if (cellAnnots.some(a => a.badge === "封" && a.category === "event")) {
-      return finishActivate("palacePodOpen", "転送ポッド扉を開放しました");
-    }
-  }
-
-  // 2. 水のお城（04H/00H 王様・04H/08H 衛兵）の特別判定（重なり・対面対応）
-  if (state.mapId === 0x04 && (key === 0x00 || key === 0x08) && !state.castleVaultOpen) {
+  if (act.kind === "castle_npc") {
     const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, state.mapId, key, state.timeKey, getLoadOpts());
     const targetNpc = npcInfo.fixed.find(n => n.k === 0 && (key === 0x08 || n.special));
-    if (targetNpc) {
-      let hit = false;
-      if (opts.allowAdjacentNpc && state.selectedCell) {
-        const sc = state.selectedCell.col;
-        const sr = state.selectedCell.row;
-        const d = DIR_INFO[state.playerDir] || { dx: 0, dy: 0 };
-        const overlapSelf = (sc <= targetNpc.col + 1 && sc + 1 >= targetNpc.col && sr <= targetNpc.row + 1 && sr + 1 >= targetNpc.row);
-        const fc = sc + d.dx, fr = sr + d.dy;
-        const overlapFront = (fc <= targetNpc.col + 1 && fc + 1 >= targetNpc.col && fr <= targetNpc.row + 1 && fr + 1 >= targetNpc.row);
-        hit = overlapSelf || overlapFront;
-      } else {
-        hit = (col >= targetNpc.col && col <= targetNpc.col + 1 && row >= targetNpc.row && row <= targetNpc.row + 1);
-      }
-      if (hit) {
-        return finishActivate("castleVaultOpen", "ドラゴンの牙：08H 宝物庫の衛兵が移動しました");
-      }
+    if (!targetNpc) return false;
+    let hit = false;
+    if (opts.allowAdjacentNpc && state.selectedCell) {
+      const sc = state.selectedCell.col;
+      const sr = state.selectedCell.row;
+      const d = DIR_INFO[state.playerDir] || { dx: 0, dy: 0 };
+      const overlapSelf = (sc <= targetNpc.col + 1 && sc + 1 >= targetNpc.col && sr <= targetNpc.row + 1 && sr + 1 >= targetNpc.row);
+      const fc = sc + d.dx, fr = sr + d.dy;
+      const overlapFront = (fc <= targetNpc.col + 1 && fc + 1 >= targetNpc.col && fr <= targetNpc.row + 1 && fr + 1 >= targetNpc.row);
+      hit = overlapSelf || overlapFront;
+    } else {
+      hit = (col >= targetNpc.col && col <= targetNpc.col + 1 && row >= targetNpc.row && row <= targetNpc.row + 1);
     }
+    return hit ? finishActivate() : false;
   }
 
-  return false;
+  const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(key))
+    || loadScreenWithState(state.mapId, key);
+  const annotData = getScreenAnnotationsCached(state.mapId, key, scr);
+  const cellAnnots = annotData.byCell.get(row * 22 + col) || [];
+  return cellAnnots.some(act.matchAnnot) ? finishActivate() : false;
 }
 
 function toggleMapGimmick() {
-  const spec = GIMMICK_SPECS.find(g => g.matchMap(state.mapId));
+  const spec = findGimmickSpec(state.mapId);
   if (!spec) return false;
-  state[spec.key] = !state[spec.key];
+  const areaKey = getGimmickTargetAreaKey(spec, state.mapId);
+  setGimmickOpen(spec, !isGimmickOpen(spec, areaKey), areaKey);
   applyGimmickRenderAndFocus(spec.focusTerrain);
   return true;
 }
@@ -12033,17 +12164,9 @@ function rebuildSpecialBar() {
   box.innerHTML = "";
 
   const hasVariants = def.variants.length > 1;
-  const hasWaterBridge = (def.id === 0x00);
-  const hasPalaceLaser = (def.id === 0x1A);
-  const hasCaveOpen = (def.id === 0x03);
-  const hasCastleVault = (def.id === 0x04);
-  const hasForestHolyWater = (def.id === 0x02);
-  const hasTowerEvOpen = hasTowerEvMap(def.id);
-  const hasB2fDoor = (def.id === 0x16);
-  const hasSpaceshipPod = (def.id === 0x18);
-  const hasPalacePod = (def.id === 0x1B);
+  const gimmick = findGimmickSpec(def.id);
 
-  if (!hasVariants && !hasWaterBridge && !hasPalaceLaser && !hasCaveOpen && !hasCastleVault && !hasForestHolyWater && !hasTowerEvOpen && !hasB2fDoor && !hasSpaceshipPod && !hasPalacePod) {
+  if (!hasVariants && !gimmick) {
     bar.classList.add("is-empty");
     $("specialLabel").textContent = "特殊切替";
     box.innerHTML = `<span class="special-none">なし</span>`;
@@ -12051,26 +12174,11 @@ function rebuildSpecialBar() {
   }
 
   bar.classList.remove("is-empty");
-  if (hasPalaceLaser) {
-    $("specialLabel").textContent = "バリア [G]";
-  } else if (hasCaveOpen) {
-    $("specialLabel").textContent = "05H洞窟 [G]";
-  } else if (hasCastleVault) {
-    $("specialLabel").textContent = "08H衛兵 [G]";
-  } else if (hasForestHolyWater) {
-    $("specialLabel").textContent = "00H入口 [G]";
-  } else if (hasB2fDoor) {
-    $("specialLabel").textContent = "00H扉 [G]";
-  } else if (hasSpaceshipPod) {
-    $("specialLabel").textContent = "ポッド扉 [G]";
-  } else if (hasPalacePod) {
-    $("specialLabel").textContent = "05H扉 [G]";
-  } else if (hasTowerEvOpen && !hasVariants) {
-    $("specialLabel").textContent = "EV扉 [G]";
-  } else if (def.id >= 0x0D && def.id <= 0x0F) {
-    $("specialLabel").textContent = "階層 [S]";
+  if (hasVariants) {
+    if (def.id >= 0x0D && def.id <= 0x0F) $("specialLabel").textContent = "階層 [S]";
+    else $("specialLabel").textContent = (def.id === 0x00) ? "地上 [S]" : "区画 [S]";
   } else {
-    $("specialLabel").textContent = (def.id === 0x00) ? "地上 [S]" : "区画 [S]";
+    $("specialLabel").textContent = gimmick.barLabel;
   }
 
   const shortVariantLabels = {
@@ -12101,93 +12209,44 @@ function rebuildSpecialBar() {
     box.appendChild(seg);
   }
 
-  const addGimmickSeg = (prefixLbl, options, getCur, setCur, focusTerrain = false) => {
-    if (prefixLbl) {
+  if (gimmick) {
+    if (hasVariants) {
       const lbl = document.createElement("span");
       lbl.className = "ctrl-lbl";
       lbl.style.marginLeft = "6px";
-      lbl.textContent = prefixLbl;
+      lbl.textContent = gimmick.barLabel;
       box.appendChild(lbl);
     }
+    const curAreaKey = getGimmickTargetAreaKey(gimmick, def.id);
+    const curVal = isGimmickOpen(gimmick, curAreaKey);
     const seg = document.createElement("div");
     seg.className = "seg";
-    options.forEach(opt => {
+    gimmick.options.forEach(opt => {
       const b = document.createElement("button");
-      b.className = "mini" + (getCur() === opt.val ? " active" : "");
+      b.className = "mini" + (curVal === opt.val ? " active" : "");
+      b.dataset.gimmickVal = opt.val ? "1" : "0";
       b.textContent = opt.label;
       b.title = opt.tip;
       b.addEventListener("click", () => {
-        if (getCur() === opt.val) return;
-        setCur(opt.val);
-        applyGimmickRenderAndFocus(focusTerrain);
+        const areaKey = getGimmickTargetAreaKey(gimmick, state.mapId);
+        if (isGimmickOpen(gimmick, areaKey) === opt.val) return;
+        setGimmickOpen(gimmick, opt.val, areaKey);
+        applyGimmickRenderAndFocus(gimmick.focusTerrain);
       });
       seg.appendChild(b);
     });
     box.appendChild(seg);
-  };
-
-  if (hasWaterBridge) {
-    addGimmickSeg("33H橋 [G]", [
-      { val: false, label: "未架設", tip: "33H 水のお城前：暗証カード使用前（水路のため通行不可 / Gキー切替）" },
-      { val: true,  label: "架設後", tip: "33H 水のお城前：暗証カード使用後（56AAH により橋チップ 64H が出現・通行可 / Gキー切替）" }
-    ], () => state.waterCastleBridge, v => { state.waterCastleBridge = v; }, true);
   }
+}
 
-  if (hasCastleVault) {
-    addGimmickSeg(null, [
-      { val: false, label: "牙前", tip: "08H 宝物庫衛兵：ドラゴンの牙を渡す前 (D08CH<2 / 通行不可・夜間も警備 / Gキー切替)" },
-      { val: true,  label: "牙後", tip: "08H 宝物庫衛兵：ドラゴンの牙を渡した後 (D08CH>=2 / 昼は右+3移動・夜間不在 / Gキー切替)" }
-    ], () => state.castleVaultOpen, v => { state.castleVaultOpen = v; }, true);
-  }
-
-  if (hasPalaceLaser) {
-    addGimmickSeg(null, [
-      { val: false, label: "稼働", tip: "レーザーバリア稼働中 (D0F2H=0 / 4E53H により砲台真下3マスが 40H 判定 / Gキー切替)" },
-      { val: true,  label: "解除", tip: "スイッチ解除後 (D0F2H=1 / 06H スイッチでバリア停止 / Gキー切替)" }
-    ], () => state.palaceBarrierOff, v => { state.palaceBarrierOff = v; }, false);
-  }
-
-  if (hasCaveOpen) {
-    addGimmickSeg(null, [
-      { val: false, label: "発見前", tip: "05H 慰霊の洞窟入口：宝箱#1(スリング)有効・データ上の入口位置は無効（Gキー切替）" },
-      { val: true,  label: "発見後", tip: "05H 慰霊の洞窟入口：宝箱#1再調査により1マス上(X=5,Y=8)で入口有効・宝箱無効（Gキー切替）" }
-    ], () => state.undergroundHoleOpen, v => { state.undergroundHoleOpen = v; }, true);
-  }
-
-  if (hasForestHolyWater) {
-    addGimmickSeg(null, [
-      { val: false, label: "聖水前", tip: "00H 禁断の洞窟入口：聖水使用前（木の柵で進入不可 / Gキー切替）" },
-      { val: true,  label: "聖水後", tip: "00H 禁断の洞窟入口：聖水使用後（5DA9H により入口 4EH が出現・進入可 / Gキー切替）" }
-    ], () => state.forestHolyWaterUsed, v => { state.forestHolyWaterUsed = v; }, true);
-  }
-
-  if (hasTowerEvOpen) {
-    addGimmickSeg(hasVariants ? "EV扉 [G]" : null, [
-      { val: false, label: "閉鎖", tip: "エレベータ扉 閉鎖（初期状態・76H / Gキー切替）" },
-      { val: true,  label: "開放", tip: "エレベータ扉 開放後（6F電源ON後に 518EH で開放・4DH 出現 / Gキー切替）" }
-    ], () => state.towerEvOpen, v => { state.towerEvOpen = v; }, true);
-  }
-
-  if (hasSpaceshipPod) {
-    addGimmickSeg(null, [
-      { val: false, label: "閉鎖", tip: "01H・02H 転送ポッド扉 閉鎖（初期状態 / Gキー切替）" },
-      { val: true,  label: "開放", tip: "01H・02H 転送ポッド扉 開放後（5CECH で扉開通・奥の転送ポッド有効 / Gキー切替）" }
-    ], () => state.spaceshipPodOpen, v => { state.spaceshipPodOpen = v; }, true);
-  }
-
-  if (hasB2fDoor) {
-    addGimmickSeg(null, [
-      { val: false, label: "封印", tip: "00H 呪いの封印扉：封印中（聖なる光10個未満 / Gキー切替）" },
-      { val: true,  label: "開放", tip: "00H 呪いの封印扉：開放後（聖なる光10個達成により 5C74H+5D0BH で開通 / Gキー切替）" }
-    ], () => state.b2fDoorOpen, v => { state.b2fDoorOpen = v; }, true);
-  }
-
-  if (hasPalacePod) {
-    addGimmickSeg(null, [
-      { val: false, label: "閉鎖", tip: "05H 転送ポッド扉：閉鎖中 (D0F1H=0 / 宇宙船からの転送前 / Gキー切替)" },
-      { val: true,  label: "開放", tip: "05H 転送ポッド扉：開放後 (D0F1H=1 / 5CECH で開通・宇宙船へ往来可 / Gキー切替)" }
-    ], () => state.palacePodOpen, v => { state.palacePodOpen = v; }, true);
-  }
+function syncSpecialBarActive() {
+  const gimmick = findGimmickSpec(state.mapId);
+  if (!gimmick || !gimmick.perArea) return;
+  const areaKey = getGimmickTargetAreaKey(gimmick, state.mapId);
+  const curVal = isGimmickOpen(gimmick, areaKey) ? "1" : "0";
+  document.querySelectorAll("#specialControls button[data-gimmick-val]").forEach(b => {
+    b.classList.toggle("active", b.dataset.gimmickVal === curVal);
+  });
 }
 
 function findNearestPlacementInDirection(geo, dx, dy) {
@@ -12293,6 +12352,7 @@ function updateNavButtons() {
   $("btnNavR").disabled = (getAdjacentKey(1, 0) === null);
   $("btnNavU").disabled = (getAdjacentKey(0, -1) === null);
   $("btnNavD").disabled = (getAdjacentKey(0, 1) === null);
+  syncSpecialBarActive();
 }
 
 function startMapScroll(prevGeo, nextGeo, dx, dy) {
@@ -14089,21 +14149,10 @@ function scrollToSelectedScreen(instant = false) {
   setViewportScroll(targetLeft, targetTop, !instant && state.useScroll);
 }
 
-function selectMap(mapId, opts = {}) {
-  state.mapId = Math.max(0, Math.min(MAP_DEFS.length - 1, mapId));
-  const def = getMapDef();
-  state.variantIdx = opts.variantIdx ?? 0;
-  state.loopOrigin = 0;
-  state.floor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
-  const valid = getValidKeys(getVariant());
-  const stPos = getMapStartPosition(state.mapId, state.variantIdx);
-  state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : stPos.key;
-  centerLoopOriginOnKey(state.curKey);
-  state.selectedCell = {
-    key: state.curKey,
-    col: (opts.col !== undefined) ? opts.col : stPos.col,
-    row: (opts.row !== undefined) ? opts.row : stPos.row
-  };
+function resetTransientBattleState() {
+  cancelScrollAnim();
+  cancelViewportGlide();
+  hideMapToast();
   state.hoverCell = null;
   state.playerShots = [];
   state.enemyShots = [];
@@ -14117,8 +14166,33 @@ function selectMap(mapId, opts = {}) {
   state.playerAtkHeld = false;
   state.playerAtkUntil = 0;
   state.playerRapidNextAt = 0;
-  cancelViewportGlide();
-  hideMapToast();
+  clearMapCaches("entities");
+}
+
+function selectMap(mapId, opts = {}) {
+  const nextMapId = Math.max(0, Math.min(MAP_DEFS.length - 1, mapId));
+  if (nextMapId !== state.mapId || opts.resetGimmicks) {
+    resetAllGimmicks();
+  }
+  state.mapId = nextMapId;
+  if (opts.enableGimmick) {
+    const sp = GIMMICK_SPECS.find(g => g.key === opts.enableGimmick);
+    if (sp) setGimmickOpen(sp, true, getGimmickTargetAreaKey(sp, state.mapId));
+  }
+  const def = getMapDef();
+  state.variantIdx = opts.variantIdx ?? 0;
+  state.loopOrigin = 0;
+  state.floor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
+  const valid = getValidKeys(getVariant());
+  const stPos = getMapStartPosition(state.mapId, state.variantIdx);
+  state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : stPos.key;
+  centerLoopOriginOnKey(state.curKey);
+  state.selectedCell = {
+    key: state.curKey,
+    col: (opts.col !== undefined) ? opts.col : stPos.col,
+    row: (opts.row !== undefined) ? opts.row : stPos.row
+  };
+  resetTransientBattleState();
   state.pinnedChips.clear();
   state.dragHighlightChip = null;
   state.chipAnchor = null;
@@ -14445,6 +14519,7 @@ function openRomFile(file) {
         state.annotLock = false;
         state.annotTimeSync = true;
         state.annotTab = "all";
+        resetAllGimmicks();
         goDefaultStart();
         setStatus(`ROMを読み込みました: ${file.name} [${romLbl}] — 開始地点 (00H/09H, X=17, Y=10)`, "ok");
       }
