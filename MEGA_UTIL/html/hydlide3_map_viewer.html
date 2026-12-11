@@ -5553,10 +5553,64 @@ const MapCache = {
   screenData: new Map(),
   screenTile: new Map(),
   maskedSprite: new Map(),
+  frameStrip: new Map(),
+  areaBadge: new Map(),
+  uiSig: {
+    annotRender: "",
+    annotScope: "",
+    cellAnnot: "",
+    cellTarget: "",
+    mapInfoEnemy: ""
+  },
 
   clearEntityPersist() {
     this.entityPersist.sig = "";
     this.entityPersist.slots.clear();
+  },
+
+  getDashedLineStrip(len, isHoriz, strokeStyle) {
+    const ck = `${len}:${isHoriz ? 1 : 0}:${strokeStyle}`;
+    let cvs = this.frameStrip.get(ck);
+    if (cvs) return cvs;
+    cvs = document.createElement("canvas");
+    cvs.width = isHoriz ? len : 1;
+    cvs.height = isHoriz ? 1 : len;
+    const cctx = cvs.getContext("2d");
+    cctx.strokeStyle = strokeStyle;
+    cctx.lineWidth = 1;
+    cctx.setLineDash([4, 4]);
+    cctx.beginPath();
+    if (isHoriz) {
+      cctx.moveTo(0, 0.5);
+      cctx.lineTo(len, 0.5);
+    } else {
+      cctx.moveTo(0.5, 0);
+      cctx.lineTo(0.5, len);
+    }
+    cctx.stroke();
+    this.frameStrip.set(ck, cvs);
+    return cvs;
+  },
+
+  getAreaBadgeCanvas(key, isLoop) {
+    const ck = `${key}:${isLoop ? 1 : 0}`;
+    let cvs = this.areaBadge.get(ck);
+    if (cvs) return cvs;
+    cvs = document.createElement("canvas");
+    cvs.width = 30;
+    cvs.height = 15;
+    const cctx = cvs.getContext("2d");
+    cctx.fillStyle = isLoop ? "rgba(72,42,0,0.78)" : "rgba(0,14,88,0.78)";
+    cctx.fillRect(0, 0, 30, 15);
+    cctx.strokeStyle = isLoop ? "rgba(240,176,0,0.72)" : "rgba(255,255,255,0.5)";
+    cctx.lineWidth = 1;
+    cctx.strokeRect(0.5, 0.5, 29, 14);
+    cctx.fillStyle = isLoop ? "#ffd880" : "#ffffff";
+    cctx.font = "bold 11px monospace";
+    cctx.textBaseline = "top";
+    cctx.fillText(`${hex2(key)}H`, 4, 2);
+    this.areaBadge.set(ck, cvs);
+    return cvs;
   },
 
   // scope: "all"=ROM切替時全消去 / "entities"=キャラ配置のみ / "visual"=描画キャッシュのみ
@@ -5565,13 +5619,13 @@ const MapCache = {
       this.entity.clear();
       if (!opts.keepPersist) this.clearEntityPersist();
       state.spawnBlinkMaxUntil = 0;
-      state.lastAnnotRenderSig = "";
+      this.uiSig.annotRender = "";
       return;
     }
     if (scope === "visual") {
       this.screenTile.clear();
       this.maskedSprite.clear();
-      state.lastMapInfoEnemySig = "";
+      this.uiSig.mapInfoEnemy = "";
       RenderBuffers.clearBaseKey();
       return;
     }
@@ -5585,11 +5639,11 @@ const MapCache = {
     this.screenData.clear();
     this.screenTile.clear();
     this.maskedSprite.clear();
-    state.lastAnnotRenderSig = "";
-    state.lastAnnotScopeSig = "";
-    state.lastCellAnnotSig = "";
-    state.lastCellTargetSig = "";
-    state.lastMapInfoEnemySig = "";
+    this.uiSig.annotRender = "";
+    this.uiSig.annotScope = "";
+    this.uiSig.cellAnnot = "";
+    this.uiSig.cellTarget = "";
+    this.uiSig.mapInfoEnemy = "";
     RenderBuffers.reset();
   }
 };
@@ -6342,11 +6396,6 @@ const state = {
   annotLock: false,      // 範囲固定チェック（ユーザー操作のみ）
   annotTimeSync: true,   // 時間チェック（ON:表示時間帯連動 / OFF:昼基準）
   annotTab: "all",       // "all" | "item" | "event" | "npc" | "trap"
-  lastAnnotRenderSig: "",
-  lastAnnotScopeSig: "",
-  lastCellAnnotSig: "",
-  lastCellTargetSig: "",
-  lastMapInfoEnemySig: "",
 
   tilesetCols: 0,
   tilesetRows: 0,
@@ -6443,7 +6492,6 @@ function getAreaGridPos(key, variant = getVariant()) {
   };
 }
 
-let scrollAnim = null;
 let isCanvasDragging = false;
 
 const KEY_DIR_MAP = {
@@ -6512,7 +6560,7 @@ function tickKeyNav(now) {
   keyNav.rafId = null;
   if (!state.rom || keyNav.dirs.length === 0) return;
 
-  if (scrollAnim) {
+  if (ViewportCtrl.isAnimating()) {
     keyNav.wasScrollAnim = true;
     keyNav.rafId = requestAnimationFrame(tickKeyNav);
     return;
@@ -6528,7 +6576,7 @@ function tickKeyNav(now) {
   if (now >= keyNav.nextAt) {
     stepKeyNav(true);
     if (keyNav.dirs.length === 0) return;
-    if (scrollAnim) {
+    if (ViewportCtrl.isAnimating()) {
       keyNav.wasScrollAnim = true;
     } else {
       keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + getKeyNavInterval(false));
@@ -6542,13 +6590,6 @@ function tickKeyNav(now) {
 function startKeyNavLoop() {
   if (keyNav.rafId === null && keyNav.dirs.length > 0) {
     keyNav.rafId = requestAnimationFrame(tickKeyNav);
-  }
-}
-
-function cancelScrollAnim() {
-  if (scrollAnim) {
-    cancelAnimationFrame(scrollAnim.rafId);
-    scrollAnim = null;
   }
 }
 
@@ -7084,70 +7125,10 @@ const RenderBuffers = {
     this.staticLayer = null;
   }
 };
-let dynamicLoopRafId = null;
-let inDynamicTick = false;
-let lastAnimTick = 0;
-let lastActorMoveTick = 0;
-let lastShotTick = 0;
-let lastBlinkStepTick = 0;
-let vpScrollRedrawRaf = null;
-let vpGlideRafId = null;
-let vpGlideTarget = null;
-let vpGlideLastTs = 0;
-let lastRenderedScrollL = -1;
-let lastRenderedScrollT = -1;
-const frameStripCache = new Map();
-const areaBadgeCache = new Map();
-
-function getDashedLineStrip(len, isHoriz, strokeStyle) {
-  const ck = `${len}:${isHoriz ? 1 : 0}:${strokeStyle}`;
-  let cvs = frameStripCache.get(ck);
-  if (cvs) return cvs;
-  cvs = document.createElement("canvas");
-  cvs.width = isHoriz ? len : 1;
-  cvs.height = isHoriz ? 1 : len;
-  const cctx = cvs.getContext("2d");
-  cctx.strokeStyle = strokeStyle;
-  cctx.lineWidth = 1;
-  cctx.setLineDash([4, 4]);
-  cctx.beginPath();
-  if (isHoriz) {
-    cctx.moveTo(0, 0.5);
-    cctx.lineTo(len, 0.5);
-  } else {
-    cctx.moveTo(0.5, 0);
-    cctx.lineTo(0.5, len);
-  }
-  cctx.stroke();
-  frameStripCache.set(ck, cvs);
-  return cvs;
-}
-
-function getAreaBadgeCanvas(key, isLoop) {
-  const ck = `${key}:${isLoop ? 1 : 0}`;
-  let cvs = areaBadgeCache.get(ck);
-  if (cvs) return cvs;
-  cvs = document.createElement("canvas");
-  cvs.width = 30;
-  cvs.height = 15;
-  const cctx = cvs.getContext("2d");
-  cctx.fillStyle = isLoop ? "rgba(72,42,0,0.78)" : "rgba(0,14,88,0.78)";
-  cctx.fillRect(0, 0, 30, 15);
-  cctx.strokeStyle = isLoop ? "rgba(240,176,0,0.72)" : "rgba(255,255,255,0.5)";
-  cctx.lineWidth = 1;
-  cctx.strokeRect(0.5, 0.5, 29, 14);
-  cctx.fillStyle = isLoop ? "#ffd880" : "#ffffff";
-  cctx.font = "bold 11px monospace";
-  cctx.textBaseline = "top";
-  cctx.fillText(`${hex2(key)}H`, 4, 2);
-  areaBadgeCache.set(ck, cvs);
-  return cvs;
-}
-let onViewportGlideScrollHook = null;
 let lastMouseClient = null;
 
 function syncHoverWithPointer() {
-  if (!state.rom || !state.renderGeo || scrollAnim || isCanvasDragging || !lastMouseClient) return;
+  if (!state.rom || !state.renderGeo || ViewportCtrl.isAnimating() || isCanvasDragging || !lastMouseClient) return;
   const canvas = $("mapCanvas");
   const vp = $("viewport");
   if (!canvas || !vp) return;
@@ -7175,100 +7156,144 @@ function syncHoverWithPointer() {
   }
 }
 
-function cancelViewportGlide() {
-  if (vpGlideRafId !== null) {
-    cancelAnimationFrame(vpGlideRafId);
-    vpGlideRafId = null;
-  }
-  vpGlideTarget = null;
-  vpGlideLastTs = 0;
-}
+// ビューポート・スクロール演出・追跡イージング・再中心化制御モジュール
+const ViewportCtrl = {
+  scrollAnim: null,
+  scrollRedrawRaf: null,
+  glideRafId: null,
+  glideTarget: null,
+  glideLastTs: 0,
+  lastRenderedScrollL: -1,
+  lastRenderedScrollT: -1,
+  onGlideScrollHook: null,
+  inRecenterLoop: false,
 
-function stepViewportGlide(ts) {
-  vpGlideRafId = null;
-  if (!vpGlideTarget) {
-    vpGlideLastTs = 0;
-    return;
-  }
-  const vp = $("viewport");
-  if (!vp) { cancelViewportGlide(); return; }
-  const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
-  const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
-  const targetL = Math.max(0, Math.min(maxL, vpGlideTarget.left));
-  const targetT = Math.max(0, Math.min(maxT, vpGlideTarget.top));
+  isAnimating() {
+    return !!this.scrollAnim;
+  },
 
-  const dt = vpGlideLastTs
-    ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - vpGlideLastTs))
-    : TIMER.rafDtDefaultMs;
-  vpGlideLastTs = ts;
-  const alpha = 1 - Math.exp(-dt / TIMER.glideTauMs);
-
-  const dl = targetL - vp.scrollLeft;
-  const dtY = targetT - vp.scrollTop;
-  let doneL = Math.abs(dl) <= 0.75;
-  let doneT = Math.abs(dtY) <= 0.75;
-
-  if (doneL) {
-    vp.scrollLeft = targetL;
-  } else {
-    const stepL = dl * alpha;
-    const minL = (dl > 0) ? Math.max(1, stepL) : Math.min(-1, stepL);
-    const nextL = vp.scrollLeft + minL;
-    vp.scrollLeft = (dl > 0) ? Math.min(targetL, nextL) : Math.max(targetL, nextL);
-    if (Math.abs(targetL - vp.scrollLeft) <= 0.75) { vp.scrollLeft = targetL; doneL = true; }
-  }
-  if (doneT) {
-    vp.scrollTop = targetT;
-  } else {
-    const stepT = dtY * alpha;
-    const minT = (dtY > 0) ? Math.max(1, stepT) : Math.min(-1, stepT);
-    const nextT = vp.scrollTop + minT;
-    vp.scrollTop = (dtY > 0) ? Math.min(targetT, nextT) : Math.max(targetT, nextT);
-    if (Math.abs(targetT - vp.scrollTop) <= 0.75) { vp.scrollTop = targetT; doneT = true; }
-  }
-
-  if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
-  if (doneL && doneT) {
-    vpGlideTarget = null;
-    vpGlideLastTs = 0;
-    if (onViewportGlideScrollHook) onViewportGlideScrollHook(true);
-    syncHoverWithPointer();
-    return;
-  }
-  if (onViewportGlideScrollHook) onViewportGlideScrollHook(false);
-  syncHoverWithPointer();
-  vpGlideRafId = requestAnimationFrame(stepViewportGlide);
-}
-
-function setViewportScroll(left, top, useGlide) {
-  const vp = $("viewport");
-  if (!vp) return;
-  const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
-  const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
-  const tL = Math.max(0, Math.min(maxL, Math.round(left)));
-  const tT = Math.max(0, Math.min(maxT, Math.round(top)));
-  if (!useGlide) {
-    cancelViewportGlide();
-    const moved = (vp.scrollLeft !== tL || vp.scrollTop !== tT);
-    vp.scrollLeft = tL;
-    vp.scrollTop = tT;
-    if (moved) {
-      if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
-      if (onViewportGlideScrollHook) onViewportGlideScrollHook(true);
-      syncHoverWithPointer();
+  cancelScrollAnim() {
+    if (this.scrollAnim) {
+      cancelAnimationFrame(this.scrollAnim.rafId);
+      this.scrollAnim = null;
     }
-    return;
+  },
+
+  isGliding() {
+    return this.glideRafId !== null;
+  },
+
+  recordRenderedScroll(vp) {
+    if (!vp) return;
+    this.lastRenderedScrollL = vp.scrollLeft;
+    this.lastRenderedScrollT = vp.scrollTop;
+  },
+
+  scheduleScrollRedraw() {
+    const vp = $("viewport");
+    if (vp && vp.scrollLeft === this.lastRenderedScrollL && vp.scrollTop === this.lastRenderedScrollT) return;
+    if (this.scrollRedrawRaf !== null) return;
+    this.scrollRedrawRaf = requestAnimationFrame(() => {
+      this.scrollRedrawRaf = null;
+      if (state.rom && !this.scrollAnim) renderDynamicLayer({ full: false });
+    });
+  },
+
+  cancelGlide() {
+    if (this.glideRafId !== null) {
+      cancelAnimationFrame(this.glideRafId);
+      this.glideRafId = null;
+    }
+    this.glideTarget = null;
+    this.glideLastTs = 0;
+  },
+
+  stepGlide(ts) {
+    this.glideRafId = null;
+    if (!this.glideTarget) {
+      this.glideLastTs = 0;
+      return;
+    }
+    const vp = $("viewport");
+    if (!vp) { this.cancelGlide(); return; }
+    const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
+    const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
+    const targetL = Math.max(0, Math.min(maxL, this.glideTarget.left));
+    const targetT = Math.max(0, Math.min(maxT, this.glideTarget.top));
+
+    const dt = this.glideLastTs
+      ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - this.glideLastTs))
+      : TIMER.rafDtDefaultMs;
+    this.glideLastTs = ts;
+    const alpha = 1 - Math.exp(-dt / TIMER.glideTauMs);
+
+    const dl = targetL - vp.scrollLeft;
+    const dtY = targetT - vp.scrollTop;
+    let doneL = Math.abs(dl) <= 0.75;
+    let doneT = Math.abs(dtY) <= 0.75;
+
+    if (doneL) {
+      vp.scrollLeft = targetL;
+    } else {
+      const stepL = dl * alpha;
+      const minL = (dl > 0) ? Math.max(1, stepL) : Math.min(-1, stepL);
+      const nextL = vp.scrollLeft + minL;
+      vp.scrollLeft = (dl > 0) ? Math.min(targetL, nextL) : Math.max(targetL, nextL);
+      if (Math.abs(targetL - vp.scrollLeft) <= 0.75) { vp.scrollLeft = targetL; doneL = true; }
+    }
+    if (doneT) {
+      vp.scrollTop = targetT;
+    } else {
+      const stepT = dtY * alpha;
+      const minT = (dtY > 0) ? Math.max(1, stepT) : Math.min(-1, stepT);
+      const nextT = vp.scrollTop + minT;
+      vp.scrollTop = (dtY > 0) ? Math.min(targetT, nextT) : Math.max(targetT, nextT);
+      if (Math.abs(targetT - vp.scrollTop) <= 0.75) { vp.scrollTop = targetT; doneT = true; }
+    }
+
+    if (state.rom && !this.scrollAnim) renderDynamicLayer({ full: false });
+    if (doneL && doneT) {
+      this.glideTarget = null;
+      this.glideLastTs = 0;
+      if (this.onGlideScrollHook) this.onGlideScrollHook(true);
+      syncHoverWithPointer();
+      return;
+    }
+    if (this.onGlideScrollHook) this.onGlideScrollHook(false);
+    syncHoverWithPointer();
+    this.glideRafId = requestAnimationFrame(t => this.stepGlide(t));
+  },
+
+  setScroll(left, top, useGlide) {
+    const vp = $("viewport");
+    if (!vp) return;
+    const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
+    const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
+    const tL = Math.max(0, Math.min(maxL, Math.round(left)));
+    const tT = Math.max(0, Math.min(maxT, Math.round(top)));
+    if (!useGlide) {
+      this.cancelGlide();
+      const moved = (vp.scrollLeft !== tL || vp.scrollTop !== tT);
+      vp.scrollLeft = tL;
+      vp.scrollTop = tT;
+      if (moved) {
+        if (state.rom && !this.scrollAnim) renderDynamicLayer({ full: false });
+        if (this.onGlideScrollHook) this.onGlideScrollHook(true);
+        syncHoverWithPointer();
+      }
+      return;
+    }
+    if (Math.abs(tL - vp.scrollLeft) <= 0.75 && Math.abs(tT - vp.scrollTop) <= 0.75) {
+      this.cancelGlide();
+      return;
+    }
+    this.glideTarget = { left: tL, top: tT };
+    if (this.glideRafId === null) {
+      this.glideLastTs = 0;
+      this.glideRafId = requestAnimationFrame(t => this.stepGlide(t));
+    }
   }
-  if (Math.abs(tL - vp.scrollLeft) <= 0.75 && Math.abs(tT - vp.scrollTop) <= 0.75) {
-    cancelViewportGlide();
-    return;
-  }
-  vpGlideTarget = { left: tL, top: tT };
-  if (vpGlideRafId === null) {
-    vpGlideLastTs = 0;
-    vpGlideRafId = requestAnimationFrame(stepViewportGlide);
-  }
-}
+};
 
 function getWorldGeometryCached() {
   const v = getVariant();
@@ -9218,7 +9243,7 @@ function rerollSpawns() {
   state.enemyShots = [];
   state.enemyMeleeEffects = [];
   state.playerBlinkUntil = 0;
-  if (!scrollAnim) renderDynamicLayer({ full: false });
+  if (!ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
   syncControls();
   renderCellInfo();
   renderAreaAnnotationList();
@@ -9401,7 +9426,7 @@ function drawGeoTiles(geo, targetCanvas) {
 
 function renderMap(opts = {}) {
   if (!state.rom) return;
-  cancelScrollAnim();
+  ViewportCtrl.cancelScrollAnim();
   const geo = (opts.reuseBaseCanvas && opts.reuseGeo) ? opts.reuseGeo : computeRenderGeometry();
   state.renderGeo = geo;
 
@@ -9538,10 +9563,10 @@ function renderMap(opts = {}) {
   // 画面枠とエリア番号バッジ（静的レイヤへキャッシュ画像で高速描画・選択中エリアの強調枠はDOMオーバーレイ）
   if (state.ovFrame && state.viewMode !== "single" && (geo.mode === "full" || geo.mode === "unfold")) {
     ctx.save();
-    const hNorm = (geo.overlap === 2) ? getDashedLineStrip(321, true, "rgba(255,255,255,0.42)") : null;
-    const vNorm = (geo.overlap === 2) ? getDashedLineStrip(319, false, "rgba(255,255,255,0.42)") : null;
-    const hLoop = (geo.overlap === 2) ? getDashedLineStrip(321, true, "rgba(240,180,40,0.34)") : null;
-    const vLoop = (geo.overlap === 2) ? getDashedLineStrip(319, false, "rgba(240,180,40,0.34)") : null;
+    const hNorm = (geo.overlap === 2) ? MapCache.getDashedLineStrip(321, true, "rgba(255,255,255,0.42)") : null;
+    const vNorm = (geo.overlap === 2) ? MapCache.getDashedLineStrip(319, false, "rgba(255,255,255,0.42)") : null;
+    const hLoop = (geo.overlap === 2) ? MapCache.getDashedLineStrip(321, true, "rgba(240,180,40,0.34)") : null;
+    const vLoop = (geo.overlap === 2) ? MapCache.getDashedLineStrip(319, false, "rgba(240,180,40,0.34)") : null;
     for (const pl of geo.placements) {
       if (pl.hiddenByMask) continue;
       const ox = pl.cellX * 16;
@@ -9568,7 +9593,7 @@ function renderMap(opts = {}) {
 
       const lx = ox + (pl.cellMask ? (b.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
       const ly = oy + (pl.cellMask ? (b.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-      ctx.drawImage(getAreaBadgeCanvas(pl.key, !!pl.isLoop), lx, ly);
+      ctx.drawImage(MapCache.getAreaBadgeCanvas(pl.key, !!pl.isLoop), lx, ly);
     }
     ctx.restore();
   }
@@ -10082,10 +10107,7 @@ function renderDynamicLayer(opts = {}) {
 
   const full = !!opts.full;
   const vp = $("viewport");
-  if (!full && vp) {
-    lastRenderedScrollL = vp.scrollLeft;
-    lastRenderedScrollT = vp.scrollTop;
-  }
+  if (!full && vp) ViewportCtrl.recordRenderedScroll(vp);
   const vis = full ? { x0: 0, y0: 0, x1: wPx, y1: hPx } : getViewportCanvasRect(geo, 64);
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
@@ -10183,7 +10205,7 @@ function updateAreaCursor() {
   if (!areaEl || !badgeEl) return;
   const geo = state.renderGeo;
   const canvas = $("mapCanvas");
-  if (!state.ovFrame || state.viewMode === "single" || !geo || (geo.mode !== "full" && geo.mode !== "unfold") || !canvas.width || !canvas.height || scrollAnim) {
+  if (!state.ovFrame || state.viewMode === "single" || !geo || (geo.mode !== "full" && geo.mode !== "unfold") || !canvas.width || !canvas.height || ViewportCtrl.isAnimating()) {
     areaEl.style.display = "none";
     return;
   }
@@ -10227,7 +10249,7 @@ function updateCellCursors(opts = {}) {
   if (!selEl || !hovEl) return;
   const geo = state.renderGeo;
   const canvas = $("mapCanvas");
-  if (!state.ovCursor || !geo || !canvas.width || !canvas.height || scrollAnim) {
+  if (!state.ovCursor || !geo || !canvas.width || !canvas.height || ViewportCtrl.isAnimating()) {
     selEl.style.display = "none";
     hovEl.style.display = "none";
     return;
@@ -10479,9 +10501,9 @@ function applyCanvasZoom() {
   // 1×1px 退避によってブラウザが scrollLeft/scrollTop を (0,0) にリセットするため、事前に比率を退避し進行中イージングを停止
   const prevDispW = parseFloat(canvas.style.width) || 0;
   const prevDispH = parseFloat(canvas.style.height) || 0;
-  const prevScrollL = vpGlideTarget ? vpGlideTarget.left : (vp ? vp.scrollLeft : 0);
-  const prevScrollT = vpGlideTarget ? vpGlideTarget.top : (vp ? vp.scrollTop : 0);
-  cancelViewportGlide();
+  const prevScrollL = ViewportCtrl.glideTarget ? ViewportCtrl.glideTarget.left : (vp ? vp.scrollLeft : 0);
+  const prevScrollT = ViewportCtrl.glideTarget ? ViewportCtrl.glideTarget.top : (vp ? vp.scrollTop : 0);
+  ViewportCtrl.cancelGlide();
 
   // 計測前にオーバーレイと（Fit系・初回未設定時の）キャンバスを一時退避し、
   // 巨大な元サイズや旧カーソル位置によるスクロールバー残存を防ぐ
@@ -10699,8 +10721,8 @@ function hitTestCell(clientX, clientY) {
 function hitTestCellAtPredictedScroll(clientX, clientY, preferPl = null) {
   const vp = $("viewport");
   if (!vp) return hitTestCell(clientX, clientY);
-  const targetL = vpGlideTarget ? vpGlideTarget.left : vp.scrollLeft;
-  const targetT = vpGlideTarget ? vpGlideTarget.top : vp.scrollTop;
+  const targetL = ViewportCtrl.glideTarget ? ViewportCtrl.glideTarget.left : vp.scrollLeft;
+  const targetT = ViewportCtrl.glideTarget ? ViewportCtrl.glideTarget.top : vp.scrollTop;
   return hitTestCellAtScroll(clientX, clientY, targetL, targetT, preferPl);
 }
 
@@ -11160,9 +11182,9 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
   const box = $("ci_annotBox");
   if (!box) return;
   if (!state.rom || !target || !inspectCell) {
-    if (state.lastCellAnnotSig !== "empty_no_rom") {
-      state.lastCellAnnotSig = "empty_no_rom";
-      state.lastCellTargetSig = "";
+    if (MapCache.uiSig.cellAnnot !== "empty_no_rom") {
+      MapCache.uiSig.cellAnnot = "empty_no_rom";
+      MapCache.uiSig.cellTarget = "";
       box.innerHTML = `<div class="annot-empty">注釈・NPCなし</div>`;
       box.scrollTop = 0;
     }
@@ -11200,7 +11222,7 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
   const actorContentSig = hitActors.map(a => `${a.uid}@${a.x},${a.y}:${a.dir}`).join("|");
   const contentSig = `${cellTargetSig}:${state.timeKey}:${lot}:${getGimmickFlagsKey()}:${sprPalKey}:${dispAnnots.length}:${actorContentSig}`;
 
-  if (contentSig === state.lastCellAnnotSig) {
+  if (contentSig === MapCache.uiSig.cellAnnot) {
     // 表示テキスト構成が同一ならスクロール位置を維持し、足踏みコマが変わったミニスプライトのみインプレース更新
     if (hitActors.length > 0 && state.spriteCatalog) {
       const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
@@ -11221,9 +11243,9 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
     return;
   }
 
-  const prevScrollTop = (cellTargetSig === state.lastCellTargetSig) ? box.scrollTop : 0;
-  state.lastCellAnnotSig = contentSig;
-  state.lastCellTargetSig = cellTargetSig;
+  const prevScrollTop = (cellTargetSig === MapCache.uiSig.cellTarget) ? box.scrollTop : 0;
+  MapCache.uiSig.cellAnnot = contentSig;
+  MapCache.uiSig.cellTarget = cellTargetSig;
   box.innerHTML = "";
 
   if (dispAnnots.length === 0 && hitActors.length === 0) {
@@ -11922,16 +11944,16 @@ function renderAreaAnnotationList(resetScroll = false) {
   const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
   const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
   const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${gimmickKey}:${state.annotTab === "spawn" ? sprPalKey : ""}`;
-  if (!resetScroll && renderSig === state.lastAnnotRenderSig) {
+  if (!resetScroll && renderSig === MapCache.uiSig.annotRender) {
     updateAnnotRowHighlights(true);
     return;
   }
 
   const scopeSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${state.annotTab}`;
-  const shouldResetTop = resetScroll || (scopeSig !== state.lastAnnotScopeSig);
+  const shouldResetTop = resetScroll || (scopeSig !== MapCache.uiSig.annotScope);
   const prevScrollTop = box.scrollTop;
-  state.lastAnnotRenderSig = renderSig;
-  state.lastAnnotScopeSig = scopeSig;
+  MapCache.uiSig.annotRender = renderSig;
+  MapCache.uiSig.annotScope = scopeSig;
 
   const targetKeys = isMapScope ? getValidKeys(getVariant()) : [state.curKey];
   const scopeLbl = isMapScope ? `マップ ${hex2(state.mapId)}H` : `エリア ${hex2(state.curKey)}H`;
@@ -12023,15 +12045,15 @@ function renderMapInfo() {
   // 出現敵/NPC一覧（ROM直読み・ミニスプライト付き・同マップ内エリア移動時は再生成しない）
   const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
   const emSig = `${state.mapId}:${state.variantIdx}:${sprPalKey}`;
-  if (emSig === state.lastMapInfoEnemySig) return;
-  state.lastMapInfoEnemySig = emSig;
+  if (emSig === MapCache.uiSig.mapInfoEnemy) return;
+  MapCache.uiSig.mapInfoEnemy = emSig;
 
   const emBox = $("mi_enemies");
   emBox.innerHTML = "";
   const openSpawnTab = () => {
     if (state.annotTab !== "spawn") {
       state.annotTab = "spawn";
-      state.lastAnnotRenderSig = "";
+      MapCache.uiSig.annotRender = "";
       renderAreaAnnotationList(true);
     }
   };
@@ -12243,8 +12265,8 @@ function setMapVariant(idx) {
     state.curKey = stPos.key;
     state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
   }
-  cancelScrollAnim();
-  cancelViewportGlide();
+  ViewportCtrl.cancelScrollAnim();
+  ViewportCtrl.cancelGlide();
   hideMapToast();
   state.hoverCell = null;
   if (areaChanged) {
@@ -12579,7 +12601,7 @@ function updateNavButtons() {
 }
 
 function startMapScroll(prevGeo, nextGeo, dx, dy) {
-  cancelScrollAnim();
+  ViewportCtrl.cancelScrollAnim();
   const wPx = nextGeo.totalCols * 16;
   const hPx = nextGeo.totalRows * 16;
   const overlap = getVariant().overlap || 0;
@@ -12661,19 +12683,19 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
     }
 
     if (step >= shiftCells || ratio >= 1) {
-      scrollAnim = null;
+      ViewportCtrl.scrollAnim = null;
       renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo, skipZoom: true });
       ensureSelectedCellVisible({ dx, dy, instant: true });
       syncHoverWithPointer();
       return;
     }
-    scrollAnim = { rafId: requestAnimationFrame(tick) };
+    ViewportCtrl.scrollAnim = { rafId: requestAnimationFrame(tick) };
   };
-  scrollAnim = { rafId: requestAnimationFrame(tick) };
+  ViewportCtrl.scrollAnim = { rafId: requestAnimationFrame(tick) };
 }
 
 function moveAdjacentKey(dx, dy, opts = {}) {
-  if (!state.rom || scrollAnim) return false;
+  if (!state.rom || ViewportCtrl.isAnimating()) return false;
   const instantScroll = !!opts.isRepeat;
 
   if (state.viewMode === "unfold" && canUseUnfoldMap() && !useInfiniteLoopBufferInCenter()) {
@@ -12799,10 +12821,8 @@ function centerLoopOriginOnKey(targetKey) {
   }
 }
 
-let inRecenterLoop = false;
-
 function recenterInfiniteLoopIfNeeded() {
-  if (inRecenterLoop || !state.rom || !useInfiniteLoopBufferInCenter()) {
+  if (ViewportCtrl.inRecenterLoop || !state.rom || !useInfiniteLoopBufferInCenter()) {
     return false;
   }
   const geo = state.renderGeo;
@@ -12827,7 +12847,7 @@ function recenterInfiniteLoopIfNeeded() {
   const { canvas, vp, scaleX, scaleY } = getCanvasMetrics();
   const prevScrollL = vp ? vp.scrollLeft : 0;
   const prevScrollT = vp ? vp.scrollTop : 0;
-  const prevGlide = vpGlideTarget ? { left: vpGlideTarget.left, top: vpGlideTarget.top } : null;
+  const prevGlide = ViewportCtrl.glideTarget ? { left: ViewportCtrl.glideTarget.left, top: ViewportCtrl.glideTarget.top } : null;
   const stridePxX = geo.stride * 16 * scaleX;
   const stridePxY = geo.stride * 16 * scaleY;
 
@@ -12844,7 +12864,7 @@ function recenterInfiniteLoopIfNeeded() {
   }
 
   let deferredDyn = false;
-  inRecenterLoop = true;
+  ViewportCtrl.inRecenterLoop = true;
   try {
     const nextGeo = computeRenderGeometry();
     const shiftPx = geo.stride * 16;
@@ -12868,7 +12888,7 @@ function recenterInfiniteLoopIfNeeded() {
       renderMap({ skipZoom: sameCanvasDim, deferDynamic: sameCanvasDim });
     }
   } finally {
-    inRecenterLoop = false;
+    ViewportCtrl.inRecenterLoop = false;
   }
 
   const nextPl = state.renderGeo.placements.find(p => p.gx === midX && p.gy === midY);
@@ -12880,9 +12900,9 @@ function recenterInfiniteLoopIfNeeded() {
   if (vp) {
     vp.scrollLeft = Math.max(0, Math.round(prevScrollL - shiftX * stridePxX));
     vp.scrollTop  = Math.max(0, Math.round(prevScrollT - shiftY * stridePxY));
-    if (prevGlide && vpGlideTarget) {
-      vpGlideTarget.left = Math.max(0, Math.round(prevGlide.left - shiftX * stridePxX));
-      vpGlideTarget.top  = Math.max(0, Math.round(prevGlide.top  - shiftY * stridePxY));
+    if (prevGlide && ViewportCtrl.glideTarget) {
+      ViewportCtrl.glideTarget.left = Math.max(0, Math.round(prevGlide.left - shiftX * stridePxX));
+      ViewportCtrl.glideTarget.top  = Math.max(0, Math.round(prevGlide.top  - shiftY * stridePxY));
     }
   }
   if (deferredDyn) {
@@ -12983,8 +13003,8 @@ function ensureSelectedCellVisible(opts = {}) {
   const maxL = Math.max(0, vp.scrollWidth - vp.clientWidth);
   const maxT = Math.max(0, vp.scrollHeight - vp.clientHeight);
   const useGlide = !opts.instant && state.useScroll;
-  const refL = (useGlide && vpGlideTarget) ? vpGlideTarget.left : vp.scrollLeft;
-  const refT = (useGlide && vpGlideTarget) ? vpGlideTarget.top : vp.scrollTop;
+  const refL = (useGlide && ViewportCtrl.glideTarget) ? ViewportCtrl.glideTarget.left : vp.scrollLeft;
+  const refT = (useGlide && ViewportCtrl.glideTarget) ? ViewportCtrl.glideTarget.top : vp.scrollTop;
 
   if (state.centerScroll) {
     const actCenterX = baseLeft + (pl.cellX + state.selectedCell.col) * cellW + actorW * 0.5;
@@ -12992,10 +13012,10 @@ function ensureSelectedCellVisible(opts = {}) {
     const nextL = Math.max(0, Math.min(maxL, Math.round(actCenterX - vp.clientWidth * 0.5)));
     const nextT = Math.max(0, Math.min(maxT, Math.round(actCenterY - vp.clientHeight * 0.5)));
     if (Math.abs(nextL - refL) < 1 && Math.abs(nextT - refT) < 1) {
-      if (!useGlide) cancelViewportGlide();
+      if (!useGlide) ViewportCtrl.cancelGlide();
       return { moved: false, areaTriggered: false, blockedByCooldown: false };
     }
-    setViewportScroll(nextL, nextT, useGlide);
+    ViewportCtrl.setScroll(nextL, nextT, useGlide);
     return { moved: true, areaTriggered: false, blockedByCooldown: false };
   }
 
@@ -13011,15 +13031,15 @@ function ensureSelectedCellVisible(opts = {}) {
   );
 
   if (Math.abs(nextL - refL) < 1 && Math.abs(nextT - refT) < 1) {
-    if (!useGlide) cancelViewportGlide();
+    if (!useGlide) ViewportCtrl.cancelGlide();
     return { moved: false, areaTriggered: false, blockedByCooldown };
   }
-  setViewportScroll(nextL, nextT, useGlide);
+  ViewportCtrl.setScroll(nextL, nextT, useGlide);
   return { moved: true, areaTriggered, blockedByCooldown };
 }
 
 function moveSelectedCell(dx, dy) {
-  if (!state.rom || scrollAnim) return false;
+  if (!state.rom || ViewportCtrl.isAnimating()) return false;
   if (document.activeElement && document.activeElement.tagName === "BUTTON") {
     document.activeElement.blur();
   }
@@ -13715,7 +13735,7 @@ function resolveUnfoldDragBoundaryWarp(geo, curPl, rawGc, rawGr) {
 }
 
 function movePlayerStep(dx, dy, altVec = null, opts = {}) {
-  if (!state.rom || scrollAnim) return false;
+  if (!state.rom || ViewportCtrl.isAnimating()) return false;
   if (document.activeElement && document.activeElement.tagName === "BUTTON") {
     document.activeElement.blur();
   }
@@ -13748,7 +13768,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
       syncPlayerBarControls();
       if (isPlayerAttackingNow()) applyPlayerMeleeHit();
       renderDynamicLayer({ full: false });
-      syncDynamicLoop();
+      SimCtrl.sync();
     }
     return false;
   }
@@ -14062,9 +14082,9 @@ function triggerPlayerAttack() {
   }
 
   if (defeatedAny) renderCellInfo();
-  if (!inDynamicTick) {
+  if (!SimCtrl.inTick) {
     renderDynamicLayer({ full: false });
-    syncDynamicLoop();
+    SimCtrl.sync();
   }
 }
 
@@ -14116,145 +14136,164 @@ function stepPlayerShots() {
   return true;
 }
 
-function stopDynamicLoop() {
-  if (dynamicLoopRafId !== null) {
-    cancelAnimationFrame(dynamicLoopRafId);
-    dynamicLoopRafId = null;
-  }
-}
+// 動的シミュレーションループ（アニメ・敵移動・弾・リポップ・ヒット演出）制御モジュール
+const SimCtrl = {
+  rafId: null,
+  inTick: false,
+  lastAnimTick: 0,
+  lastActorMoveTick: 0,
+  lastShotTick: 0,
+  lastBlinkStepTick: 0,
 
-function needsDynamicLoop() {
-  return !!(state.rom && (
-    state.actionMode !== "none" ||
-    state.playerShots.length > 0 ||
-    state.enemyShots.length > 0 ||
-    state.enemyMeleeEffects.length > 0 ||
-    state.playerBlinkUntil > 0 ||
-    state.dyingActors.size > 0 ||
-    state.spawnBlinkMaxUntil > performance.now() ||
-    state.hitEffects.length > 0 ||
-    state.playerAtkUntil > 0 ||
-    (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld)
-  ));
-}
+  stop() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  },
 
-function tickDynamicLoop(now) {
-  dynamicLoopRafId = null;
-  if (!needsDynamicLoop()) return;
-  inDynamicTick = true;
+  reset() {
+    this.stop();
+    this.inTick = false;
+    this.lastAnimTick = 0;
+    this.lastActorMoveTick = 0;
+    this.lastShotTick = 0;
+    this.lastBlinkStepTick = 0;
+  },
 
-  let dirty = false;
-  let movedActors = false;
-  let disappearedActors = false;
-  if (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld && now >= state.playerRapidNextAt) {
-    state.playerRapidNextAt = now + TIMER.playerRapidIntervalMs;
-    triggerPlayerAttack();
-    dirty = true;
-  }
-  if (state.playerAtkUntil > 0 && now >= state.playerAtkUntil) {
-    state.playerAtkUntil = 0;
-    dirty = true;
-  }
-  if (state.playerBlinkUntil > 0) {
-    if (now >= state.playerBlinkUntil) state.playerBlinkUntil = 0;
-    dirty = true;
-  }
-  if (state.enemyMeleeEffects.length > 0) {
-    const nextMe = state.enemyMeleeEffects.filter(me => me.until > now);
-    if (nextMe.length !== state.enemyMeleeEffects.length) {
-      state.enemyMeleeEffects = nextMe;
+  needsLoop() {
+    return !!(state.rom && (
+      state.actionMode !== "none" ||
+      state.playerShots.length > 0 ||
+      state.enemyShots.length > 0 ||
+      state.enemyMeleeEffects.length > 0 ||
+      state.playerBlinkUntil > 0 ||
+      state.dyingActors.size > 0 ||
+      state.spawnBlinkMaxUntil > performance.now() ||
+      state.hitEffects.length > 0 ||
+      state.playerAtkUntil > 0 ||
+      (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld)
+    ));
+  },
+
+  tick(now) {
+    this.rafId = null;
+    if (!this.needsLoop()) return;
+    this.inTick = true;
+
+    let dirty = false;
+    let movedActors = false;
+    let disappearedActors = false;
+    if (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld && now >= state.playerRapidNextAt) {
+      state.playerRapidNextAt = now + TIMER.playerRapidIntervalMs;
+      triggerPlayerAttack();
       dirty = true;
     }
-  }
-  if (state.dyingActors.size > 0) {
-    const entities = getWorldEntitiesCached();
-    for (const [uid, info] of state.dyingActors.entries()) {
-      if (now >= info.disappearAt) {
-        state.dyingActors.delete(uid);
-        state.defeatedActors.add(uid);
-        state.defeatedVersion++;
-        const sl = entities.slotsByUid && entities.slotsByUid.get(uid);
-        if (sl) {
-          sl.active = false;
-          sl.waitTicks = 8 + Math.floor(Math.random() * 8);
+    if (state.playerAtkUntil > 0 && now >= state.playerAtkUntil) {
+      state.playerAtkUntil = 0;
+      dirty = true;
+    }
+    if (state.playerBlinkUntil > 0) {
+      if (now >= state.playerBlinkUntil) state.playerBlinkUntil = 0;
+      dirty = true;
+    }
+    if (state.enemyMeleeEffects.length > 0) {
+      const nextMe = state.enemyMeleeEffects.filter(me => me.until > now);
+      if (nextMe.length !== state.enemyMeleeEffects.length) {
+        state.enemyMeleeEffects = nextMe;
+        dirty = true;
+      }
+    }
+    if (state.dyingActors.size > 0) {
+      const entities = getWorldEntitiesCached();
+      for (const [uid, info] of state.dyingActors.entries()) {
+        if (now >= info.disappearAt) {
+          state.dyingActors.delete(uid);
+          state.defeatedActors.add(uid);
+          state.defeatedVersion++;
+          const sl = entities.slotsByUid && entities.slotsByUid.get(uid);
+          if (sl) {
+            sl.active = false;
+            sl.waitTicks = 8 + Math.floor(Math.random() * 8);
+          }
+          disappearedActors = true;
+          dirty = true;
         }
-        disappearedActors = true;
+      }
+    }
+    if (state.hitEffects.length > 0) {
+      const nextEffects = [];
+      for (const he of state.hitEffects) {
+        if (he.until <= now) {
+          dirty = true;
+          continue;
+        }
+        if (!he.shown && now >= he.startAt) {
+          he.shown = true;
+          dirty = true;
+        }
+        nextEffects.push(he);
+      }
+      state.hitEffects = nextEffects;
+    }
+    if (state.playerShots.length > 0 && now - this.lastShotTick >= TIMER.playerShotStepMs) {
+      this.lastShotTick = now;
+      if (stepPlayerShots()) dirty = true;
+    }
+    if (state.actionMode !== "none" && now - this.lastActorMoveTick >= TIMER.actorStepMs) {
+      this.lastActorMoveTick = now;
+      if (stepEnemyShots(now)) dirty = true;
+      if (stepWorldActors(now)) {
+        dirty = true;
+        movedActors = true;
+      }
+      if (stepRespawns(now)) {
+        dirty = true;
+        movedActors = true;
+      }
+    }
+    if (state.spawnBlinkMaxUntil > 0) {
+      if (now >= state.spawnBlinkMaxUntil) {
+        state.spawnBlinkMaxUntil = 0;
+        dirty = true;
+      } else if (now - this.lastBlinkStepTick >= TIMER.spawnBlinkToggleMs) {
+        this.lastBlinkStepTick = now;
         dirty = true;
       }
     }
-  }
-  if (state.hitEffects.length > 0) {
-    const nextEffects = [];
-    for (const he of state.hitEffects) {
-      if (he.until <= now) {
-        dirty = true;
-        continue;
-      }
-      if (!he.shown && now >= he.startAt) {
-        he.shown = true;
-        dirty = true;
-      }
-      nextEffects.push(he);
+    if (state.actionMode !== "none" && now - this.lastAnimTick >= TIMER.idleAnimMs) {
+      this.lastAnimTick = now;
+      state.animPhase ^= 1;
+      if (state.mapId === 0x1E) dirty = true;
     }
-    state.hitEffects = nextEffects;
-  }
-  if (state.playerShots.length > 0 && now - lastShotTick >= TIMER.playerShotStepMs) {
-    lastShotTick = now;
-    if (stepPlayerShots()) dirty = true;
-  }
-  if (state.actionMode !== "none" && now - lastActorMoveTick >= TIMER.actorStepMs) {
-    lastActorMoveTick = now;
-    if (stepEnemyShots(now)) dirty = true;
-    if (stepWorldActors(now)) {
-      dirty = true;
-      movedActors = true;
-    }
-    if (stepRespawns(now)) {
-      dirty = true;
-      movedActors = true;
-    }
-  }
-  if (state.spawnBlinkMaxUntil > 0) {
-    if (now >= state.spawnBlinkMaxUntil) {
-      state.spawnBlinkMaxUntil = 0;
-      dirty = true;
-    } else if (now - lastBlinkStepTick >= TIMER.spawnBlinkToggleMs) {
-      lastBlinkStepTick = now;
+    if (isPlayerAttackingNow(now) && applyPlayerMeleeHit()) {
       dirty = true;
     }
-  }
-  if (state.actionMode !== "none" && now - lastAnimTick >= TIMER.idleAnimMs) {
-    lastAnimTick = now;
-    state.animPhase ^= 1;
-    if (state.mapId === 0x1E) dirty = true;
-  }
-  if (isPlayerAttackingNow(now) && applyPlayerMeleeHit()) {
-    dirty = true;
-  }
-  if (dirty && !scrollAnim) {
-    renderDynamicLayer({ full: false });
-    if (movedActors || disappearedActors) renderCellInfo();
-  }
-  inDynamicTick = false;
-  if (needsDynamicLoop()) {
-    dynamicLoopRafId = requestAnimationFrame(tickDynamicLoop);
-  }
-}
+    if (dirty && !ViewportCtrl.isAnimating()) {
+      renderDynamicLayer({ full: false });
+      if (movedActors || disappearedActors) renderCellInfo();
+    }
+    this.inTick = false;
+    if (this.needsLoop()) {
+      this.rafId = requestAnimationFrame(t => this.tick(t));
+    }
+  },
 
-function syncDynamicLoop() {
-  if (inDynamicTick) return;
-  if (needsDynamicLoop()) {
-    if (dynamicLoopRafId === null) {
-      const now = performance.now();
-      if (!lastAnimTick || now - lastAnimTick > TIMER.loopResumeResetMs) lastAnimTick = now;
-      if (!lastActorMoveTick || now - lastActorMoveTick > TIMER.loopResumeResetMs) lastActorMoveTick = now;
-      if (!lastShotTick || now - lastShotTick > TIMER.loopResumeResetMs) lastShotTick = now;
-      dynamicLoopRafId = requestAnimationFrame(tickDynamicLoop);
+  sync() {
+    if (this.inTick) return;
+    if (this.needsLoop()) {
+      if (this.rafId === null) {
+        const now = performance.now();
+        if (!this.lastAnimTick || now - this.lastAnimTick > TIMER.loopResumeResetMs) this.lastAnimTick = now;
+        if (!this.lastActorMoveTick || now - this.lastActorMoveTick > TIMER.loopResumeResetMs) this.lastActorMoveTick = now;
+        if (!this.lastShotTick || now - this.lastShotTick > TIMER.loopResumeResetMs) this.lastShotTick = now;
+        this.rafId = requestAnimationFrame(t => this.tick(t));
+      }
+    } else {
+      this.stop();
     }
-  } else {
-    stopDynamicLoop();
   }
-}
+};
 
 function syncPlayerBarControls() {
   const isActive = (state.playerMode !== "none");
@@ -14325,7 +14364,7 @@ function setPlayerMode(nextMode) {
   renderDynamicLayer({ full: false });
   updateCellCursors({ restartBlink: isNone });
   renderCellInfo();
-  syncDynamicLoop();
+  SimCtrl.sync();
 }
 
 function scrollToSelectedScreen(instant = false) {
@@ -14344,12 +14383,12 @@ function scrollToSelectedScreen(instant = false) {
   const cy = baseTop  + (pl.cellY + cellRow + halfSpan) * 16 * scale;
   const targetLeft = Math.max(0, Math.round(cx - vp.clientWidth / 2));
   const targetTop = Math.max(0, Math.round(cy - vp.clientHeight / 2));
-  setViewportScroll(targetLeft, targetTop, !instant && state.useScroll);
+  ViewportCtrl.setScroll(targetLeft, targetTop, !instant && state.useScroll);
 }
 
 function resetTransientBattleState() {
-  cancelScrollAnim();
-  cancelViewportGlide();
+  ViewportCtrl.cancelScrollAnim();
+  ViewportCtrl.cancelGlide();
   hideMapToast();
   state.hoverCell = null;
   state.playerShots = [];
@@ -14395,8 +14434,8 @@ function selectMap(mapId, opts = {}) {
     row: (opts.row !== undefined) ? opts.row : stPos.row
   };
   if (isSameMap) {
-    cancelScrollAnim();
-    cancelViewportGlide();
+    ViewportCtrl.cancelScrollAnim();
+    ViewportCtrl.cancelGlide();
     hideMapToast();
     state.hoverCell = null;
     state.playerShots = [];
@@ -14678,13 +14717,9 @@ function openRomFile(file) {
         captureEntitiesToPersist();
       }
 
-      cancelScrollAnim();
-      cancelViewportGlide();
-      stopDynamicLoop();
-      inDynamicTick = false;
-      lastAnimTick = 0;
-      lastActorMoveTick = 0;
-      lastShotTick = 0;
+      ViewportCtrl.cancelScrollAnim();
+      ViewportCtrl.cancelGlide();
+      SimCtrl.reset();
       resetKeyNav();
       MapCache.clear("all", { keepPersist: wasLoaded });
       if (!wasLoaded) {
@@ -14748,7 +14783,7 @@ function openRomFile(file) {
         goDefaultStart();
         setStatus(`ROMを読み込みました: ${file.name} [${romLbl}] — 開始地点 (00H/09H, X=17, Y=10)`, "ok");
       }
-      syncDynamicLoop();
+      SimCtrl.sync();
     } catch (err) {
       setStatus(err.message || "ROM読み込みに失敗しました。", "err");
     }
@@ -14912,8 +14947,8 @@ function setActionMode(nextMode) {
     resetWorldActorPositions();
   }
   syncControls();
-  syncDynamicLoop();
-  if (state.rom && !scrollAnim) {
+  SimCtrl.sync();
+  if (state.rom && !ViewportCtrl.isAnimating()) {
     renderDynamicLayer({ full: false });
     renderCellInfo();
   }
@@ -15102,8 +15137,8 @@ function initUI() {
     state.playerAtkHeld = false;
     state.playerAtkUntil = 0;
     state.playerRapidNextAt = 0;
-    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
-    syncDynamicLoop();
+    if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
+    SimCtrl.sync();
   });
   window.addEventListener("mouseup", () => {
     if (!atkBtnPointerHeld) return;
@@ -15111,8 +15146,8 @@ function initUI() {
     state.playerAtkHeld = false;
     state.playerAtkUntil = 0;
     state.playerRapidNextAt = 0;
-    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
-    syncDynamicLoop();
+    if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
+    SimCtrl.sync();
   });
   $("btnPlayerAttack").addEventListener("click", e => {
     e.currentTarget.blur();
@@ -15120,7 +15155,7 @@ function initUI() {
   $("chkPlayerRapid").addEventListener("change", e => {
     state.playerRapid = e.target.checked;
     state.playerRapidNextAt = 0;
-    syncDynamicLoop();
+    SimCtrl.sync();
     e.target.blur();
   });
   $("chkPlayerCollision").addEventListener("change", e => {
@@ -15131,25 +15166,19 @@ function initUI() {
     state.playerAutoWarp = e.target.checked;
     e.target.blur();
   });
-  $("viewport").addEventListener("wheel", cancelViewportGlide, { passive: true });
+  $("viewport").addEventListener("wheel", () => ViewportCtrl.cancelGlide(), { passive: true });
   $("viewport").addEventListener("mousedown", e => {
-    if (e.target === $("viewport")) cancelViewportGlide();
+    if (e.target === $("viewport")) ViewportCtrl.cancelGlide();
   });
   $("viewport").addEventListener("scroll", () => {
-    if (!state.rom || scrollAnim) return;
-    if (vpGlideRafId !== null) return;
-    if (isCanvasDragging && onViewportGlideScrollHook) {
-      onViewportGlideScrollHook(true);
+    if (!state.rom || ViewportCtrl.isAnimating()) return;
+    if (ViewportCtrl.isGliding()) return;
+    if (isCanvasDragging && ViewportCtrl.onGlideScrollHook) {
+      ViewportCtrl.onGlideScrollHook(true);
     } else if (!isCanvasDragging) {
       syncHoverWithPointer();
     }
-    const vp = $("viewport");
-    if (vp && vp.scrollLeft === lastRenderedScrollL && vp.scrollTop === lastRenderedScrollT) return;
-    if (vpScrollRedrawRaf !== null) return;
-    vpScrollRedrawRaf = requestAnimationFrame(() => {
-      vpScrollRedrawRaf = null;
-      if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
-    });
+    ViewportCtrl.scheduleScrollRedraw();
   });
   $("btnOvCursor").addEventListener("click", () => {
     state.ovCursor = !state.ovCursor;
@@ -15170,7 +15199,7 @@ function initUI() {
   $("selSight").addEventListener("change", e => {
     state.sightMode = Number(e.target.value);
     syncControls();
-    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
+    if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
     e.target.blur();
   });
 
@@ -15233,7 +15262,7 @@ function bindMapCanvasDragInput() {
       const info = pendingDragScroll;
       pendingDragScroll = null;
       if (!isCanvasDragging || !state.rom || !state.renderGeo || state.renderGeo.mode === "single") return;
-      if (dragHasMoved && dragPointer && !scrollAnim) {
+      if (dragHasMoved && dragPointer && !ViewportCtrl.isAnimating()) {
         const curHit = hitTestCell(dragPointer.x, dragPointer.y);
         if (curHit) {
           state.hoverCell = curHit;
@@ -15341,7 +15370,7 @@ function bindMapCanvasDragInput() {
       }
       const suppressGlideChurn = !!(
         isCanvasDragging &&
-        vpGlideRafId !== null &&
+        ViewportCtrl.isGliding() &&
         dragScrollAnchor &&
         dragPointer &&
         Math.hypot(dragPointer.x - dragScrollAnchor.x, dragPointer.y - dragScrollAnchor.y) < 8
@@ -15400,8 +15429,8 @@ function bindMapCanvasDragInput() {
   };
 
   // イージングスクロール中・完了時の毎フレームでマウス真下のセルへカーソルを追従
-  onViewportGlideScrollHook = isDone => {
-    if (!isCanvasDragging || !dragHasMoved || !dragPointer || scrollAnim) return;
+  ViewportCtrl.onGlideScrollHook = isDone => {
+    if (!isCanvasDragging || !dragHasMoved || !dragPointer || ViewportCtrl.isAnimating()) return;
     const hit = hitTestCell(dragPointer.x, dragPointer.y);
     if (!hit) return;
     state.hoverCell = hit;
@@ -15507,7 +15536,7 @@ function bindMapCanvasDragInput() {
       outDragIdleSince = 0;
       return;
     }
-    if (scrollAnim) {
+    if (ViewportCtrl.isAnimating()) {
       outDragIdleSince = 0;
       outDragTimer = setTimeout(processOutDrag, TIMER.outDragPollMs);
       return;
@@ -15518,7 +15547,7 @@ function bindMapCanvasDragInput() {
       if (getAdjacentKey(info.dx, info.dy) !== null) {
         moveAdjacentKey(info.dx, info.dy);
       }
-      outDragIdleSince = scrollAnim ? 0 : now;
+      outDragIdleSince = ViewportCtrl.isAnimating() ? 0 : now;
       outDragTimer = setTimeout(processOutDrag, TIMER.outDragPollMs);
       return;
     }
@@ -15531,7 +15560,7 @@ function bindMapCanvasDragInput() {
       if (getAdjacentKey(info.dx, info.dy) !== null) {
         moveAdjacentKey(info.dx, info.dy);
       }
-      outDragIdleSince = scrollAnim ? 0 : performance.now();
+      outDragIdleSince = ViewportCtrl.isAnimating() ? 0 : performance.now();
       outDragTimer = setTimeout(processOutDrag, TIMER.outDragPollMs);
     } else {
       outDragTimer = setTimeout(
@@ -15543,7 +15572,7 @@ function bindMapCanvasDragInput() {
 
   const stepAutoScroll = ts => {
     autoScrollRafId = null;
-    if (!isCanvasDragging || !dragPointer || scrollAnim) {
+    if (!isCanvasDragging || !dragPointer || ViewportCtrl.isAnimating()) {
       autoScrollLastTs = 0;
       return;
     }
@@ -15598,7 +15627,7 @@ function bindMapCanvasDragInput() {
   };
 
   mapCanvas.addEventListener("mousedown", e => {
-    if (e.button !== 0 || scrollAnim) return;
+    if (e.button !== 0 || ViewportCtrl.isAnimating()) return;
     if (document.activeElement && document.activeElement.tagName === "BUTTON") {
       document.activeElement.blur();
     }
@@ -15676,7 +15705,7 @@ function bindMapCanvasDragInput() {
     if (!dragHasMoved && dragStartClient && Math.hypot(e.clientX - dragStartClient.x, e.clientY - dragStartClient.y) > 4) {
       dragHasMoved = true;
     }
-    if (scrollAnim) return;
+    if (ViewportCtrl.isAnimating()) return;
 
     const vr = getViewportInnerRect();
     const vp = vr.vp;
@@ -15753,7 +15782,7 @@ function bindMapCanvasDragInput() {
               dragScrollAnchor = { x: e.clientX, y: e.clientY };
               dragAreaScrollCoolUntil = nowTs + TIMER.dragAreaScrollCoolMs;
               dragCooldownPl = computePredictedCooldownPl(warpRes.pl);
-              if (vpGlideRafId === null) {
+              if (!ViewportCtrl.isGliding()) {
                 const afterHit = hitTestCell(e.clientX, e.clientY);
                 if (afterHit) {
                   state.hoverCell = afterHit;
@@ -15773,7 +15802,7 @@ function bindMapCanvasDragInput() {
   });
   mapCanvas.addEventListener("mousemove", e => {
     lastMouseClient = { x: e.clientX, y: e.clientY };
-    if (scrollAnim || isCanvasDragging) return;
+    if (ViewportCtrl.isAnimating() || isCanvasDragging) return;
     const hit = hitTestCell(e.clientX, e.clientY);
     const changed = (!hit !== !state.hoverCell) || (hit && state.hoverCell && !isSameHit(hit, state.hoverCell));
     if (changed) {
@@ -15784,7 +15813,7 @@ function bindMapCanvasDragInput() {
   });
   mapCanvas.addEventListener("mouseleave", () => {
     lastMouseClient = null;
-    if (scrollAnim) return;
+    if (ViewportCtrl.isAnimating()) return;
     if (!isCanvasDragging && state.hoverCell) {
       state.hoverCell = null;
       updateCellCursors();
@@ -15909,7 +15938,7 @@ function bindMapMiddleScrollInput() {
   vpEl.addEventListener("mousedown", e => {
     if (e.button !== 1 || !state.rom) return;
     e.preventDefault();
-    cancelViewportGlide();
+    ViewportCtrl.cancelGlide();
     if (midHoldTimer !== null) {
       clearTimeout(midHoldTimer);
       midHoldTimer = null;
@@ -15972,7 +16001,7 @@ function bindMapMiddleScrollInput() {
       e && e.type === "mouseup" &&
       st.onCanvas && !st.moved &&
       (performance.now() - st.downAt) < TIMER.midClickMaxMs &&
-      !scrollAnim
+      !ViewportCtrl.isAnimating()
     ) {
       toggleSingleViewMode();
     }
@@ -15996,7 +16025,7 @@ function bindMapRightPanInput() {
   mapCanvas.addEventListener("mousedown", e => {
     if (e.button !== 2 || !state.rom) return;
     e.preventDefault();
-    cancelViewportGlide();
+    ViewportCtrl.cancelGlide();
     rightPanState = {
       startX: e.clientX,
       startY: e.clientY,
@@ -16056,7 +16085,7 @@ function bindMapWheelZoomInput() {
     if (!e.ctrlKey || !state.rom) return;
     e.preventDefault();
     e.stopPropagation();
-    if (scrollAnim) return;
+    if (ViewportCtrl.isAnimating()) return;
 
     let dy = e.deltaY;
     if (e.deltaMode === 1) dy *= 32;
@@ -16109,7 +16138,7 @@ function bindTilesetInput() {
   };
 
   const redrawChipHighlights = () => {
-    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
+    if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
     renderPaletteAndTileset();
   };
 
@@ -16128,7 +16157,7 @@ function bindTilesetInput() {
   };
 
   tsCanvas.addEventListener("mousedown", e => {
-    if (!state.rom || e.button !== 0 || scrollAnim) return;
+    if (!state.rom || e.button !== 0 || ViewportCtrl.isAnimating()) return;
     const chip = hitTestTilesetChip(e.clientX, e.clientY);
     if (chip === null) return;
     e.preventDefault();
@@ -16240,7 +16269,7 @@ function bindAnnotAndResizeControls() {
   $("btnClearHl").addEventListener("click", () => {
     state.pinnedChips.clear();
     state.dragHighlightChip = null;
-    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
+    if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
     renderPaletteAndTileset();
   });
   $("btnEventPrev").addEventListener("click", e => {
@@ -16253,7 +16282,7 @@ function bindAnnotAndResizeControls() {
   });
   $("selAnnotScope").addEventListener("change", e => {
     state.annotScope = e.target.value;
-    state.lastAnnotRenderSig = "";
+    MapCache.uiSig.annotRender = "";
     renderAreaAnnotationList(true);
     e.target.blur();
   });
@@ -16261,13 +16290,13 @@ function bindAnnotAndResizeControls() {
     state.annotLock = e.target.checked;
     if (!state.annotLock) syncAnnotScopeForViewMode();
     syncControls();
-    state.lastAnnotRenderSig = "";
+    MapCache.uiSig.annotRender = "";
     renderAreaAnnotationList(true);
     e.target.blur();
   });
   $("chkAnnotTime").addEventListener("change", e => {
     state.annotTimeSync = e.target.checked;
-    state.lastAnnotRenderSig = "";
+    MapCache.uiSig.annotRender = "";
     renderAreaAnnotationList(false);
     e.target.blur();
   });
@@ -16276,7 +16305,7 @@ function bindAnnotAndResizeControls() {
       const nextTab = btn.dataset.tab;
       if (state.annotTab === nextTab) return;
       state.annotTab = nextTab;
-      state.lastAnnotRenderSig = "";
+      MapCache.uiSig.annotRender = "";
       renderAreaAnnotationList(true);
       btn.blur();
     });
@@ -16314,10 +16343,10 @@ function bindKeyboardInput() {
       // OS のキーリピート発火は無視し、押下状態＋rAF ループで1ステップ完了ごとに制御する
       if (e.repeat || keyNav.dirs.includes(e.key)) return;
       keyNav.dirs.push(e.key);
-      if (!scrollAnim) {
+      if (!ViewportCtrl.isAnimating()) {
         stepKeyNav(false);
         if (keyNav.dirs.length === 0) return;
-        if (scrollAnim) {
+        if (ViewportCtrl.isAnimating()) {
           keyNav.wasScrollAnim = true;
         } else {
           keyNav.nextAt = Math.max(keyNav.nextAt, performance.now() + getKeyNavInterval(true));
@@ -16391,7 +16420,7 @@ function bindKeyboardInput() {
         const step = e.shiftKey ? -1 : 1;
         state.sightMode = (state.sightMode + step + 4) % 4;
         syncControls();
-        if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
+        if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
       }
       return;
     }
@@ -16444,7 +16473,7 @@ function bindKeyboardInput() {
         e.preventDefault();
         state.pinnedChips.clear();
         state.dragHighlightChip = null;
-        if (!scrollAnim) renderDynamicLayer({ full: false });
+        if (!ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
         renderPaletteAndTileset();
       }
       return;
@@ -16582,8 +16611,8 @@ function bindKeyboardInput() {
     state.playerAtkHeld = false;
     state.playerAtkUntil = 0;
     state.playerRapidNextAt = 0;
-    if (state.rom && !scrollAnim) renderDynamicLayer({ full: false });
-    syncDynamicLoop();
+    if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
+    SimCtrl.sync();
   };
   document.addEventListener("keyup", e => {
     if (e.key === "Control" || e.key === "Shift") {
