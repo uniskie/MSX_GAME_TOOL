@@ -1241,6 +1241,7 @@
             <option value="2">2: オイル</option>
             <option value="3">3: 暗闇</option>
           </select>
+          <button id="btnSightHideSpr" class="mini" disabled title="可視範囲外のキャラ表示を切り替え（OFF: 実機準拠で背景のみ暗闇 / ON: 探索シミュレート風で自機・手元武器以外のキャラを暗闇で隠蔽 / Hキー）">キャラ隠</button>
         </div>
       </div>
     </div>
@@ -3142,7 +3143,7 @@ const MAP_DEFS = [
   { id: 0x0B, name: "ハーベルの塔 5F", defaultFloor: 5, dungeon: true, startPos: { key: 0x02, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
   { id: 0x0C, name: "ハーベルの塔 6F", defaultFloor: 6, dungeon: true, startPos: { key: 0x03, findChip: 0x6E, dir: 0x01 }, variants: [{ id: "main", label: "本編", ...seqGrid(2, 2) }] },
   {
-    id: 0x0D, name: "ハーベルの塔 7–30F", tag: "奇/偶", defaultFloor: 7, dungeon: true,
+    id: 0x0D, name: "ハーベルの塔 7–30F", tag: "奇/偶", defaultFloor: 7, maxFloor: 30, dungeon: true,
     startPos: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (7,9..29F)", 0x01: "偶数階 (8,10..30F)" } },
@@ -3151,7 +3152,7 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x0E, name: "ハーベルの塔 31–190F", tag: "奇/偶", defaultFloor: 31, dungeon: true,
+    id: 0x0E, name: "ハーベルの塔 31–190F", tag: "奇/偶", defaultFloor: 31, maxFloor: 190, dungeon: true,
     startPos: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (113F剣)", 0x01: "偶数階 (46F/176F)" } },
@@ -3160,7 +3161,7 @@ const MAP_DEFS = [
     ]
   },
   {
-    id: 0x0F, name: "ハーベルの塔 191–196F", tag: "奇/偶", defaultFloor: 191, dungeon: true,
+    id: 0x0F, name: "ハーベルの塔 191–196F", tag: "奇/偶", defaultFloor: 191, maxFloor: 196, dungeon: true,
     startPos: { key: 0x00, findChip: 0x6E, dir: 0x01, even: { key: 0x01, findChip: 0x6E, dir: 0x01 } },
     variants: [
       { id: "both", label: "両方表示 (奇数00H + 偶数01H)", cols: 2, rows: 1, cells: [0x00, 0x01], overlap: 0, gapCells: 1, noUnfold: true, keyLabels: { 0x00: "奇数階 (191,193,195F)", 0x01: "偶数階 (192,194,196F)" } },
@@ -3244,10 +3245,26 @@ function hasTowerEvMap(mapId) {
 
 const $ = id => document.getElementById(id);
 
+function isOddEvenTowerMap(def) {
+  return !!(def && def.maxFloor !== undefined);
+}
+
+function normalizeTowerFloor(def, key, floor) {
+  if (!isOddEvenTowerMap(def)) return floor;
+  if (key === 0x01 && (floor % 2) === 1 && floor < def.maxFloor) return floor + 1;
+  if (key === 0x00 && (floor % 2) === 0 && floor > def.defaultFloor) return floor - 1;
+  return floor;
+}
+
 // マップ選択プルダウン＆前後切替(◀/▶, PageUp/PageDown)の対象リスト
-// デフォルト表示に含まれない別エリア・差し替えエリアを同一マップIDの独立エントリとして並べる
+// デフォルト表示に含まれない別エリア・差し替えエリア、および奇偶階層マップを2項目として並べる
 const MAP_LIST_ENTRIES = [];
 MAP_DEFS.forEach(def => {
+  if (isOddEvenTowerMap(def)) {
+    MAP_LIST_ENTRIES.push({ mapId: def.id, areaKey: 0x00, label: `${hex2(def.id)}H: ${def.name} (奇数階)` });
+    MAP_LIST_ENTRIES.push({ mapId: def.id, areaKey: 0x01, label: `${hex2(def.id)}H: ${def.name} (偶数階)` });
+    return;
+  }
   const hasSubEntries = def.variants.some((v, idx) => idx > 0 && v.inMapList);
   def.variants.forEach((v, vIdx) => {
     if (vIdx > 0 && !v.inMapList) return;
@@ -3262,10 +3279,15 @@ MAP_DEFS.forEach(def => {
   });
 });
 
-function getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx) {
+function getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx, areaKey = state.curKey) {
+  const def = MAP_DEFS[mapId];
+  if (isOddEvenTowerMap(def)) {
+    const byKey = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.areaKey === areaKey);
+    if (byKey >= 0) return byKey;
+  }
   const exact = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.variantIdx === variantIdx);
   if (exact >= 0) return exact;
-  const fallback = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.variantIdx === 0);
+  const fallback = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && (e.variantIdx === 0 || e.variantIdx === undefined));
   return fallback >= 0 ? fallback : 0;
 }
 
@@ -3283,6 +3305,14 @@ function selectMapListIndex(listIdx) {
   const wrapped = ((listIdx % len) + len) % len;
   const ent = MAP_LIST_ENTRIES[wrapped];
   if (!ent) return;
+  if (ent.areaKey !== undefined) {
+    const sameMap = (ent.mapId === state.mapId);
+    const nextVariantIdx = (sameMap && state.variantIdx !== 0)
+      ? (ent.areaKey === 0x01 ? 2 : 1)
+      : 0;
+    selectMap(ent.mapId, { variantIdx: nextVariantIdx, key: ent.areaKey });
+    return;
+  }
   selectMap(ent.mapId, { variantIdx: ent.variantIdx });
 }
 
@@ -3927,6 +3957,16 @@ const CollisionUtil = {
       || (geo.screenMap && geo.screenMap.get(hit.key))
       || loadScreenWithState(state.mapId, hit.key);
     return (scr.effAttr[hit.row * 22 + hit.col] & 0x20) !== 0;
+  },
+
+  // 選択セル（自機2×2 / カーソル1×1）とワールド配置アクターが重なるか判定
+  isCellOverlappingActor(cell, actor, isPlayer = (state.playerMode !== "none")) {
+    if (!cell || !actor || cell.key !== actor.homeKey) return false;
+    const span = isPlayer ? 1 : 0;
+    return this.rectsOverlap(
+      cell.col, cell.row, cell.col + span, cell.row + span,
+      actor.homeCol, actor.homeRow, actor.homeCol + 1, actor.homeRow + actor.hCells - 1
+    );
   }
 };
 
@@ -6337,6 +6377,8 @@ const state = {
   zoom: "fit",        // "fit" | "0.5" | "1" | "2"
   regionMaskMode: "dungeon", // "none" | "dungeon" | "all"
   sightMode: 0,       // 0..3
+  sightHideSprites: false,
+  lastFocusedRandomNpcUid: "",
 
   useScroll: true,
   centerScroll: false,
@@ -6425,12 +6467,14 @@ function getValidKeys(variant) {
   return variant.cells.filter(k => k !== null);
 }
 
-function getMapStartPosition(mapId, vIdx = 0) {
+function getMapStartPosition(mapId, vIdx = 0, targetKey = null) {
   const variant = getVariant(mapId, vIdx);
   const valid = getValidKeys(variant);
   let spec = getMapDef(mapId).startPos;
   if (spec && variant.id && spec[variant.id]) {
     spec = spec[variant.id];
+  } else if (spec && targetKey === 0x01 && spec.even) {
+    spec = spec.even;
   }
   if (spec && valid.includes(spec.key)) {
     if (spec.x !== undefined && spec.y !== undefined) {
@@ -9248,6 +9292,7 @@ function rerollSpawns() {
   );
   if (!can) return;
   state.spawnSeed++;
+  state.lastFocusedRandomNpcUid = "";
   MapCache.clear("entities");
   state.defeatedActors.clear();
   state.dyingActors.clear();
@@ -9897,9 +9942,8 @@ function drawDynamicActors(rc) {
   ctx.restore();
 }
 
-function drawDynamicPlayerLayer(rc) {
+function drawDynamicPlayerBody(rc) {
   if (state.playerMode === "none" || !state.selectedCell || !state.spriteCatalog || !state.spriteCache) return;
-
   const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
   const pPl = findPlacementForCell(geo, state.selectedCell);
   if (!pPl) return;
@@ -9932,8 +9976,11 @@ function drawDynamicPlayerLayer(rc) {
       }
     }
   }
+}
 
-  // 飛行中の飛び道具（スリング・やり・弓・炎の剣火球）
+function drawDynamicPlayerShots(rc) {
+  if (state.playerMode === "none" || state.playerShots.length === 0 || !state.spriteCatalog || !state.spriteCache) return;
+  const { ctx, geo, bgDecoded, sprPal, sprPalKey } = rc;
   for (const shot of state.playerShots) {
     const sEnt = state.spriteCatalog.getWeapon(shot.weaponNum);
     if (!sEnt) continue;
@@ -10163,15 +10210,27 @@ function renderDynamicLayer(opts = {}) {
   const nowTs = performance.now();
   const rc = { ctx, geo, vis, screenMap, bgDecoded, sprPal, sprPalKey, visiblePlacements, nowTs };
 
-  drawDynamicActors(rc);
+  const hideSprInSight = !!(state.sightMode > 0 && state.sightHideSprites);
+  if (state.sightMode > 0 && !hideSprInSight) {
+    drawSightOverlay(ctx, geo, vis);
+  }
 
+  drawDynamicActors(rc);
   drawDynamicFairyMarker(rc);
 
-  drawDynamicPlayerLayer(rc);
-  drawDynamicEnemyAttacks(rc);
+  if (hideSprInSight) {
+    drawDynamicPlayerShots(rc);
+    drawDynamicEnemyAttacks(rc);
+    drawDynamicHitEffects(rc);
+    drawSightOverlay(ctx, geo, vis);
+    drawDynamicPlayerBody(rc);
+  } else {
+    drawDynamicPlayerBody(rc);
+    drawDynamicPlayerShots(rc);
+    drawDynamicEnemyAttacks(rc);
+    drawDynamicHitEffects(rc);
+  }
 
-  drawDynamicHitEffects(rc);
-  if (state.sightMode > 0) drawSightOverlay(ctx, geo, vis);
   drawDynamicAnnotBadges(rc);
 }
 
@@ -10914,15 +10973,26 @@ function executeJump(jump) {
   const isKeepPos = !!(jump.keepPosIfSameArea !== undefined && state.selectedCell && state.selectedCell.key === jump.keepPosIfSameArea);
   const land = AnnotationResolver.resolveJumpLanding(state.rom, state.profile, state.tilesetCache, jump, state.selectedCell);
   if (!land) return;
+  const def = getMapDef(land.mapId);
+  let nextVariantIdx = land.variantIdx;
+  let nextFloor = land.floor;
+  if (isOddEvenTowerMap(def) && land.mapId === state.mapId) {
+    if (nextVariantIdx === undefined && state.variantIdx !== 0) {
+      nextVariantIdx = (land.key === 0x01) ? 2 : 1;
+    }
+    if (nextFloor === undefined && state.curKey !== land.key) {
+      nextFloor = normalizeTowerFloor(def, land.key, state.floor);
+    }
+  }
   if (jump.dir && !isKeepPos) state.playerDir = jump.dir;
   // 転送機などで移動先着地座標の真上に帰還イベントがあるケースで、キー押しっぱなしによる高速往復暴発を防止するため連続移動を停止
   InputCtrl.resetKeyNav();
   selectMap(land.mapId, {
-    variantIdx: land.variantIdx,
+    variantIdx: nextVariantIdx,
     key: land.key,
     col: land.col,
     row: land.row,
-    floor: land.floor,
+    floor: nextFloor,
     // 水のお城 (04H/07H) 出口から地上 (00H/33H) へ脱出した際、実機 56AAH 同様に水のお城前の橋を自動架設
     enableGimmick: jump.autoWaterBridge ? "waterCastleBridge" : null
   });
@@ -11407,6 +11477,52 @@ function scrollAnnotListToTarget(box) {
   box.scrollTop = Math.max(0, areaRows[0].offsetTop - stickyH);
 }
 
+function getAliveRandomNpcsInArea(key) {
+  if (!state.rom || state.npcMode !== "all" || (!state.ovSprite && !state.ovAnnot)) return [];
+  const { worldActors } = getWorldEntitiesCached();
+  return worldActors.filter(wa =>
+    wa.entityKind === "npc_random" &&
+    wa.homeKey === key &&
+    !state.defeatedActors.has(wa.uid) &&
+    !state.dyingActors.has(wa.uid)
+  );
+}
+
+function isSelectedOnRandomNpcInArea(key, sel = state.selectedCell) {
+  if (!sel || sel.key !== key) return false;
+  return getAliveRandomNpcsInArea(key).some(wa => CollisionUtil.isCellOverlappingActor(sel, wa));
+}
+
+function focusAreaRandomNpc(key) {
+  const matches = getAliveRandomNpcsInArea(key);
+  if (matches.length === 0) return;
+  matches.sort((a, b) => (a.k - b.k) || (a.homeRow - b.homeRow) || (a.homeCol - b.homeCol));
+
+  const sel = state.selectedCell;
+  let curIdx = -1;
+  if (sel && sel.key === key) {
+    const overlapping = matches.filter(wa => CollisionUtil.isCellOverlappingActor(sel, wa));
+    if (overlapping.length > 0) {
+      const pref = overlapping.find(wa => wa.uid === state.lastFocusedRandomNpcUid) || overlapping[0];
+      curIdx = matches.indexOf(pref);
+    }
+  }
+  const nextIdx = (curIdx >= 0) ? ((curIdx + 1) % matches.length) : 0;
+  const target = matches[nextIdx];
+  state.lastFocusedRandomNpcUid = target.uid;
+
+  const tCol = Math.max(0, Math.min(20, target.homeCol));
+  const tRow = Math.max(0, Math.min(20, target.homeRow));
+  const plMeta = (state.renderGeo && state.renderGeo.mode === "unfold" && target.homePl)
+    ? { gx: target.homePlGx, gy: target.homePlGy, isLoop: !!target.homePl.isLoop }
+    : null;
+  focusCellOnMap(target.homeKey, tCol, tRow, plMeta);
+
+  const idxTxt = matches.length > 1 ? ` (${nextIdx + 1}/${matches.length})` : "";
+  setStatus(`ランダムNPC${idxTxt}: ${target.jp} / エリア ${hex2(target.homeKey)}H (X=${tCol + 3}, Y=${tRow + 3})`, "ok");
+  UiToast.show(`${target.jp}${idxTxt} (A=${hex2(target.homeKey)}H, X=${tCol + 3}, Y=${tRow + 3})`, "actor", TIMER.toastShortMs);
+}
+
 function updateAnnotRowHighlights(autoScroll = false) {
   const box = $("areaAnnotList");
   if (!box) return;
@@ -11418,7 +11534,9 @@ function updateAnnotRowHighlights(autoScroll = false) {
     const sameArea = (rk === state.curKey);
     row.classList.toggle("cur-area", isMapScope && sameArea);
     let sameCell = false;
-    if (sel && sel.key === rk && row.dataset.col !== "" && row.dataset.row !== "") {
+    if (row.dataset.randNpc === "1") {
+      sameCell = isSelectedOnRandomNpcInArea(rk, sel);
+    } else if (sel && sel.key === rk && row.dataset.col !== "" && row.dataset.row !== "") {
       const rc = Number(row.dataset.col);
       const rr = Number(row.dataset.row);
       const span = Number(row.dataset.span) || 1;
@@ -11451,6 +11569,7 @@ function createAnnotRow(item) {
   row.dataset.col = (item.span > 0) ? String(item.col) : "";
   row.dataset.row = (item.span > 0) ? String(item.row) : "";
   row.dataset.span = String(item.span);
+  row.dataset.randNpc = item.isRandomNpc ? "1" : "";
   row.title = item.tooltip;
   row.innerHTML = `
     <div class="annot-row-main">
@@ -11459,7 +11578,10 @@ function createAnnotRow(item) {
     </div>
     <span class="annot-row-pos">${item.posText}</span>
   `;
-  row.addEventListener("click", () => focusCellOnMap(item.key, item.col, item.row, null, { alignFoot: item.span === 1 }));
+  row.addEventListener("click", () => {
+    if (item.isRandomNpc) focusAreaRandomNpc(item.key);
+    else focusCellOnMap(item.key, item.col, item.row, null, { alignFoot: item.span === 1 });
+  });
   if (item.jump) {
     const jb = document.createElement("button");
     jb.className = "mini";
@@ -11626,10 +11748,11 @@ function collectAnnotListItems(targetKeys, isMapScope, npcTimeKey) {
             col: 10,
             row: 10,
             span: 0,
+            isRandomNpc: true,
             badge: "歩",
             badgeBg: "#5e35b1",
             text: `ランダム: ${summary}`,
-            tooltip: `エリア ${hex2(k)}H ランダム歩行NPC: ${summary}`,
+            tooltip: `エリア ${hex2(k)}H ランダム歩行NPC: ${summary}\n（「キャラ:すべて」表示中のみクリックで現在位置へ移動）`,
             posText: isMapScope ? `A=${hex2(k)}H` : "ランダム",
             jump: null
           });
@@ -11857,18 +11980,9 @@ function focusMapSpawnActor(entry) {
   }
 
   const sel = state.selectedCell;
-  const isPlayer = (state.playerMode !== "none");
   let curIdx = -1;
   if (sel) {
-    curIdx = matches.findIndex(a => {
-      if (a.homeKey !== sel.key) return false;
-      if (isPlayer) {
-        return sel.col <= a.homeCol + 1 && sel.col + 1 >= a.homeCol &&
-               sel.row <= a.homeRow + a.hCells - 1 && sel.row + 1 >= a.homeRow;
-      }
-      return sel.col >= a.homeCol && sel.col <= a.homeCol + 1 &&
-             sel.row >= a.homeRow && sel.row < a.homeRow + a.hCells;
-    });
+    curIdx = matches.findIndex(a => CollisionUtil.isCellOverlappingActor(sel, a));
   }
 
   let targetIdx = 0;
@@ -12268,6 +12382,9 @@ function setMapVariant(idx) {
   if (def.id === 0x00) {
     if (nextIdx === 1 && prevKey === 0x3E) state.curKey = 0x3F;
     else if (nextIdx === 0 && prevKey === 0x3F) state.curKey = 0x3E;
+  } else if (isOddEvenTowerMap(def)) {
+    if (nextIdx === 1) state.curKey = 0x00;
+    else if (nextIdx === 2) state.curKey = 0x01;
   }
   const valid = getValidKeys(getVariant());
   const areaChanged = !(def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) &&
@@ -12278,6 +12395,10 @@ function setMapVariant(idx) {
     const stPos = getMapStartPosition(def.id, state.variantIdx);
     state.curKey = stPos.key;
     state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
+  }
+  if (isOddEvenTowerMap(def)) {
+    const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
+    state.floor = normalizeTowerFloor(def, curK, state.floor);
   }
   ViewportCtrl.cancelScrollAnim();
   ViewportCtrl.cancelGlide();
@@ -12298,6 +12419,11 @@ function setMapVariant(idx) {
 function cycleMapVariant(dir = 1) {
   const def = getMapDef();
   if (!def || def.variants.length <= 1) return false;
+  if (isOddEvenTowerMap(def)) {
+    if (state.variantIdx !== 0) return setMapVariant(0);
+    const k = state.selectedCell ? state.selectedCell.key : state.curKey;
+    return setMapVariant(k === 0x01 ? 2 : 1);
+  }
   return setMapVariant(state.variantIdx + dir);
 }
 
@@ -12457,14 +12583,38 @@ function rebuildSpecialBar() {
   if (hasVariants) {
     const seg = document.createElement("div");
     seg.className = "seg";
-    def.variants.forEach((v, idx) => {
-      const b = document.createElement("button");
-      b.className = "mini" + (idx === state.variantIdx ? " active" : "");
-      b.textContent = shortVariantLabels[`${def.id}:${v.id}`] || shortVariantLabels[v.id] || v.label;
-      b.title = `${v.label}（S / Shift+S キーで切替）`;
-      b.addEventListener("click", () => setMapVariant(idx));
-      seg.appendChild(b);
-    });
+    if (isOddEvenTowerMap(def)) {
+      const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
+      const isSingle = (state.variantIdx !== 0);
+      const bBoth = document.createElement("button");
+      bBoth.className = "mini" + (!isSingle ? " active" : "");
+      bBoth.dataset.towerMode = "both";
+      bBoth.textContent = "両方";
+      bBoth.title = "奇数階(00H)と偶数階(01H)を両方並べて表示（Sキーで切替）";
+      bBoth.addEventListener("click", () => setMapVariant(0));
+
+      const bSingle = document.createElement("button");
+      bSingle.className = "mini" + (isSingle ? " active" : "");
+      bSingle.dataset.towerMode = "single";
+      bSingle.textContent = (curK === 0x01) ? "偶数階のみ" : "奇数階のみ";
+      bSingle.title = "現在のエリアに従って奇数階のみ／偶数階のみを表示（Sキーで切替）";
+      bSingle.addEventListener("click", () => {
+        const k = state.selectedCell ? state.selectedCell.key : state.curKey;
+        setMapVariant(k === 0x01 ? 2 : 1);
+      });
+
+      seg.appendChild(bBoth);
+      seg.appendChild(bSingle);
+    } else {
+      def.variants.forEach((v, idx) => {
+        const b = document.createElement("button");
+        b.className = "mini" + (idx === state.variantIdx ? " active" : "");
+        b.textContent = shortVariantLabels[`${def.id}:${v.id}`] || shortVariantLabels[v.id] || v.label;
+        b.title = `${v.label}（S / Shift+S キーで切替）`;
+        b.addEventListener("click", () => setMapVariant(idx));
+        seg.appendChild(b);
+      });
+    }
     box.appendChild(seg);
   }
 
@@ -12499,6 +12649,19 @@ function rebuildSpecialBar() {
 }
 
 function syncSpecialBarActive() {
+  const def = getMapDef();
+  if (isOddEvenTowerMap(def)) {
+    const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
+    const isSingle = (state.variantIdx !== 0);
+    const bBoth = document.querySelector('#specialControls button[data-tower-mode="both"]');
+    const bSingle = document.querySelector('#specialControls button[data-tower-mode="single"]');
+    if (bBoth) bBoth.classList.toggle("active", !isSingle);
+    if (bSingle) {
+      bSingle.classList.toggle("active", isSingle);
+      bSingle.textContent = (curK === 0x01) ? "偶数階のみ" : "奇数階のみ";
+    }
+    syncMapSelectUI();
+  }
   const gimmick = findGimmickSpec(state.mapId);
   if (!gimmick || !gimmick.perArea) return;
   const areaKey = getGimmickTargetAreaKey(gimmick, state.mapId);
@@ -14281,7 +14444,10 @@ const SimCtrl = {
     }
     if (dirty && !ViewportCtrl.isAnimating()) {
       renderDynamicLayer({ full: false });
-      if (movedActors || disappearedActors) renderCellInfo();
+      if (movedActors || disappearedActors) {
+        renderCellInfo();
+        updateAnnotRowHighlights(false);
+      }
     }
     this.inTick = false;
     if (this.needsLoop()) {
@@ -14410,6 +14576,7 @@ function resetTransientBattleState() {
   state.defeatedVersion++;
   state.spawnBlinkMaxUntil = 0;
   state.hitEffects = [];
+  state.lastFocusedRandomNpcUid = "";
   state.playerAtkHeld = false;
   state.playerAtkUntil = 0;
   state.playerRapidNextAt = 0;
@@ -14433,10 +14600,11 @@ function selectMap(mapId, opts = {}) {
   const prevVariantIdx = state.variantIdx;
   state.variantIdx = opts.variantIdx ?? 0;
   state.loopOrigin = 0;
-  state.floor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
   const valid = getValidKeys(getVariant());
-  const stPos = getMapStartPosition(state.mapId, state.variantIdx);
+  const stPos = getMapStartPosition(state.mapId, state.variantIdx, opts.key ?? null);
   state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : stPos.key;
+  const baseFloor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
+  state.floor = (opts.floor === undefined) ? normalizeTowerFloor(def, state.curKey, baseFloor) : baseFloor;
   centerLoopOriginOnKey(state.curKey);
   state.selectedCell = {
     key: state.curKey,
@@ -14544,6 +14712,14 @@ function syncControls() {
   $("selRegionMask").value = state.regionMaskMode;
   $("selRegionMask").disabled = (state.viewMode !== "unfold" || !canUseUnfoldMap() || useInfiniteLoopBufferInCenter());
   $("selSight").value = String(state.sightMode);
+  const btnSightHide = $("btnSightHideSpr");
+  if (btnSightHide) {
+    btnSightHide.disabled = (state.sightMode <= 0);
+    btnSightHide.classList.toggle("active", state.sightHideSprites);
+    btnSightHide.title = state.sightHideSprites
+      ? "可視範囲外のキャラ表示: 探索シミュレート風（自機・手元武器のみ暗闇の上、他キャラ・飛び道具等は暗闇で隠蔽 / Hキーで実機準拠へ切替）"
+      : "可視範囲外のキャラ表示: 実機準拠（背景のみ暗闇・全スプライトを暗闇の上に表示 / Hキーで探索シミュレート風へ切替）";
+  }
   $("selAnnotScope").value = state.annotScope;
   $("chkAnnotLock").checked = state.annotLock;
   $("chkAnnotTime").checked = state.annotTimeSync;
@@ -14788,6 +14964,7 @@ function openRomFile(file) {
         state.timeKey = "day";
         state.regionMaskMode = "dungeon";
         state.sightMode = 0;
+        state.sightHideSprites = false;
         state.annotScope = "map";
         state.annotLock = false;
         state.annotTimeSync = true;
@@ -14978,6 +15155,13 @@ function toggleRespawnMode() {
   syncControls();
 }
 
+function toggleSightHideSprites() {
+  if (!state.rom || state.sightMode <= 0) return;
+  state.sightHideSprites = !state.sightHideSprites;
+  syncControls();
+  if (!ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
+}
+
 function initUI() {
   initTheme();
 
@@ -15060,6 +15244,10 @@ function initUI() {
   // エリア選択・隣接移動
   $("selKey").addEventListener("change", e => {
     state.curKey = Number(e.target.value);
+    const def = getMapDef();
+    if (isOddEvenTowerMap(def)) {
+      state.floor = normalizeTowerFloor(def, state.curKey, state.floor);
+    }
     state.selectedCell = {
       key: state.curKey,
       col: state.selectedCell ? state.selectedCell.col : 10,
@@ -15214,6 +15402,10 @@ function initUI() {
     syncControls();
     if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
     e.target.blur();
+  });
+  $("btnSightHideSpr").addEventListener("click", e => {
+    toggleSightHideSprites();
+    e.currentTarget.blur();
   });
 
   bindMapCanvasDragInput();
@@ -16417,6 +16609,11 @@ function bindKeyboardInput() {
         syncControls();
         if (state.rom && !ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
       }
+      return;
+    }
+    if (e.key === "h" || e.key === "H") {
+      e.preventDefault();
+      if (!e.repeat) toggleSightHideSprites();
       return;
     }
     if (e.key === "q" || e.key === "Q") {
