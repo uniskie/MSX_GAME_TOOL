@@ -3934,7 +3934,7 @@ const ScreenEntityPlacer = {
 
   canSpawnEnemies(mapId, key) {
     if (this.isFixedNpcMap(mapId, key)) return false;
-    if (mapId === 0x10 || mapId === 0x11 || mapId === 0x12 || mapId === 0x13) return false;
+    if (HYD3_SPRITE_DB.encounterRules.noSpawnMaps.includes(mapId) || mapId === 0x11) return false;
     if (mapId === 0x14 && key === 0x0C) return false;
     if (mapId === 0x21) return false;
     return true;
@@ -4209,7 +4209,7 @@ const ScreenEntityPlacer = {
       enemyPool = pool;
       if (pool.length > 0) {
         const dirChoices = [0x01, 0x02, 0x04, 0x08];
-        const spaceSuitOnly = (mapId === 0x17 || mapId === 0x18);
+        const spaceSuitOnly = HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(mapId);
         for (let pi = 0; pi < mainPls.length; pi++) {
           const pl = mainPls[pi];
           if (!this.canSpawnEnemies(mapId, pl.key)) continue;
@@ -4449,30 +4449,6 @@ function mkPickup(itemName, flagAddr = "", extra = "") {
     detail: [flagAddr ? `フラグ ${flagAddr}` : "", extra].filter(Boolean).join(" / ") || "足もとを調べて入手",
     jump: null
   };
-}
-
-function mkWarp(badge, title, detail, jump = null) {
-  return { category: "warp", badge, kind: "接触", title, detail, jump };
-}
-
-function mkShop(badge, title, detail) {
-  return { category: "shop", badge, kind: "接触", title, detail, jump: null };
-}
-
-function mkTrap(badge, title, detail, jump = null) {
-  return { category: "trap", badge, kind: "接触", title, detail, jump };
-}
-
-function mkEvent(badge, title, detail, kind = "接触", jump = null) {
-  return { category: "event", badge, kind, title, detail, jump };
-}
-
-function mkHole(title, detail) {
-  return { category: "hole", badge: "穴", kind: "接触", title, detail, jump: null };
-}
-
-function mkInfo(badge, title, detail, kind = "着地", jump = null) {
-  return { category: "info", badge, kind, title, detail, jump };
 }
 
 // 共通定型注釈プリセット
@@ -5342,32 +5318,26 @@ const AnnotationResolver = {
   }
 };
 
+const GIMMICK_SPECS = [
+  { key: "waterCastleBridge",   matchMap: id => id === 0x00, focusTerrain: true },
+  { key: "castleVaultOpen",     matchMap: id => id === 0x04, focusTerrain: true },
+  { key: "palaceBarrierOff",    matchMap: id => id === 0x1A, focusTerrain: false },
+  { key: "undergroundHoleOpen", matchMap: id => id === 0x03, focusTerrain: true },
+  { key: "forestHolyWaterUsed", matchMap: id => id === 0x02, focusTerrain: true },
+  { key: "towerEvOpen",         matchMap: hasTowerEvMap,     focusTerrain: true },
+  { key: "b2fDoorOpen",         matchMap: id => id === 0x16, focusTerrain: true },
+  { key: "spaceshipPodOpen",    matchMap: id => id === 0x18, focusTerrain: true },
+  { key: "palacePodOpen",       matchMap: id => id === 0x1B, focusTerrain: true }
+];
+
 function getLoadOpts() {
-  return {
-    waterCastleBridge: state.waterCastleBridge,
-    castleVaultOpen: state.castleVaultOpen,
-    palaceBarrierOff: state.palaceBarrierOff,
-    undergroundHoleOpen: state.undergroundHoleOpen,
-    forestHolyWaterUsed: state.forestHolyWaterUsed,
-    towerEvOpen: state.towerEvOpen,
-    b2fDoorOpen: state.b2fDoorOpen,
-    spaceshipPodOpen: state.spaceshipPodOpen,
-    palacePodOpen: state.palacePodOpen
-  };
+  const opts = {};
+  for (const g of GIMMICK_SPECS) opts[g.key] = state[g.key];
+  return opts;
 }
 
 function getGimmickFlagsKey() {
-  return [
-    state.waterCastleBridge ? 1 : 0,
-    state.castleVaultOpen ? 1 : 0,
-    state.palaceBarrierOff ? 1 : 0,
-    state.undergroundHoleOpen ? 1 : 0,
-    state.forestHolyWaterUsed ? 1 : 0,
-    state.towerEvOpen ? 1 : 0,
-    state.b2fDoorOpen ? 1 : 0,
-    state.spaceshipPodOpen ? 1 : 0,
-    state.palacePodOpen ? 1 : 0
-  ].join("");
+  return GIMMICK_SPECS.map(g => (state[g.key] ? 1 : 0)).join("");
 }
 
 // キャッシュ一括クリア（scope: "all"=ROM切替時全消去 / "entities"=キャラ配置のみ / "visual"=描画キャッシュのみ）
@@ -8254,7 +8224,7 @@ function commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, op
     hCells,
     dir: eDir,
     walkStep: eStep,
-    spaceSuitOnly: (state.mapId === 0x17 || state.mapId === 0x18),
+    spaceSuitOnly: HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(state.mapId),
     canMove,
     initCol: col,
     initRow: row,
@@ -10520,14 +10490,17 @@ function focusCellOnMap(key, col, row, plMeta = null, opts = {}) {
     !!findPlacementForCell(state.renderGeo, state.selectedCell);
 
   if (canFastFocus) {
+    if (opts.forceSync) syncControls();
     if (prevKey !== key) {
       $("selKey").value = String(key);
       updateNavButtons();
       renderMapInfo();
       renderAreaAnnotationList();
+    } else if (opts.forceSync) {
+      renderAreaAnnotationList();
     }
     updateHeaderDim(state.renderGeo);
-    if (state.playerMode !== "none" || state.sightMode > 0) renderDynamicLayer({ full: false });
+    if (opts.forceSync || state.playerMode !== "none" || state.sightMode > 0) renderDynamicLayer({ full: false });
     updateCellCursors({ restartBlink: true });
     renderCellInfo();
     if (prevKey === key) updateAnnotRowHighlights(true);
@@ -10550,6 +10523,19 @@ function goCurrentMapStart() {
   focusCellOnMap(stPos.key, stPos.col, stPos.row);
   const def = getMapDef();
   setStatus(`現在マップの初期位置へ移動しました: ${hex2(def.id)}H ${def.name} / エリア ${hex2(stPos.key)}H (X=${stPos.col + 3}, Y=${stPos.row + 3})`, "ok");
+}
+
+function findAreaWideRepCell(scr) {
+  let repIdx = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < 484; i++) {
+    if (scr.effAttr[i] === 0x00) {
+      const d = Math.hypot((i % 22) - 10.5, Math.floor(i / 22) - 10.5);
+      if (d < bestD) { bestD = d; repIdx = i; }
+    }
+  }
+  if (repIdx < 0) return { idx: -1, col: 10, row: 10 };
+  return { idx: repIdx, col: repIdx % 22, row: Math.floor(repIdx / 22) };
 }
 
 function collectMapAnnotTargets(filterFn, pickAnnotFn, includeNpcEvents = false) {
@@ -10595,15 +10581,9 @@ function collectMapAnnotTargets(filterFn, pickAnnotFn, includeNpcEvents = false)
 
     const matchedAreaWide = (annotData.areaWide || []).filter(a => filterFn({ annot: a, allAnnotsAtRep: [a] }));
     if (matchedAreaWide.length > 0) {
-      let repIdx = -1, bestD = Infinity;
-      for (let i = 0; i < 484; i++) {
-        if (scr.effAttr[i] === 0x00) {
-          const d = Math.hypot((i % 22) - 10.5, Math.floor(i / 22) - 10.5);
-          if (d < bestD) { bestD = d; repIdx = i; }
-        }
-      }
-      if (repIdx >= 0) {
-        const rc = repIdx % 22, rr = Math.floor(repIdx / 22);
+      const rep = findAreaWideRepCell(scr);
+      if (rep.idx >= 0) {
+        const rc = rep.col, rr = rep.row;
         const sig = `${key}:${rc}:${rr}`;
         if (!seen.has(sig)) {
           seen.add(sig);
@@ -10613,9 +10593,9 @@ function collectMapAnnotTargets(filterFn, pickAnnotFn, includeNpcEvents = false)
             key,
             col: rc,
             row: rr,
-            members: [repIdx],
+            members: [rep.idx],
             title: extraCnt > 0 ? `${picked.title} (ほか${extraCnt}件)` : picked.title,
-            plMeta: findPlMeta(key, repIdx)
+            plMeta: findPlMeta(key, rep.idx)
           });
         }
       }
@@ -11074,18 +11054,12 @@ function collectAnnotListItems(targetKeys, isMapScope, npcTimeKey) {
 
     for (const a of areaWideList) {
       const st = ANNOT_CAT_STYLE[a.category] || ANNOT_CAT_STYLE.info;
-      let repCol = 10, repRow = 10, bestD = Infinity;
-      for (let i = 0; i < 484; i++) {
-        if (scr.effAttr[i] === 0x00) {
-          const d = Math.hypot((i % 22) - 10.5, Math.floor(i / 22) - 10.5);
-          if (d < bestD) { bestD = d; repCol = i % 22; repRow = Math.floor(i / 22); }
-        }
-      }
+      const rep = findAreaWideRepCell(scr);
       annotItems.push({
         tab: classifyAnnotTab(a),
         key: k,
-        col: repCol,
-        row: repRow,
+        col: rep.col,
+        row: rep.row,
         span: 1,
         badge: a.badge,
         badgeBg: st.badgeBg,
@@ -11310,12 +11284,125 @@ function renderAnnotSpawnTab(box, spawnData, gfxBank, sprPalKey) {
   return shownRows;
 }
 
-function renderAreaAnnotationList(resetScroll = false) {
-  const box = $("areaAnnotList");
-  if (!box || !state.rom) return;
+function findSpawnActorMatches(mid, includeDefeated = false) {
+  const { worldActors } = getWorldEntitiesCached();
+  const matches = [];
+  for (const wa of worldActors) {
+    if (wa.mid !== mid) continue;
+    const isGone = state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid);
+    if (!includeDefeated && isGone) continue;
+    matches.push(wa);
+  }
+  matches.sort((a, b) =>
+    (a.homeKey - b.homeKey) || (a.homeRow - b.homeRow) || (a.homeCol - b.homeCol) ||
+    (a.homePlGy - b.homePlGy) || (a.homePlGx - b.homePlGx)
+  );
+  return matches;
+}
 
-  const lot = state.profile ? state.profile.lot : "early";
-  const gimmickKey = getGimmickFlagsKey();
+function hasRandomNpcEntryInMap(mid, timeKey) {
+  const keys = getValidKeys(getVariant());
+  for (const k of keys) {
+    const info = EncounterResolver.getScreenNpcs(state.rom, state.profile, state.mapId, k, timeKey, getLoadOpts());
+    if (info.random.some(r => r.mid === mid)) return true;
+  }
+  return false;
+}
+
+function focusMapSpawnActor(entry) {
+  if (!state.rom || !entry) return;
+  let displayChanged = false;
+  if (!state.ovSprite && !state.ovAnnot) {
+    state.ovSprite = true;
+    displayChanged = true;
+  }
+
+  if (entry.isNpc) {
+    if (state.npcMode === "none") {
+      state.npcMode = "fixed";
+      displayChanged = true;
+    }
+    if (findSpawnActorMatches(entry.mid).length === 0 && state.npcMode !== "all" && hasRandomNpcEntryInMap(entry.mid, state.timeKey)) {
+      state.npcMode = "all";
+      state.ovEnemy = true;
+      displayChanged = true;
+    }
+  } else {
+    if (!state.ovEnemy || state.npcMode !== "all") {
+      state.npcMode = "all";
+      state.ovEnemy = true;
+      displayChanged = true;
+    }
+  }
+
+  const matches = findSpawnActorMatches(entry.mid);
+  if (matches.length === 0) {
+    if (displayChanged) syncAndRender();
+    const allWithDefeated = findSpawnActorMatches(entry.mid, true);
+    const hasSpawnArea = getValidKeys(getVariant()).some(k => ScreenEntityPlacer.canSpawnEnemies(state.mapId, k));
+    let msg;
+    if (allWithDefeated.length > 0) {
+      msg = `${entry.jp} はすべて消去済みです（Rキー / ↻ で復活できます）`;
+    } else if (state.timeKey === "night" && state.mapId >= 0x02 && state.mapId <= 0x05) {
+      msg = `${entry.jp} は夜間（20:00–4:59）のため不在です（昼・朝夕へ切替で表示）`;
+    } else if (entry.isNpc) {
+      msg = `現在の表示区画には ${entry.jp} の配置がありません。`;
+    } else if (!hasSpawnArea) {
+      msg = `現在の表示区画には ${entry.jp} が出現するエリアがありません。`;
+    } else {
+      msg = `現在の配置には ${entry.jp} がいません（Rキー / ↻ で再抽選できます）`;
+    }
+    setStatus(msg, "");
+    showMapToast(msg, "event", TIMER.toastDefaultMs);
+    return;
+  }
+
+  const sel = state.selectedCell;
+  const isPlayer = (state.playerMode !== "none");
+  let curIdx = -1;
+  if (sel) {
+    curIdx = matches.findIndex(a => {
+      if (a.homeKey !== sel.key) return false;
+      if (isPlayer) {
+        return sel.col <= a.homeCol + 1 && sel.col + 1 >= a.homeCol &&
+               sel.row <= a.homeRow + a.hCells - 1 && sel.row + 1 >= a.homeRow;
+      }
+      return sel.col >= a.homeCol && sel.col <= a.homeCol + 1 &&
+             sel.row >= a.homeRow && sel.row < a.homeRow + a.hCells;
+    });
+  }
+
+  let targetIdx = 0;
+  if (curIdx >= 0) {
+    targetIdx = (curIdx + 1) % matches.length;
+  } else if (sel) {
+    const sameAreaIdx = matches.findIndex(a => a.homeKey === sel.key);
+    if (sameAreaIdx >= 0) {
+      targetIdx = sameAreaIdx;
+    } else {
+      const afterIdx = matches.findIndex(a =>
+        a.homeKey > sel.key || (a.homeKey === sel.key && (a.homeRow > sel.row || (a.homeRow === sel.row && a.homeCol > sel.col)))
+      );
+      targetIdx = (afterIdx >= 0) ? afterIdx : 0;
+    }
+  }
+
+  const target = matches[targetIdx];
+  const tCol = Math.max(0, Math.min(20, target.homeCol));
+  const tRow = Math.max(0, Math.min(20, target.homeRow));
+  const plMeta = (state.renderGeo && state.renderGeo.mode === "unfold" && target.homePl)
+    ? { gx: target.homePlGx, gy: target.homePlGy, isLoop: !!target.homePl.isLoop }
+    : null;
+
+  focusCellOnMap(target.homeKey, tCol, tRow, plMeta, { forceSync: displayChanged });
+
+  const idxTxt = matches.length > 1 ? ` (${targetIdx + 1}/${matches.length})` : "";
+  const autoTxt = displayChanged ? " [キャラ表示自動ON]" : "";
+  setStatus(`${target.jp}${idxTxt}: エリア ${hex2(target.homeKey)}H (X=${tCol + 3}, Y=${tRow + 3})${autoTxt}`, "ok");
+  showMapToast(`${target.jp}${idxTxt} (A=${hex2(target.homeKey)}H, X=${tCol + 3}, Y=${tRow + 3})`, target.isNpc ? "actor" : "event", TIMER.toastShortMs);
+}
+
+function syncEventNavButtons(lot, gimmickKey) {
   const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${gimmickKey}`;
   let hasEvents = state.mapHasEventsCache.get(evCk);
   if (hasEvents === undefined) {
@@ -11324,12 +11411,54 @@ function renderAreaAnnotationList(resetScroll = false) {
   }
   $("btnEventPrev").disabled = !hasEvents;
   $("btnEventNext").disabled = !hasEvents;
+}
+
+function collectMapSpawnSummary(mapId) {
+  const spawnUnique = [];
+  const spawnCountMap = new Map();
+  const isNoSpawnMap = HYD3_SPRITE_DB.encounterRules.noSpawnMaps.includes(mapId);
+  if (!isNoSpawnMap && mapId !== 0x21) {
+    const { entries: rawSpawnEntries } = EncounterResolver.getMapEnemySlots(state.rom, state.profile, mapId);
+    for (const e of rawSpawnEntries) {
+      spawnCountMap.set(e.mid, (spawnCountMap.get(e.mid) || 0) + 1);
+      if (spawnCountMap.get(e.mid) === 1) spawnUnique.push(e);
+    }
+  }
+  const hasMadDragon = (mapId === 0x14);
+  const hasGaizack = (mapId === 0x21);
+  const spawnTotalCount = spawnUnique.length + (hasMadDragon ? 1 : 0) + (hasGaizack ? 1 : 0);
+  return { spawnUnique, spawnCountMap, hasMadDragon, hasGaizack, spawnTotalCount };
+}
+
+function updateAnnotTabButtons(annotItems, npcCount, spawnTotalCount) {
+  const tabCounts = { all: 0, item: 0, event: 0, npc: npcCount, trap: 0, spawn: spawnTotalCount };
+  for (const it of annotItems) {
+    tabCounts[it.tab] = (tabCounts[it.tab] || 0) + 1;
+  }
+  tabCounts.all = tabCounts.item + tabCounts.event + tabCounts.npc + tabCounts.trap;
+
+  document.querySelectorAll("#annotTabs button").forEach(btn => {
+    const t = btn.dataset.tab;
+    const c = tabCounts[t] || 0;
+    btn.innerHTML = `${ANNOT_TAB_LABELS[t]}<span class="tab-cnt">${c}</span>`;
+    btn.classList.toggle("active", t === state.annotTab);
+    btn.classList.toggle("zero", c === 0);
+  });
+}
+
+function renderAreaAnnotationList(resetScroll = false) {
+  const box = $("areaAnnotList");
+  if (!box || !state.rom) return;
+
+  const lot = state.profile ? state.profile.lot : "early";
+  const gimmickKey = getGimmickFlagsKey();
+  syncEventNavButtons(lot, gimmickKey);
 
   const isMapScope = (state.annotScope === "map");
   const npcTimeKey = state.annotTimeSync ? state.timeKey : "day";
   const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
   const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
-  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${gimmickKey}:${state.annotTab === "spawn" ? `${sprPalKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}` : ""}`;
+  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${gimmickKey}:${state.annotTab === "spawn" ? sprPalKey : ""}`;
   if (!resetScroll && renderSig === state.lastAnnotRenderSig) {
     updateAnnotRowHighlights(true);
     return;
@@ -11345,42 +11474,13 @@ function renderAreaAnnotationList(resetScroll = false) {
   const scopeLbl = isMapScope ? `マップ ${hex2(state.mapId)}H` : `エリア ${hex2(state.curKey)}H`;
 
   const { annotItems, npcItems, hasAnyNpcMap, nightClosedCount } = collectAnnotListItems(targetKeys, isMapScope, npcTimeKey);
+  const spawnData = collectMapSpawnSummary(state.mapId);
+  updateAnnotTabButtons(annotItems, npcItems.length, spawnData.spawnTotalCount);
 
-  // 出現キャラ種別集計（現在マップの出現敵/NPC＋ボス）
-  const spawnUnique = [];
-  const spawnCountMap = new Map();
-  const isNoSpawnMap = (state.mapId === 0x10 || state.mapId === 0x12 || state.mapId === 0x13);
-  if (!isNoSpawnMap && state.mapId !== 0x21) {
-    const { entries: rawSpawnEntries } = EncounterResolver.getMapEnemySlots(state.rom, state.profile, state.mapId);
-    for (const e of rawSpawnEntries) {
-      spawnCountMap.set(e.mid, (spawnCountMap.get(e.mid) || 0) + 1);
-      if (spawnCountMap.get(e.mid) === 1) spawnUnique.push(e);
-    }
-  }
-  const hasMadDragon = (state.mapId === 0x14);
-  const hasGaizack = (state.mapId === 0x21);
-  const spawnTotalCount = spawnUnique.length + (hasMadDragon ? 1 : 0) + (hasGaizack ? 1 : 0);
-
-  // タブ件数とアクティブ状態を更新
-  const tabCounts = { all: 0, item: 0, event: 0, npc: npcItems.length, trap: 0, spawn: spawnTotalCount };
-  for (const it of annotItems) {
-    tabCounts[it.tab] = (tabCounts[it.tab] || 0) + 1;
-  }
-  tabCounts.all = tabCounts.item + tabCounts.event + tabCounts.npc + tabCounts.trap;
-
-  document.querySelectorAll("#annotTabs button").forEach(btn => {
-    const t = btn.dataset.tab;
-    const c = tabCounts[t] || 0;
-    btn.innerHTML = `${ANNOT_TAB_LABELS[t]}<span class="tab-cnt">${c}</span>`;
-    btn.classList.toggle("active", t === state.annotTab);
-    btn.classList.toggle("zero", c === 0);
-  });
-
-  // DOM 構築
   box.innerHTML = "";
   const tab = state.annotTab;
   const shownRows = (tab === "spawn")
-    ? renderAnnotSpawnTab(box, { spawnUnique, spawnCountMap, hasMadDragon, hasGaizack }, gfxBank, sprPalKey)
+    ? renderAnnotSpawnTab(box, spawnData, gfxBank, sprPalKey)
     : renderAnnotNormalTab(box, tab, { annotItems, npcItems, hasAnyNpcMap, nightClosedCount }, scopeLbl);
 
   if (shownRows === 0) {
@@ -11485,7 +11585,7 @@ function renderMapInfo() {
     line.addEventListener("click", openSpawnTab);
     wrap.appendChild(line);
     emBox.appendChild(wrap);
-  } else if (state.mapId === 0x10 || state.mapId === 0x12 || state.mapId === 0x13) {
+  } else if (HYD3_SPRITE_DB.encounterRules.noSpawnMaps.includes(state.mapId)) {
     emBox.textContent = "敵・NPC出現なし";
   } else if (entries.length === 0) {
     emBox.textContent = "なし";
@@ -11861,19 +11961,10 @@ function tryActivateGimmickAt(key, col, row, opts = {}) {
 }
 
 function toggleMapGimmick() {
-  const id = state.mapId;
-  let focusTerrain = false;
-  if (id === 0x00) { state.waterCastleBridge = !state.waterCastleBridge; focusTerrain = true; }
-  else if (id === 0x02) { state.forestHolyWaterUsed = !state.forestHolyWaterUsed; focusTerrain = true; }
-  else if (id === 0x03) { state.undergroundHoleOpen = !state.undergroundHoleOpen; focusTerrain = true; }
-  else if (id === 0x04) { state.castleVaultOpen = !state.castleVaultOpen; focusTerrain = true; }
-  else if (hasTowerEvMap(id)) { state.towerEvOpen = !state.towerEvOpen; focusTerrain = true; }
-  else if (id === 0x16) { state.b2fDoorOpen = !state.b2fDoorOpen; focusTerrain = true; }
-  else if (id === 0x18) { state.spaceshipPodOpen = !state.spaceshipPodOpen; focusTerrain = true; }
-  else if (id === 0x1A) state.palaceBarrierOff = !state.palaceBarrierOff;
-  else if (id === 0x1B) { state.palacePodOpen = !state.palacePodOpen; focusTerrain = true; }
-  else return false;
-  applyGimmickRenderAndFocus(focusTerrain);
+  const spec = GIMMICK_SPECS.find(g => g.matchMap(state.mapId));
+  if (!spec) return false;
+  state[spec.key] = !state[spec.key];
+  applyGimmickRenderAndFocus(spec.focusTerrain);
   return true;
 }
 
