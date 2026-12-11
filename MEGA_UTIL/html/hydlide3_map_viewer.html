@@ -1156,9 +1156,12 @@
           <div class="seg" id="zoomSeg">
             <button data-zoom="fit" class="active" title="表示枠の幅・高さに合わせて縮小・拡大（Fキーで Fit ⇔ 幅Fit 切替）">Fit</button>
             <button data-zoom="fit-w" title="表示枠の横幅に合わせて縮小・拡大（Fキーで Fit ⇔ 幅Fit 切替）">幅Fit</button>
+            <button data-zoom="0.25">0.25x</button>
             <button data-zoom="0.5">0.5x</button>
             <button data-zoom="1">1x</button>
             <button data-zoom="2">2x</button>
+            <button data-zoom="3">3x</button>
+            <button data-zoom="4">4x</button>
           </div>
         </div>
 
@@ -5590,11 +5593,7 @@ const UnfoldBuilder = {
     return null;
   },
 
-  buildUnfoldedGeometry(mapId, variant, opts) {
-    const validKeys = getValidKeys(variant);
-    if (validKeys.length <= 1 || (variant.overlap || 0) !== 2 || variant.noUnfold) {
-      return null;
-    }
+  buildRegionAdjacency(mapId, variant, validKeys, opts) {
     const isPalace = (mapId === 0x00 && variant.id === "palace");
     const validSet = new Set(validKeys);
     const screens = new Map();
@@ -5649,6 +5648,10 @@ const UnfoldBuilder = {
       }
     }
 
+    return { isPalace, validSet, screens, regs, regSizes, adj };
+  },
+
+  extractUnfoldComponents(validKeys, regSizes, adj) {
     const visited = new Set();
     const comps = [];
     for (const k of validKeys) {
@@ -5691,313 +5694,332 @@ const UnfoldBuilder = {
       }
     }
 
-    if (comps.length === 0) return null;
+    if (comps.length === 0) return [];
     comps.sort((a, b) => (b.screenCount - a.screenCount) || (b.totalCells - a.totalCells));
 
     // 主閉空間（および3画面以上の副閉空間）を抽出
-    let activeComps = comps.filter((c, i) => i === 0 || c.screenCount >= 3);
+    return comps.filter((c, i) => i === 0 || c.screenCount >= 3);
+  },
+
+  collectB2fBridgeEdges(mapId, variant, validKeys, validSet, isPalace, screens, regs, activeComps, opts) {
+    const nodeToComp = new Map();
+    activeComps.forEach((comp, ci) => {
+      for (const id of comp.coords.keys()) nodeToComp.set(id, ci);
+    });
+
+    const secRegs = new Map();
+    const secToNorms = new Map();
+    for (const k of validKeys) {
+      const swg = this.buildSecretWalkGrid(mapId, k, screens.get(k), opts);
+      const { reg: sreg, sizes: ssizes } = this.extractRegions(swg);
+      secRegs.set(k, sreg);
+      const nreg = regs.get(k);
+      for (let srid = 0; srid < ssizes.length; srid++) {
+        secToNorms.set(`${k}:${srid}`, new Set());
+      }
+      for (let r = 0; r < 21; r++) {
+        for (let c = 0; c < 21; c++) {
+          const sr = sreg[r][c], nr = nreg[r][c];
+          if (sr !== -1 && nr !== -1) {
+            secToNorms.get(`${k}:${sr}`).add(`${k}:${nr}`);
+          }
+        }
+      }
+    }
+
+    const bridgeEdges = [];
+    const pushBridges = (kA, sa, kB, sb, dx, dy) => {
+      if (sa === -1 || sb === -1) return;
+      for (const na of secToNorms.get(`${kA}:${sa}`)) {
+        for (const nb of secToNorms.get(`${kB}:${sb}`)) {
+          const ca = nodeToComp.get(na), cb = nodeToComp.get(nb);
+          if (ca !== undefined && cb !== undefined && ca !== cb) {
+            bridgeEdges.push({ na, nb, ca, cb, dx, dy });
+          }
+        }
+      }
+    };
+
+    for (const k of validKeys) {
+      const rawA = screens.get(k).raw;
+      const sregA = secRegs.get(k);
+
+      const kr = this.nextKeyHw(mapId, k, variant.cols, validSet, "R", isPalace);
+      if (kr !== null && this.overlapMatchH(rawA, screens.get(kr).raw) >= 42) {
+        const sregB = secRegs.get(kr);
+        for (let r = 0; r < 21; r++) pushBridges(k, sregA[r][20], kr, sregB[r][0], 1, 0);
+      }
+
+      const kd = this.nextKeyHw(mapId, k, variant.cols, validSet, "D", isPalace);
+      if (kd !== null && this.overlapMatchV(rawA, screens.get(kd).raw) >= 42) {
+        const sregB = secRegs.get(kd);
+        for (let c = 0; c < 21; c++) pushBridges(k, sregA[20][c], kd, sregB[0][c], 0, 1);
+      }
+    }
+    return bridgeEdges;
+  },
+
+  mergeB2fSecretComponents(mapId, variant, validKeys, validSet, isPalace, screens, regs, activeComps, opts) {
+    if (mapId !== 0x16 || activeComps.length <= 1) return activeComps;
+    const bridgeEdges = this.collectB2fBridgeEdges(
+      mapId, variant, validKeys, validSet, isPalace, screens, regs, activeComps, opts
+    );
+    if (bridgeEdges.length === 0) return activeComps;
+
+    const mergedCoords = new Map(activeComps[0].coords);
+    const mergedLoopStops = [...(activeComps[0].loopStops || [])];
+    const mergedComps = new Set([0]);
+    const shiftAndMerge = (anchorId, targetCi, localId, dx, dy) => {
+      const anchor = mergedCoords.get(anchorId);
+      const comp = activeComps[targetCi];
+      const local = comp.coords.get(localId);
+      const shiftX = (anchor.gx + dx) - local.gx;
+      const shiftY = (anchor.gy + dy) - local.gy;
+      for (const [id, v] of comp.coords.entries()) {
+        mergedCoords.set(id, { k: v.k, rid: v.rid, gx: v.gx + shiftX, gy: v.gy + shiftY });
+      }
+      for (const ls of (comp.loopStops || [])) {
+        mergedLoopStops.push({ k: ls.k, rid: ls.rid, gx: ls.gx + shiftX, gy: ls.gy + shiftY });
+      }
+      mergedComps.add(targetCi);
+    };
+
+    let progress = true;
+    while (progress) {
+      progress = false;
+      for (const br of bridgeEdges) {
+        if (mergedComps.has(br.ca) && !mergedComps.has(br.cb)) {
+          shiftAndMerge(br.na, br.cb, br.nb, br.dx, br.dy);
+          progress = true;
+        } else if (mergedComps.has(br.cb) && !mergedComps.has(br.ca)) {
+          shiftAndMerge(br.nb, br.ca, br.na, -br.dx, -br.dy);
+          progress = true;
+        }
+      }
+    }
+
+    const remaining = activeComps.filter((_, ci) => !mergedComps.has(ci));
+    return [
+      {
+        totalCells: activeComps.reduce((s, c, ci) => s + (mergedComps.has(ci) ? c.totalCells : 0), 0),
+        screenCount: new Set(Array.from(mergedCoords.values(), v => v.k)).size,
+        coords: mergedCoords,
+        loopStops: mergedLoopStops,
+        loopCount: 0
+      },
+      ...remaining
+    ];
+  },
+
+  dilateCellMask(src, rad) {
+    const dst = new Uint8Array(484);
+    for (let r = 0; r < 22; r++) {
+      for (let c = 0; c < 22; c++) {
+        if (!src[r * 22 + c]) continue;
+        for (let dr = -rad; dr <= rad; dr++) {
+          const nr = r + dr;
+          if (nr < 0 || nr >= 22) continue;
+          for (let dc = -rad; dc <= rad; dc++) {
+            const nc = c + dc;
+            if (nc >= 0 && nc < 22) dst[nr * 22 + nc] = 1;
+          }
+        }
+      }
+    }
+    return dst;
+  },
+
+  buildRegionMasksForSlots(slotsPerKey, bestSlotForKey, regs) {
+    const maskBySlotKey = new Map();
+    for (const [k, sList] of slotsPerKey.entries()) {
+      if (sList.length <= 1) continue;
+      const nreg = regs.get(k);
+      const mainSk = bestSlotForKey.get(k).sk;
+
+      // 各スロットの歩行可能床コア(2×2プレイヤー占有範囲)を算出
+      const floorBySk = new Map();
+      for (const s of sList) {
+        const fl = new Uint8Array(484);
+        for (let r = 0; r < 21; r++) {
+          for (let c = 0; c < 21; c++) {
+            const rid = nreg[r][c];
+            if (rid !== -1 && s.rids.has(rid)) {
+              fl[r * 22 + c] = 1;
+              fl[r * 22 + c + 1] = 1;
+              fl[(r + 1) * 22 + c] = 1;
+              fl[(r + 1) * 22 + c + 1] = 1;
+            }
+          }
+        }
+        floorBySk.set(s.sk, fl);
+      }
+
+      const mainFloor = floorBySk.get(mainSk) || new Uint8Array(484);
+      const mainKeepWall = this.dilateCellMask(mainFloor, 1); // 主枠の床に接する壁1セルは主枠側にも残す
+      const subMasks = new Map();
+
+      for (const s of sList) {
+        if (s.sk === mainSk) continue;
+        // 副枠は自分の床コア＋周囲の壁2セル分のみを描画（ただし他枠の床コアは侵食しない）
+        const expanded = this.dilateCellMask(floorBySk.get(s.sk), 2);
+        for (const other of sList) {
+          if (other.sk === s.sk) continue;
+          const ofl = floorBySk.get(other.sk);
+          for (let i = 0; i < 484; i++) {
+            if (ofl[i]) expanded[i] = 0;
+          }
+        }
+        subMasks.set(s.sk, expanded);
+        maskBySlotKey.set(`${s.sk}:${k}`, expanded);
+      }
+
+      // 主枠は全体(22×22)から、副枠が担当する領域（主枠の床＋直接壁1セルを除く）を切り抜く
+      const mainMask = new Uint8Array(484).fill(1);
+      for (const subM of subMasks.values()) {
+        for (let i = 0; i < 484; i++) {
+          if (subM[i] && !mainKeepWall[i]) {
+            mainMask[i] = 0;
+          }
+        }
+      }
+      maskBySlotKey.set(`${mainSk}:${k}`, mainMask);
+    }
+    return maskBySlotKey;
+  },
+
+  computeMaskBounds(cellMask) {
+    if (!cellMask) return { c0: 0, r0: 0, c1: 21, r1: 21 };
+    let c0 = 21, r0 = 21, c1 = 0, r1 = 0, any = false;
+    for (let r = 0; r < 22; r++) {
+      for (let c = 0; c < 22; c++) {
+        if (cellMask[r * 22 + c]) {
+          if (c < c0) c0 = c;
+          if (c > c1) c1 = c;
+          if (r < r0) r0 = r;
+          if (r > r1) r1 = r;
+          any = true;
+        }
+      }
+    }
+    return any ? { c0, r0, c1, r1 } : { c0: 0, r0: 0, c1: 21, r1: 21 };
+  },
+
+  layoutUnfoldComponent(comp, ci, regs, regSizes, yOffset, useRegionMask, seenKey, placements) {
+    const allNodes = [...comp.coords.values(), ...(comp.loopStops || [])];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const v of allNodes) {
+      if (v.gx < minX) minX = v.gx;
+      if (v.gx > maxX) maxX = v.gx;
+      if (v.gy < minY) minY = v.gy;
+      if (v.gy > maxY) maxY = v.gy;
+    }
+    const w = maxX - minX + 1;
+    const h = maxY - minY + 1;
+
+    // 各 (gx, gy, key) ごとに到達リージョン集合と合計セル数を集計
+    const slotMap = new Map();
+    for (const v of comp.coords.values()) {
+      const gx = v.gx - minX;
+      const gy = (v.gy - minY) + yOffset;
+      const sk = `${gx},${gy}`;
+      if (!slotMap.has(sk)) slotMap.set(sk, new Map());
+      const km = slotMap.get(sk);
+      if (!km.has(v.k)) km.set(v.k, { cells: 0, rids: new Set() });
+      const entry = km.get(v.k);
+      entry.cells += regSizes.get(v.k)[v.rid];
+      entry.rids.add(v.rid);
+    }
+    // ループで重なった最初の終端エリアもスロットへ追加（既に通常配置がある枠は通常側を優先）
+    for (const ls of (comp.loopStops || [])) {
+      const gx = ls.gx - minX;
+      const gy = (ls.gy - minY) + yOffset;
+      const sk = `${gx},${gy}`;
+      if (!slotMap.has(sk)) slotMap.set(sk, new Map());
+      const km = slotMap.get(sk);
+      if (!km.has(ls.k)) {
+        km.set(ls.k, { cells: 1, rids: new Set([ls.rid]) });
+      }
+    }
+
+    // 各エリア番号 k について最も到達セル数が多い展開位置を「主枠 (isLoop: false)」とする
+    const bestSlotForKey = new Map();
+    const slotsPerKey = new Map();
+    for (const [sk, km] of slotMap.entries()) {
+      for (const [k, entry] of km.entries()) {
+        const prev = bestSlotForKey.get(k);
+        if (!prev || entry.cells > prev.cells) {
+          bestSlotForKey.set(k, { sk, cells: entry.cells });
+        }
+        if (!slotsPerKey.has(k)) slotsPerKey.set(k, []);
+        slotsPerKey.get(k).push({ sk, rids: entry.rids, cells: entry.cells });
+      }
+    }
+
+    // 複数の展開座標に分かれて配置されるエリアについて、各枠の担当セルマスク(22×22)を生成
+    const maskBySlotKey = useRegionMask
+      ? this.buildRegionMasksForSlots(slotsPerKey, bestSlotForKey, regs)
+      : new Map();
+
+    const sortedSlots = Array.from(slotMap.entries()).sort((a, b) => {
+      const [ax, ay] = a[0].split(",").map(Number);
+      const [bx, by] = b[0].split(",").map(Number);
+      return (ay - by) || (ax - bx);
+    });
+
+    for (const [sk, km] of sortedSlots) {
+      const [gx, gy] = sk.split(",").map(Number);
+      // 同一座標に複数エリアが入った場合は到達セル数が最大のエリアを採用
+      let bestK = null, bestC = -1;
+      for (const [k, entry] of km.entries()) {
+        if (entry.cells > bestC) { bestC = entry.cells; bestK = k; }
+      }
+      const isPrimary = !seenKey.has(bestK) && bestSlotForKey.get(bestK)?.sk === sk;
+      if (isPrimary) seenKey.add(bestK);
+      const cellMask = maskBySlotKey.get(`${sk}:${bestK}`) || null;
+      const bounds = this.computeMaskBounds(cellMask);
+      placements.push({
+        gx,
+        gy,
+        key: bestK,
+        cellX: gx * 20,
+        cellY: gy * 20,
+        isLoop: !isPrimary,
+        compIdx: ci,
+        cellMask,
+        bounds
+      });
+    }
+    return { width: w, height: h };
+  },
+
+  buildUnfoldedGeometry(mapId, variant, opts) {
+    const validKeys = getValidKeys(variant);
+    if (validKeys.length <= 1 || (variant.overlap || 0) !== 2 || variant.noUnfold) {
+      return null;
+    }
+    const { isPalace, validSet, screens, regs, regSizes, adj } =
+      this.buildRegionAdjacency(mapId, variant, validKeys, opts);
+    let activeComps = this.extractUnfoldComponents(validKeys, regSizes, adj);
+    if (activeComps.length === 0) return null;
 
     // 第2段階: 禁断の洞窟B2F(16H)では、第1段階で確定した通常通路の配置を一切崩さずに、
     // 隠し通路を含む境界接続で別閉空間同士の相対座標を結合する
-    if (mapId === 0x16 && activeComps.length > 1) {
-      const nodeToComp = new Map();
-      activeComps.forEach((comp, ci) => {
-        for (const id of comp.coords.keys()) nodeToComp.set(id, ci);
-      });
-
-      const secRegs = new Map();
-      const secToNorms = new Map();
-      for (const k of validKeys) {
-        const swg = this.buildSecretWalkGrid(mapId, k, screens.get(k), opts);
-        const { reg: sreg, sizes: ssizes } = this.extractRegions(swg);
-        secRegs.set(k, sreg);
-        const nreg = regs.get(k);
-        for (let srid = 0; srid < ssizes.length; srid++) {
-          secToNorms.set(`${k}:${srid}`, new Set());
-        }
-        for (let r = 0; r < 21; r++) {
-          for (let c = 0; c < 21; c++) {
-            const sr = sreg[r][c], nr = nreg[r][c];
-            if (sr !== -1 && nr !== -1) {
-              secToNorms.get(`${k}:${sr}`).add(`${k}:${nr}`);
-            }
-          }
-        }
-      }
-
-      const bridgeEdges = [];
-      for (const k of validKeys) {
-        const rawA = screens.get(k).raw;
-        const sregA = secRegs.get(k);
-
-        const kr = this.nextKeyHw(mapId, k, variant.cols, validSet, "R", isPalace);
-        if (kr !== null && this.overlapMatchH(rawA, screens.get(kr).raw) >= 42) {
-          const sregB = secRegs.get(kr);
-          for (let r = 0; r < 21; r++) {
-            const sa = sregA[r][20], sb = sregB[r][0];
-            if (sa !== -1 && sb !== -1) {
-              for (const na of secToNorms.get(`${k}:${sa}`)) {
-                for (const nb of secToNorms.get(`${kr}:${sb}`)) {
-                  const ca = nodeToComp.get(na), cb = nodeToComp.get(nb);
-                  if (ca !== undefined && cb !== undefined && ca !== cb) {
-                    bridgeEdges.push({ na, nb, ca, cb, dx: 1, dy: 0 });
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        const kd = this.nextKeyHw(mapId, k, variant.cols, validSet, "D", isPalace);
-        if (kd !== null && this.overlapMatchV(rawA, screens.get(kd).raw) >= 42) {
-          const sregB = secRegs.get(kd);
-          for (let c = 0; c < 21; c++) {
-            const sa = sregA[20][c], sb = sregB[0][c];
-            if (sa !== -1 && sb !== -1) {
-              for (const na of secToNorms.get(`${k}:${sa}`)) {
-                for (const nb of secToNorms.get(`${kd}:${sb}`)) {
-                  const ca = nodeToComp.get(na), cb = nodeToComp.get(nb);
-                  if (ca !== undefined && cb !== undefined && ca !== cb) {
-                    bridgeEdges.push({ na, nb, ca, cb, dx: 0, dy: 1 });
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 主閉空間(ci=0)を基準に、境界隠し通路で繋がる副閉空間の座標を平行移動して1つの閉空間に統合
-      // （後半フェーズでは新たなループ終端エリアは追加せず、第1段階のloopStopsのみ平行移動して引き継ぐ）
-      if (bridgeEdges.length > 0) {
-        const mergedCoords = new Map(activeComps[0].coords);
-        const mergedLoopStops = [...(activeComps[0].loopStops || [])];
-        const mergedComps = new Set([0]);
-        let progress = true;
-        while (progress) {
-          progress = false;
-          for (const br of bridgeEdges) {
-            if (mergedComps.has(br.ca) && !mergedComps.has(br.cb)) {
-              const anchorA = mergedCoords.get(br.na);
-              const localB = activeComps[br.cb].coords.get(br.nb);
-              const shiftX = (anchorA.gx + br.dx) - localB.gx;
-              const shiftY = (anchorA.gy + br.dy) - localB.gy;
-              for (const [id, v] of activeComps[br.cb].coords.entries()) {
-                mergedCoords.set(id, { k: v.k, rid: v.rid, gx: v.gx + shiftX, gy: v.gy + shiftY });
-              }
-              for (const ls of (activeComps[br.cb].loopStops || [])) {
-                mergedLoopStops.push({ k: ls.k, rid: ls.rid, gx: ls.gx + shiftX, gy: ls.gy + shiftY });
-              }
-              mergedComps.add(br.cb);
-              progress = true;
-            } else if (mergedComps.has(br.cb) && !mergedComps.has(br.ca)) {
-              const anchorB = mergedCoords.get(br.nb);
-              const localA = activeComps[br.ca].coords.get(br.na);
-              const shiftX = (anchorB.gx - br.dx) - localA.gx;
-              const shiftY = (anchorB.gy - br.dy) - localA.gy;
-              for (const [id, v] of activeComps[br.ca].coords.entries()) {
-                mergedCoords.set(id, { k: v.k, rid: v.rid, gx: v.gx + shiftX, gy: v.gy + shiftY });
-              }
-              for (const ls of (activeComps[br.ca].loopStops || [])) {
-                mergedLoopStops.push({ k: ls.k, rid: ls.rid, gx: ls.gx + shiftX, gy: ls.gy + shiftY });
-              }
-              mergedComps.add(br.ca);
-              progress = true;
-            }
-          }
-        }
-        const remaining = activeComps.filter((_, ci) => !mergedComps.has(ci));
-        activeComps = [
-          {
-            totalCells: activeComps.reduce((s, c, ci) => s + (mergedComps.has(ci) ? c.totalCells : 0), 0),
-            screenCount: new Set(Array.from(mergedCoords.values(), v => v.k)).size,
-            coords: mergedCoords,
-            loopStops: mergedLoopStops,
-            loopCount: 0
-          },
-          ...remaining
-        ];
-      }
-    }
+    activeComps = this.mergeB2fSecretComponents(
+      mapId, variant, validKeys, validSet, isPalace, screens, regs, activeComps, opts
+    );
 
     const placements = [];
     const seenKey = new Set();
     let globalCols = 0;
     let yOffset = 0;
+    const useRegionMask = (opts.applyRegionMask !== false);
 
     for (let ci = 0; ci < activeComps.length; ci++) {
-      const comp = activeComps[ci];
-      const allNodes = [...comp.coords.values(), ...(comp.loopStops || [])];
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const v of allNodes) {
-        if (v.gx < minX) minX = v.gx;
-        if (v.gx > maxX) maxX = v.gx;
-        if (v.gy < minY) minY = v.gy;
-        if (v.gy > maxY) maxY = v.gy;
-      }
-      const w = maxX - minX + 1;
-      const h = maxY - minY + 1;
-      if (w > globalCols) globalCols = w;
-
-      // 各 (gx, gy, key) ごとに到達リージョン集合と合計セル数を集計
-      const slotMap = new Map();
-      for (const v of comp.coords.values()) {
-        const gx = v.gx - minX;
-        const gy = (v.gy - minY) + yOffset;
-        const sk = `${gx},${gy}`;
-        if (!slotMap.has(sk)) slotMap.set(sk, new Map());
-        const km = slotMap.get(sk);
-        if (!km.has(v.k)) km.set(v.k, { cells: 0, rids: new Set() });
-        const entry = km.get(v.k);
-        entry.cells += regSizes.get(v.k)[v.rid];
-        entry.rids.add(v.rid);
-      }
-      // ループで重なった最初の終端エリアもスロットへ追加（既に通常配置がある枠は通常側を優先）
-      for (const ls of (comp.loopStops || [])) {
-        const gx = ls.gx - minX;
-        const gy = (ls.gy - minY) + yOffset;
-        const sk = `${gx},${gy}`;
-        if (!slotMap.has(sk)) slotMap.set(sk, new Map());
-        const km = slotMap.get(sk);
-        if (!km.has(ls.k)) {
-          km.set(ls.k, { cells: 1, rids: new Set([ls.rid]) });
-        }
-      }
-
-      // 各エリア番号 k について最も到達セル数が多い展開位置を「主枠 (isLoop: false)」とする
-      const bestSlotForKey = new Map();
-      const slotsPerKey = new Map();
-      for (const [sk, km] of slotMap.entries()) {
-        for (const [k, entry] of km.entries()) {
-          const prev = bestSlotForKey.get(k);
-          if (!prev || entry.cells > prev.cells) {
-            bestSlotForKey.set(k, { sk, cells: entry.cells });
-          }
-          if (!slotsPerKey.has(k)) slotsPerKey.set(k, []);
-          slotsPerKey.get(k).push({ sk, rids: entry.rids, cells: entry.cells });
-        }
-      }
-
-      // 複数の展開座標に分かれて配置されるエリアについて、各枠の担当セルマスク(22×22)を生成
-      const maskBySlotKey = new Map();
-      const useRegionMask = (opts.applyRegionMask !== false);
-      for (const [k, sList] of (useRegionMask ? slotsPerKey.entries() : [])) {
-        if (sList.length <= 1) continue;
-        const nreg = regs.get(k);
-        const mainSk = bestSlotForKey.get(k).sk;
-
-        // 各スロットの歩行可能床コア(2×2プレイヤー占有範囲)を算出
-        const floorBySk = new Map();
-        const dilate = (src, rad) => {
-          const dst = new Uint8Array(484);
-          for (let r = 0; r < 22; r++) {
-            for (let c = 0; c < 22; c++) {
-              if (!src[r * 22 + c]) continue;
-              for (let dr = -rad; dr <= rad; dr++) {
-                const nr = r + dr;
-                if (nr < 0 || nr >= 22) continue;
-                for (let dc = -rad; dc <= rad; dc++) {
-                  const nc = c + dc;
-                  if (nc >= 0 && nc < 22) dst[nr * 22 + nc] = 1;
-                }
-              }
-            }
-          }
-          return dst;
-        };
-
-        for (const s of sList) {
-          const fl = new Uint8Array(484);
-          for (let r = 0; r < 21; r++) {
-            for (let c = 0; c < 21; c++) {
-              const rid = nreg[r][c];
-              if (rid !== -1 && s.rids.has(rid)) {
-                fl[r * 22 + c] = 1;
-                fl[r * 22 + c + 1] = 1;
-                fl[(r + 1) * 22 + c] = 1;
-                fl[(r + 1) * 22 + c + 1] = 1;
-              }
-            }
-          }
-          floorBySk.set(s.sk, fl);
-        }
-
-        const mainFloor = floorBySk.get(mainSk) || new Uint8Array(484);
-        const mainKeepWall = dilate(mainFloor, 1); // 主枠の床に接する壁1セルは主枠側にも残す
-        const subMasks = new Map();
-
-        for (const s of sList) {
-          if (s.sk === mainSk) continue;
-          // 副枠は自分の床コア＋周囲の壁2セル分のみを描画（ただし他枠の床コアは侵食しない）
-          const expanded = dilate(floorBySk.get(s.sk), 2);
-          for (const other of sList) {
-            if (other.sk === s.sk) continue;
-            const ofl = floorBySk.get(other.sk);
-            for (let i = 0; i < 484; i++) {
-              if (ofl[i]) expanded[i] = 0;
-            }
-          }
-          subMasks.set(s.sk, expanded);
-          maskBySlotKey.set(`${s.sk}:${k}`, expanded);
-        }
-
-        // 主枠は全体(22×22)から、副枠が担当する領域（主枠の床＋直接壁1セルを除く）を切り抜く
-        const mainMask = new Uint8Array(484).fill(1);
-        for (const subM of subMasks.values()) {
-          for (let i = 0; i < 484; i++) {
-            if (subM[i] && !mainKeepWall[i]) {
-              mainMask[i] = 0;
-            }
-          }
-        }
-        maskBySlotKey.set(`${mainSk}:${k}`, mainMask);
-      }
-
-      const sortedSlots = Array.from(slotMap.entries()).sort((a, b) => {
-        const [ax, ay] = a[0].split(",").map(Number);
-        const [bx, by] = b[0].split(",").map(Number);
-        return (ay - by) || (ax - bx);
-      });
-
-      for (const [sk, km] of sortedSlots) {
-        const [gx, gy] = sk.split(",").map(Number);
-        // 同一座標に複数エリアが入った場合は到達セル数が最大のエリアを採用
-        let bestK = null, bestC = -1;
-        for (const [k, entry] of km.entries()) {
-          if (entry.cells > bestC) { bestC = entry.cells; bestK = k; }
-        }
-        const isPrimary = !seenKey.has(bestK) && bestSlotForKey.get(bestK)?.sk === sk;
-        if (isPrimary) seenKey.add(bestK);
-        const cellMask = maskBySlotKey.get(`${sk}:${bestK}`) || null;
-        let bounds = { c0: 0, r0: 0, c1: 21, r1: 21 };
-        if (cellMask) {
-          let c0 = 21, r0 = 21, c1 = 0, r1 = 0, any = false;
-          for (let r = 0; r < 22; r++) {
-            for (let c = 0; c < 22; c++) {
-              if (cellMask[r * 22 + c]) {
-                if (c < c0) c0 = c;
-                if (c > c1) c1 = c;
-                if (r < r0) r0 = r;
-                if (r > r1) r1 = r;
-                any = true;
-              }
-            }
-          }
-          if (any) bounds = { c0, r0, c1, r1 };
-        }
-        placements.push({
-          gx,
-          gy,
-          key: bestK,
-          cellX: gx * 20,
-          cellY: gy * 20,
-          isLoop: !isPrimary,
-          compIdx: ci,
-          cellMask,
-          bounds
-        });
-      }
-      yOffset += h + 1; // 複数閉空間がある場合は1画面分の行間を空けて縦に並べる
+      const { width, height } = this.layoutUnfoldComponent(
+        activeComps[ci], ci, regs, regSizes, yOffset, useRegionMask, seenKey, placements
+      );
+      if (width > globalCols) globalCols = width;
+      yOffset += height + 1; // 複数閉空間がある場合は1画面分の行間を空けて縦に並べる
     }
 
     const totalRowsGrid = yOffset - 1;
@@ -8356,292 +8378,126 @@ function commitRespawnFixedNpc(slot, blinkMs, nowTs) {
   return wa;
 }
 
-function stepRespawns(nowTs = performance.now()) {
-  if (!state.rom || state.actionMode === "none" || state.respawnMode === "none") return false;
-  if (!state.ovEnemy && state.npcMode === "none") return false;
-  const geo = state.renderGeo;
-  if (!geo) return false;
+function findWindowOutsideSpot(ctx, winRect, hCells, ignoreWall, reqKey) {
+  const { geo, screenMap, mainPlByKey, activeRects, playerWorldRects, playerRenderRect } = ctx;
+  const { winGx0, winGy0, winGx1, winGy1, winCols, winRows } = winRect;
 
-  const entities = getWorldEntitiesCached();
-  const { worldGeo, worldActors, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots } = entities;
-  const allowEnemy = !!(state.ovEnemy && enemyPool.length > 0);
-  const allowNpc = !!(state.respawnMode === "all" && state.npcMode === "all" && npcRandomSlots.length > 0);
-  const allowFixedNpc = !!(state.respawnMode === "all" && state.npcMode !== "none" && npcFixedSlots && npcFixedSlots.length > 0);
-  if (!allowEnemy && !allowNpc && !allowFixedNpc) return false;
+  const hasAnyPlacementAt = (gx, gy) => geo.placements.some(p =>
+    gx >= p.cellX && gx < p.cellX + 22 && gy >= p.cellY && gy < p.cellY + 22
+  );
 
-  const activeRects = [];
-  for (const wa of worldActors) {
-    if (state.defeatedActors.has(wa.uid)) continue;
-    activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
-  }
-  const playerWorldRects = collectPlayerGlobalRects(null, worldGeo);
-  const selfRenderPl = (state.selectedCell) ? findPlacementForCell(geo, state.selectedCell) : null;
-  const playerRenderRect = (state.playerMode !== "none" && state.selectedCell && selfRenderPl)
-    ? {
-        x0: selfRenderPl.cellX + state.selectedCell.col,
-        y0: selfRenderPl.cellY + state.selectedCell.row,
-        x1: selfRenderPl.cellX + state.selectedCell.col + 1,
-        y1: selfRenderPl.cellY + state.selectedCell.row + 1
-      }
-    : null;
-
-  const mainPlByKey = new Map();
-  for (const mp of mainPls) mainPlByKey.set(mp.key, mp);
-  const isSingleCenter = isSingleCenterWindowMode();
-  let respawnedAny = false;
-
-  // 1. 画面単位（中央ON）：表示中の 22×22 窓でカウントし、表示窓のすぐ外側（見えない位置）から進入
-  if (isSingleCenter) {
-    const { vp, scaleX, scaleY } = getCanvasMetrics();
-    const cellPxX = scaleX * 16;
-    const cellPxY = scaleY * 16;
-    const winCols = Math.max(1, Math.min(22, Math.round(vp.clientWidth / cellPxX)));
-    const winRows = Math.max(1, Math.min(22, Math.round(vp.clientHeight / cellPxY)));
-    const winGx0 = Math.max(0, Math.min(geo.totalCols - winCols, Math.round(vp.scrollLeft / cellPxX)));
-    const winGy0 = Math.max(0, Math.min(geo.totalRows - winRows, Math.round(vp.scrollTop / cellPxY)));
-    const winGx1 = winGx0 + winCols - 1;
-    const winGy1 = winGy0 + winRows - 1;
-
-    const visKeys = new Set();
-    for (const pl of geo.placements) {
-      if (pl.hiddenByMask) continue;
-      if (pl.cellX + 21 < winGx0 || pl.cellX > winGx1 || pl.cellY + 21 < winGy0 || pl.cellY > winGy1) continue;
-      visKeys.add(pl.key);
+  const checkGlobalInWindow = (gx, gy) => {
+    const hit = resolveGlobalCell(geo, gx, gy);
+    if (!hit || hit.key !== reqKey) return null;
+    const hitPl = findPlacementForCell(geo, hit);
+    if (!hitPl || hitPl.hiddenByMask) return null;
+    const worldPl = mainPlByKey.get(hit.key);
+    if (!worldPl) return null;
+    const col = gx - hitPl.cellX;
+    const row = gy - hitPl.cellY;
+    if (col < 0 || col > 20 || row < 0 || row + hCells > 22) return null;
+    const scr = screenMap.get(hit.key) || loadScreenWithState(state.mapId, hit.key);
+    if (!canRespawnOnPl(scr, hitPl, col, row, hCells, ignoreWall, worldPl.cellX + col, worldPl.cellY + row, activeRects, playerWorldRects, 0, gx, gy, playerRenderRect)) {
+      return null;
     }
+    return { key: hit.key, col, row, worldPl, hitPl };
+  };
 
-    const hasAnyPlacementAt = (gx, gy) => geo.placements.some(p =>
-      gx >= p.cellX && gx < p.cellX + 22 && gy >= p.cellY && gy < p.cellY + 22
-    );
+  const checkOutsideStep = (outGx, outGy, inGx, inGy, dir) => {
+    const inRes = checkGlobalInWindow(inGx, inGy);
+    if (!inRes) return null;
 
-    const pickWinOutsideSpot = (hCells, ignoreWall, reqKey) => {
-      const checkGlobalInWindow = (gx, gy) => {
-        const hit = resolveGlobalCell(geo, gx, gy);
-        if (!hit || hit.key !== reqKey) return null;
-        const hitPl = findPlacementForCell(geo, hit);
-        if (!hitPl || hitPl.hiddenByMask) return null;
-        const worldPl = mainPlByKey.get(hit.key);
-        if (!worldPl) return null;
-        const col = gx - hitPl.cellX;
-        const row = gy - hitPl.cellY;
-        if (col < 0 || col > 20 || row < 0 || row + hCells > 22) return null;
-        const scr = screenMap.get(hit.key) || loadScreenWithState(state.mapId, hit.key);
-        if (!canRespawnOnPl(scr, hitPl, col, row, hCells, ignoreWall, worldPl.cellX + col, worldPl.cellY + row, activeRects, playerWorldRects, 0, gx, gy, playerRenderRect)) {
+    // 1) 窓のすぐ外側に有効なエリアが存在する場合
+    const outHit = resolveGlobalCell(geo, outGx, outGy);
+    if (outHit) {
+      const outPl = findPlacementForCell(geo, outHit);
+      if (!outPl || outPl.hiddenByMask) return null;
+      if (outHit.key !== reqKey) return null;
+      const outCol = outGx - outPl.cellX;
+      const outRow = outGy - outPl.cellY;
+      const steps = Math.max(Math.abs(inGx - outGx), Math.abs(inGy - outGy));
+      const d = DIR_INFO[dir];
+      for (let st = 0; st < steps; st++) {
+        const sgx = outGx + d.dx * st;
+        const sgy = outGy + d.dy * st;
+        const sh = resolveGlobalCell(geo, sgx, sgy, outPl);
+        if (!sh) return null;
+        const spl = findPlacementForCell(geo, sh);
+        if (!spl || spl.hiddenByMask) return null;
+        const swp = mainPlByKey.get(sh.key);
+        if (!swp) return null;
+        const scol = sgx - spl.cellX;
+        const srow = sgy - spl.cellY;
+        const sscr = screenMap.get(sh.key) || loadScreenWithState(state.mapId, sh.key);
+        if (!canRespawnOnPl(sscr, spl, scol, srow, hCells, ignoreWall, swp.cellX + scol, swp.cellY + srow, activeRects, playerWorldRects, 0, sgx, sgy, playerRenderRect)) {
           return null;
         }
-        return { key: hit.key, col, row, worldPl, hitPl };
-      };
-
-      const checkOutsideStep = (outGx, outGy, inGx, inGy, dir) => {
-        const inRes = checkGlobalInWindow(inGx, inGy);
-        if (!inRes) return null;
-
-        // 1) 窓のすぐ外側に有効なエリアが存在する場合
-        const outHit = resolveGlobalCell(geo, outGx, outGy);
-        if (outHit) {
-          const outPl = findPlacementForCell(geo, outHit);
-          if (!outPl || outPl.hiddenByMask) return null;
-          if (outHit.key !== reqKey) return null;
-          const outCol = outGx - outPl.cellX;
-          const outRow = outGy - outPl.cellY;
-          const steps = Math.max(Math.abs(inGx - outGx), Math.abs(inGy - outGy));
-          const d = DIR_INFO[dir];
-          for (let st = 0; st < steps; st++) {
-            const sgx = outGx + d.dx * st;
-            const sgy = outGy + d.dy * st;
-            const sh = resolveGlobalCell(geo, sgx, sgy, outPl);
-            if (!sh) return null;
-            const spl = findPlacementForCell(geo, sh);
-            if (!spl || spl.hiddenByMask) return null;
-            const swp = mainPlByKey.get(sh.key);
-            if (!swp) return null;
-            const scol = sgx - spl.cellX;
-            const srow = sgy - spl.cellY;
-            const sscr = screenMap.get(sh.key) || loadScreenWithState(state.mapId, sh.key);
-            if (!canRespawnOnPl(sscr, spl, scol, srow, hCells, ignoreWall, swp.cellX + scol, swp.cellY + srow, activeRects, playerWorldRects, 0, sgx, sgy, playerRenderRect)) {
-              return null;
-            }
-          }
-          const inWorldBounds = (outCol >= 0 && outCol <= 20 && outRow >= 0 && outRow + hCells <= 22);
-          return {
-            col: outCol,
-            row: outRow,
-            dir,
-            enteringDir: inWorldBounds ? 0 : dir,
-            straightSteps: steps + 2
-          };
-        }
-
-        // 2) 非表示マスクされた領域と重なるなら出現させない
-        if (hasAnyPlacementAt(outGx, outGy)) return null;
-
-        // 3) マップ絶対端の外側：受け入れ先枠の仮想外座標から進入
-        const offX = outGx - inGx;
-        const offY = outGy - inGy;
-        const virtCol = inRes.col + offX;
-        const virtRow = inRes.row + offY;
-        const wx = inRes.worldPl.cellX + virtCol;
-        const wy = inRes.worldPl.cellY + virtRow;
-        const wx1 = wx + 1, wy1 = wy + hCells - 1;
-        for (const ar of activeRects) {
-          if (wx <= ar.x1 && wx1 >= ar.x0 && wy <= ar.y1 && wy1 >= ar.y0) return null;
-        }
-        return {
-          col: virtCol,
-          row: virtRow,
-          dir,
-          enteringDir: dir,
-          straightSteps: 4
-        };
-      };
-
-      const edges = shuffleArrayInPlace([0, 1, 2, 3]);
-      for (const edge of edges) {
-        if (edge === 0 || edge === 1) {
-          const outGy = (edge === 0) ? (winGy0 - hCells) : (winGy1 + 1);
-          const inGy = (edge === 0) ? winGy0 : (winGy1 + 1 - hCells);
-          const dir = (edge === 0) ? 0x02 : 0x01;
-          const xs = shuffleArrayInPlace(Array.from({ length: Math.max(1, winCols - 1) }, (_, i) => winGx0 + i));
-          for (const gx of xs) {
-            const res = checkOutsideStep(gx, outGy, gx, inGy, dir);
-            if (res) return res;
-          }
-        } else {
-          const outGx = (edge === 2) ? (winGx0 - 2) : (winGx1 + 1);
-          const inGx = (edge === 2) ? winGx0 : (winGx1 - 1);
-          const dir = (edge === 2) ? 0x08 : 0x04;
-          const ys = shuffleArrayInPlace(Array.from({ length: Math.max(1, winRows - hCells + 1) }, (_, i) => winGy0 + i));
-          for (const gy of ys) {
-            const res = checkOutsideStep(outGx, gy, inGx, gy, dir);
-            if (res) return res;
-          }
-        }
       }
-      return null;
+      const inWorldBounds = (outCol >= 0 && outCol <= 20 && outRow >= 0 && outRow + hCells <= 22);
+      return {
+        col: outCol,
+        row: outRow,
+        dir,
+        enteringDir: inWorldBounds ? 0 : dir,
+        straightSteps: steps + 2
+      };
+    }
+
+    // 2) 非表示マスクされた領域と重なるなら出現させない
+    if (hasAnyPlacementAt(outGx, outGy)) return null;
+
+    // 3) マップ絶対端の外側：受け入れ先枠の仮想外座標から進入
+    const offX = outGx - inGx;
+    const offY = outGy - inGy;
+    const virtCol = inRes.col + offX;
+    const virtRow = inRes.row + offY;
+    const wx = inRes.worldPl.cellX + virtCol;
+    const wy = inRes.worldPl.cellY + virtRow;
+    const wx1 = wx + 1, wy1 = wy + hCells - 1;
+    for (const ar of activeRects) {
+      if (wx <= ar.x1 && wx1 >= ar.x0 && wy <= ar.y1 && wy1 >= ar.y0) return null;
+    }
+    return {
+      col: virtCol,
+      row: virtRow,
+      dir,
+      enteringDir: dir,
+      straightSteps: 4
     };
+  };
 
-    if (allowEnemy) {
-      const geoActors = getGeoGlobalActors(geo);
-      const seenWinEnemies = new Set();
-      for (const a of geoActors) {
-        if (a.entityKind !== "enemy") continue;
-        if (a.gx + 1 < winGx0 - 2 || a.gx > winGx1 + 2 || a.gy + a.hCells - 1 < winGy0 - 3 || a.gy > winGy1 + 2) continue;
-        seenWinEnemies.add(a.uid);
+  const edges = shuffleArrayInPlace([0, 1, 2, 3]);
+  for (const edge of edges) {
+    if (edge === 0 || edge === 1) {
+      const outGy = (edge === 0) ? (winGy0 - hCells) : (winGy1 + 1);
+      const inGy = (edge === 0) ? winGy0 : (winGy1 + 1 - hCells);
+      const dir = (edge === 0) ? 0x02 : 0x01;
+      const xs = shuffleArrayInPlace(Array.from({ length: Math.max(1, winCols - 1) }, (_, i) => winGx0 + i));
+      for (const gx of xs) {
+        const res = checkOutsideStep(gx, outGy, gx, inGy, dir);
+        if (res) return res;
       }
-      let winEnemyCount = seenWinEnemies.size;
-      for (const slot of enemySlots) {
-        if (winEnemyCount >= 5) break;
-        if (!slot.initialPlaced || slot.active || !visKeys.has(slot.key)) continue;
-        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        const m = pickRespawnMonster(enemyPool);
-        if (!m) continue;
-        const spot = pickWinOutsideSpot(m.isLarge ? 3 : 2, m.ignoreWall, slot.key);
-        if (!spot) continue;
-        const wa = commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, 0, nowTs, {
-          enteringDir: spot.enteringDir,
-          straightSteps: spot.straightSteps
-        });
-        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
-        winEnemyCount++;
-        respawnedAny = true;
+    } else {
+      const outGx = (edge === 2) ? (winGx0 - 2) : (winGx1 + 1);
+      const inGx = (edge === 2) ? winGx0 : (winGx1 - 1);
+      const dir = (edge === 2) ? 0x08 : 0x04;
+      const ys = shuffleArrayInPlace(Array.from({ length: Math.max(1, winRows - hCells + 1) }, (_, i) => winGy0 + i));
+      for (const gy of ys) {
+        const res = checkOutsideStep(outGx, gy, inGx, gy, dir);
+        if (res) return res;
       }
     }
-
-    if (allowNpc) {
-      for (const slot of npcRandomSlots) {
-        if (slot.active || !visKeys.has(slot.key)) continue;
-        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        if (!shouldNpcRespawn(slot.wa)) continue;
-        const spot = pickWinOutsideSpot(2, false, slot.key);
-        if (!spot) continue;
-        const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
-          enteringDir: spot.enteringDir,
-          straightSteps: spot.straightSteps
-        });
-        if (wa) {
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
-          respawnedAny = true;
-        }
-      }
-    }
-
-    if (allowFixedNpc) {
-      for (const slot of npcFixedSlots) {
-        if (slot.active || !visKeys.has(slot.key)) continue;
-        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        if (!shouldNpcRespawn(slot.wa)) continue;
-        const renderPl = geo.placements.find(p =>
-          p.key === slot.key && !p.hiddenByMask &&
-          !(p.cellX + 21 < winGx0 || p.cellX > winGx1 || p.cellY + 21 < winGy0 || p.cellY > winGy1)
-        ) || null;
-        if (!canRespawnFixedNpcAt(slot, renderPl, activeRects, playerWorldRects, playerRenderRect)) continue;
-        const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
-        if (wa) {
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
-          respawnedAny = true;
-        }
-      }
-    }
-    return respawnedAny;
   }
+  return null;
+}
 
-  // 2. 画面単位（中央OFF）：現在エリア（curKey）のみ、倒された枠のみ見えない外側から歩いて進入
-  if (geo.mode === "single") {
-    const pl = geo.placements[0];
-    const worldPl = mainPlByKey.get(state.curKey);
-    if (!pl || !worldPl) return false;
-    const scr = screenMap.get(state.curKey) || loadScreenWithState(state.mapId, state.curKey);
+function stepRespawnsMultiArea(ctx, nowTs) {
+  const {
+    geo, entities, screenMap, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots,
+    allowEnemy, allowNpc, allowFixedNpc, activeRects, playerWorldRects, selfRenderPl, playerRenderRect
+  } = ctx;
+  let respawnedAny = false;
 
-    if (allowEnemy && ScreenEntityPlacer.canSpawnEnemies(state.mapId, state.curKey)) {
-      for (const slot of enemySlots) {
-        if (!slot.initialPlaced || slot.active || slot.key !== state.curKey) continue;
-        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        const m = pickRespawnMonster(enemyPool);
-        if (!m) continue;
-        const hCells = m.isLarge ? 3 : 2;
-        const spot = findOutsideEdgeSpotSingle(pl, worldPl, scr, hCells, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect);
-        if (!spot) continue;
-        const wa = commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, 0, nowTs, {
-          enteringDir: spot.enteringDir || 0
-        });
-        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
-        respawnedAny = true;
-      }
-    }
-
-    if (allowNpc) {
-      for (const slot of npcRandomSlots) {
-        if (slot.active || slot.key !== state.curKey) continue;
-        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        if (!shouldNpcRespawn(slot.wa)) continue;
-        const spot = findOutsideEdgeSpotSingle(pl, worldPl, scr, 2, false, activeRects, playerWorldRects, playerRenderRect);
-        if (!spot) continue;
-        const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
-          enteringDir: spot.enteringDir || 0
-        });
-        if (wa) {
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
-          respawnedAny = true;
-        }
-      }
-    }
-
-    if (allowFixedNpc) {
-      for (const slot of npcFixedSlots) {
-        if (slot.active || slot.key !== state.curKey) continue;
-        if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        if (!shouldNpcRespawn(slot.wa)) continue;
-        if (!canRespawnFixedNpcAt(slot, pl, activeRects, playerWorldRects, playerRenderRect)) continue;
-        const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
-        if (wa) {
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
-          respawnedAny = true;
-        }
-      }
-    }
-    return respawnedAny;
-  }
-
-  // 3. ゲームマップ / 全体RAW：表示範囲内のエリアのみ・倒された枠のみ・外周4辺発生のみ（他エリアは確率半分）
   const vis = getViewportCanvasRect(geo, 0);
   const vc0 = Math.floor(vis.x0 / 16);
   const vr0 = Math.floor(vis.y0 / 16);
@@ -8717,6 +8573,208 @@ function stepRespawns(nowTs = performance.now()) {
     }
   }
   return respawnedAny;
+}
+
+function stepRespawnsSingleCenter(ctx, nowTs) {
+  const {
+    geo, entities, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots,
+    allowEnemy, allowNpc, allowFixedNpc, activeRects, playerWorldRects, playerRenderRect
+  } = ctx;
+  const { vp, scaleX, scaleY } = getCanvasMetrics();
+  const cellPxX = scaleX * 16;
+  const cellPxY = scaleY * 16;
+  const winCols = Math.max(1, Math.min(22, Math.round(vp.clientWidth / cellPxX)));
+  const winRows = Math.max(1, Math.min(22, Math.round(vp.clientHeight / cellPxY)));
+  const winGx0 = Math.max(0, Math.min(geo.totalCols - winCols, Math.round(vp.scrollLeft / cellPxX)));
+  const winGy0 = Math.max(0, Math.min(geo.totalRows - winRows, Math.round(vp.scrollTop / cellPxY)));
+  const winGx1 = winGx0 + winCols - 1;
+  const winGy1 = winGy0 + winRows - 1;
+
+  const visKeys = new Set();
+  for (const pl of geo.placements) {
+    if (pl.hiddenByMask) continue;
+    if (pl.cellX + 21 < winGx0 || pl.cellX > winGx1 || pl.cellY + 21 < winGy0 || pl.cellY > winGy1) continue;
+    visKeys.add(pl.key);
+  }
+
+  const winRect = { winGx0, winGy0, winGx1, winGy1, winCols, winRows };
+  const pickWinOutsideSpot = (hCells, ignoreWall, reqKey) =>
+    findWindowOutsideSpot(ctx, winRect, hCells, ignoreWall, reqKey);
+  let respawnedAny = false;
+
+  if (allowEnemy) {
+    const geoActors = getGeoGlobalActors(geo);
+    const seenWinEnemies = new Set();
+    for (const a of geoActors) {
+      if (a.entityKind !== "enemy") continue;
+      if (a.gx + 1 < winGx0 - 2 || a.gx > winGx1 + 2 || a.gy + a.hCells - 1 < winGy0 - 3 || a.gy > winGy1 + 2) continue;
+      seenWinEnemies.add(a.uid);
+    }
+    let winEnemyCount = seenWinEnemies.size;
+    for (const slot of enemySlots) {
+      if (winEnemyCount >= 5) break;
+      if (!slot.initialPlaced || slot.active || !visKeys.has(slot.key)) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      const m = pickRespawnMonster(enemyPool);
+      if (!m) continue;
+      const spot = pickWinOutsideSpot(m.isLarge ? 3 : 2, m.ignoreWall, slot.key);
+      if (!spot) continue;
+      const wa = commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, 0, nowTs, {
+        enteringDir: spot.enteringDir,
+        straightSteps: spot.straightSteps
+      });
+      activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+      winEnemyCount++;
+      respawnedAny = true;
+    }
+  }
+
+  if (allowNpc) {
+    for (const slot of npcRandomSlots) {
+      if (slot.active || !visKeys.has(slot.key)) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      if (!shouldNpcRespawn(slot.wa)) continue;
+      const spot = pickWinOutsideSpot(2, false, slot.key);
+      if (!spot) continue;
+      const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
+        enteringDir: spot.enteringDir,
+        straightSteps: spot.straightSteps
+      });
+      if (wa) {
+        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+        respawnedAny = true;
+      }
+    }
+  }
+
+  if (allowFixedNpc) {
+    for (const slot of npcFixedSlots) {
+      if (slot.active || !visKeys.has(slot.key)) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      if (!shouldNpcRespawn(slot.wa)) continue;
+      const renderPl = geo.placements.find(p =>
+        p.key === slot.key && !p.hiddenByMask &&
+        !(p.cellX + 21 < winGx0 || p.cellX > winGx1 || p.cellY + 21 < winGy0 || p.cellY > winGy1)
+      ) || null;
+      if (!canRespawnFixedNpcAt(slot, renderPl, activeRects, playerWorldRects, playerRenderRect)) continue;
+      const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
+      if (wa) {
+        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+        respawnedAny = true;
+      }
+    }
+  }
+  return respawnedAny;
+}
+
+function stepRespawnsSingleFixed(ctx, nowTs) {
+  const {
+    geo, entities, screenMap, mainPlByKey, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots,
+    allowEnemy, allowNpc, allowFixedNpc, activeRects, playerWorldRects, playerRenderRect
+  } = ctx;
+  const pl = geo.placements[0];
+  const worldPl = mainPlByKey.get(state.curKey);
+  if (!pl || !worldPl) return false;
+  const scr = screenMap.get(state.curKey) || loadScreenWithState(state.mapId, state.curKey);
+  let respawnedAny = false;
+
+  if (allowEnemy && ScreenEntityPlacer.canSpawnEnemies(state.mapId, state.curKey)) {
+    for (const slot of enemySlots) {
+      if (!slot.initialPlaced || slot.active || slot.key !== state.curKey) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      const m = pickRespawnMonster(enemyPool);
+      if (!m) continue;
+      const hCells = m.isLarge ? 3 : 2;
+      const spot = findOutsideEdgeSpotSingle(pl, worldPl, scr, hCells, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect);
+      if (!spot) continue;
+      const wa = commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, 0, nowTs, {
+        enteringDir: spot.enteringDir || 0
+      });
+      activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+      respawnedAny = true;
+    }
+  }
+
+  if (allowNpc) {
+    for (const slot of npcRandomSlots) {
+      if (slot.active || slot.key !== state.curKey) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      if (!shouldNpcRespawn(slot.wa)) continue;
+      const spot = findOutsideEdgeSpotSingle(pl, worldPl, scr, 2, false, activeRects, playerWorldRects, playerRenderRect);
+      if (!spot) continue;
+      const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
+        enteringDir: spot.enteringDir || 0
+      });
+      if (wa) {
+        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+        respawnedAny = true;
+      }
+    }
+  }
+
+  if (allowFixedNpc) {
+    for (const slot of npcFixedSlots) {
+      if (slot.active || slot.key !== state.curKey) continue;
+      if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+      if (!shouldNpcRespawn(slot.wa)) continue;
+      if (!canRespawnFixedNpcAt(slot, pl, activeRects, playerWorldRects, playerRenderRect)) continue;
+      const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
+      if (wa) {
+        activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+        respawnedAny = true;
+      }
+    }
+  }
+  return respawnedAny;
+}
+
+function buildRespawnContext() {
+  if (!state.rom || state.actionMode === "none" || state.respawnMode === "none") return null;
+  if (!state.ovEnemy && state.npcMode === "none") return null;
+  const geo = state.renderGeo;
+  if (!geo) return null;
+
+  const entities = getWorldEntitiesCached();
+  const { worldGeo, worldActors, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots } = entities;
+  const allowEnemy = !!(state.ovEnemy && enemyPool.length > 0);
+  const allowNpc = !!(state.respawnMode === "all" && state.npcMode === "all" && npcRandomSlots.length > 0);
+  const allowFixedNpc = !!(state.respawnMode === "all" && state.npcMode !== "none" && npcFixedSlots && npcFixedSlots.length > 0);
+  if (!allowEnemy && !allowNpc && !allowFixedNpc) return null;
+
+  const activeRects = [];
+  for (const wa of worldActors) {
+    if (state.defeatedActors.has(wa.uid)) continue;
+    activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+  }
+  const playerWorldRects = collectPlayerGlobalRects(null, worldGeo);
+  const selfRenderPl = (state.selectedCell) ? findPlacementForCell(geo, state.selectedCell) : null;
+  const playerRenderRect = (state.playerMode !== "none" && state.selectedCell && selfRenderPl)
+    ? {
+        x0: selfRenderPl.cellX + state.selectedCell.col,
+        y0: selfRenderPl.cellY + state.selectedCell.row,
+        x1: selfRenderPl.cellX + state.selectedCell.col + 1,
+        y1: selfRenderPl.cellY + state.selectedCell.row + 1
+      }
+    : null;
+
+  const mainPlByKey = new Map();
+  for (const mp of mainPls) mainPlByKey.set(mp.key, mp);
+
+  return {
+    geo, entities, screenMap, mainPlByKey, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots,
+    allowEnemy, allowNpc, allowFixedNpc, activeRects, playerWorldRects, selfRenderPl, playerRenderRect
+  };
+}
+
+function stepRespawns(nowTs = performance.now()) {
+  const ctx = buildRespawnContext();
+  if (!ctx) return false;
+
+  if (isSingleCenterWindowMode()) return stepRespawnsSingleCenter(ctx, nowTs);
+
+  if (ctx.geo.mode === "single") return stepRespawnsSingleFixed(ctx, nowTs);
+
+  return stepRespawnsMultiArea(ctx, nowTs);
 }
 
 function rerollSpawns() {
@@ -14473,17 +14531,14 @@ function initUI() {
     syncAndRender();
     ensureSelectedCellVisible();
   });
-  const switchToFullMode = () => {
-    if (state.viewMode === "full") return;
+  const switchToMultiMode = targetMode => {
+    if (state.viewMode === targetMode) return;
+    if (targetMode === "unfold" && !canUseUnfoldMap()) return;
     const fromSingle = (state.viewMode === "single");
-    state.viewMode = "full";
-    state.prevMultiMode = "full";
+    state.viewMode = targetMode;
+    state.prevMultiMode = targetMode;
     if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
       state.zoom = state.prevMultiZoom;
-    } else {
-      const v = getVariant();
-      if (v.cols >= 5) state.zoom = "fit";
-      else if (v.cols >= 3 && state.zoom === "2") state.zoom = "1";
     }
     state.prevMultiZoom = null;
     centerLoopOriginOnKey(state.curKey);
@@ -14491,24 +14546,8 @@ function initUI() {
     syncAndRender();
     scrollToSelectedScreen(true);
   };
-  const switchToUnfoldMode = () => {
-    if (state.viewMode === "unfold" || !canUseUnfoldMap()) return;
-    const fromSingle = (state.viewMode === "single");
-    state.viewMode = "unfold";
-    state.prevMultiMode = "unfold";
-    if (fromSingle && state.prevMultiZoom && state.zoom === "fit") {
-      state.zoom = state.prevMultiZoom;
-    } else if (!useInfiniteLoopBufferInCenter()) {
-      const uGeo = getUnfoldedGeometryCached();
-      if (uGeo && (uGeo.cols >= 5 || uGeo.rows >= 5)) state.zoom = "fit";
-      else if (state.zoom === "2") state.zoom = "1";
-    }
-    state.prevMultiZoom = null;
-    centerLoopOriginOnKey(state.curKey);
-    syncAnnotScopeForViewMode();
-    syncAndRender();
-    scrollToSelectedScreen(true);
-  };
+  const switchToFullMode = () => switchToMultiMode("full");
+  const switchToUnfoldMode = () => switchToMultiMode("unfold");
   const toggleMultiViewMode = () => {
     if (!state.rom) return;
     if (state.viewMode === "unfold") {
@@ -14598,20 +14637,28 @@ function initUI() {
     const fitScale = Math.min(availW / refW, availH / refH);
 
     const candidates = [
-      { zoom: "fit", scale: fitScale },
-      { zoom: "0.5", scale: 0.5 },
-      { zoom: "1",   scale: 1 },
-      { zoom: "2",   scale: 2 }
-    ].sort((a, b) => a.scale - b.scale);
+      { zoom: "fit",  scale: fitScale },
+      { zoom: "0.25", scale: 0.25 },
+      { zoom: "0.5",  scale: 0.5 },
+      { zoom: "1",    scale: 1 },
+      { zoom: "2",    scale: 2 },
+      { zoom: "3",    scale: 3 },
+      { zoom: "4",    scale: 4 }
+    ].sort((a, b) => (a.scale - b.scale) || (a.zoom === "fit" ? -1 : 1));
 
+    const curIdx = candidates.findIndex(c => c.zoom === state.zoom);
     let next = null;
-    if (dir > 0) {
-      next = candidates.find(c => c.zoom !== state.zoom && c.scale > curScale + 0.04);
+    if (curIdx >= 0) {
+      const nextIdx = curIdx + (dir > 0 ? 1 : -1);
+      if (nextIdx >= 0 && nextIdx < candidates.length) {
+        next = candidates[nextIdx];
+      }
+    } else if (dir > 0) {
+      next = candidates.find(c => c.scale > curScale);
     } else {
       for (let i = candidates.length - 1; i >= 0; i--) {
-        const c = candidates[i];
-        if (c.zoom !== state.zoom && c.scale < curScale - 0.04) {
-          next = c;
+        if (candidates[i].scale < curScale) {
+          next = candidates[i];
           break;
         }
       }
