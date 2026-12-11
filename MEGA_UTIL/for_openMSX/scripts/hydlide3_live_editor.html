@@ -1513,6 +1513,22 @@ function clampInt(raw, min, max){
   if (v > max){ v = max; clamped = true; }
   return { value: v, clamped };
 }
+function bindNumCommit(el, commit){
+  let skipChange = false;
+  el.addEventListener("change", () => {
+    if (skipChange){ skipChange = false; return; }
+    commit();
+  });
+  el.addEventListener("keydown", e => {
+    if (e.key === "Enter"){
+      e.preventDefault();
+      skipChange = true;
+      commit();
+      e.target.blur();
+      skipChange = false;
+    }
+  });
+}
 
 // ===== テーマ切替 =====
 function applyTheme(t){
@@ -1933,9 +1949,8 @@ function buildUI(){
         const next = ram[off] ? 0 : onVal;
         const sim = ram.slice();
         sim[off] = next;
-        if (off === 0x8E){
-          if ($("chkSyncSpecial").checked) sim[0xB8] = next ? 0 : 10;
-          if (autoRecalcStat) recalcCombatOnSim(sim);
+        if (off === 0x8E && $("chkSyncSpecial").checked){
+          sim[0xB8] = next ? 0 : 10;
         }
         diffSimAndSend(sim, flagLabel(def) + " → " + (next ? "ON" : "OFF"));
       });
@@ -2741,8 +2756,7 @@ function bindEvents(){
     $("s_speed").value = r.value;
     sendPatchPayload({ sysPatches: [[3, r.value]] }, "ゲームスピード=" + r.value);
   };
-  $("s_speed").addEventListener("change", commitSpeed);
-  $("s_speed").addEventListener("keydown", e => { if (e.key === "Enter"){ commitSpeed(); e.target.blur(); } });
+  bindNumCommit($("s_speed"), commitSpeed);
 
   // 数値入力 (RAM)
   for (const [id, off, size, min, max, label] of NUMFIELDS){
@@ -2760,10 +2774,9 @@ function bindEvents(){
       if (autoRecalcStat && (off === 0x2A || off === 0x40)){
         recalcCombatOnSim(sim);
       }
-      diffSimAndSend(sim, label + "=" + r.value + (r.clamped ? " (範囲調整)" : ""));
+      diffSimAndSend(sim, label + "=" + r.value);
     };
-    el.addEventListener("change", commit);
-    el.addEventListener("keydown", e => { if (e.key === "Enter"){ commit(); el.blur(); } });
+    bindNumCommit(el, commit);
   }
 
   // 数値入力 (共通ワーク)
@@ -2775,8 +2788,7 @@ function bindEvents(){
       el.value = r.value;
       sendPatchPayload({ workPatches: [[wOff, r.value]] }, label + "=" + r.value);
     };
-    el.addEventListener("change", commit);
-    el.addEventListener("keydown", e => { if (e.key === "Enter"){ commit(); el.blur(); } });
+    bindNumCommit(el, commit);
   }
 
   // 能力値2B対
@@ -2796,8 +2808,7 @@ function bindEvents(){
       }
       diffSimAndSend(sim, inp.dataset.label + "=" + r.value);
     };
-    inp.addEventListener("change", commit);
-    inp.addEventListener("keydown", e => { if (e.key === "Enter"){ commit(); inp.blur(); } });
+    bindNumCommit(inp, commit);
   });
 
   // 装備セレクト

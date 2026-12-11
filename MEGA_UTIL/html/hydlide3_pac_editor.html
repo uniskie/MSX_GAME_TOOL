@@ -427,7 +427,7 @@
     border-color:var(--accent);
     background:var(--input-focus);
   }
-  input.err,select.err{border-color:var(--danger); color:var(--danger)}
+  input.err{border-color:var(--danger); color:var(--danger)}
 
   .w2{width:3.8em}
   .w3{width:4.4em}
@@ -1344,48 +1344,48 @@ const ITEM_SYNC_FLAGS = [
   ["戦士の石 使用中",0x8E,1,"戦士の石の有効フラグ。ONで攻撃力が+15されます（専用フラグ連動時は連射も有効化）"]
 ];
 
-// 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH)
+// 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH) [オフセット, エリア, アイテムID(複数は配列), 補足]
 const CHESTS = [
-  [0xC5,"地上","両替機","罠なし"],
-  [0xC6,"地下の街","やり","毒針・難50"],
-  [0xC7,"地下の街","ナイフ","罠なし"],
-  [0xC8,"地下の街","スリング","爆弾・難100/洞窟"],
-  [0xC9,"水のお城","漬物の石","罠なし"],
-  [0xCA,"水のお城","こん棒","罠なし"],
-  [0xCB,"水のお城","ジムの巻物","罠なし"],
-  [0xCC,"水のお城","おどレーター","罠なし"],
-  [0xCD,"水のお城","+3体力回復剤","罠なし"],
-  [0xCE,"水のお城","漬物の石","罠なし"],
-  [0xCF,"水のお城","由美ちゃん人形","罠なし"],
-  [0xD0,"水のお城","ランプ","罠なし"],
-  [0xD1,"水のお城","解毒剤","罠なし"],
-  [0xD2,"水のお城","戦士の石","罠なし"],
-  [0xD3,"ハーベルの塔","魔法のお守り","2F・罠なし"],
-  [0xD4,"ハーベルの塔","おどレーター","5F・罠なし"],
-  [0xD5,"ハーベルの塔","T&Eパック","46F足元"],
-  [0xD6,"ハーベルの塔","光の剣/銀製の剣","113F足元"],
-  [0xD7,"ハーベルの塔","雲の石","176F足元"],
-  [0xD8,"慰霊の洞窟","ドラゴンの牙","毒針・難200"],
-  [0xD9,"慰霊の洞窟","完全体力回復剤","罠なし"],
-  [0xDA,"慰霊の洞窟","熱田神宮のお守り","毒針・難50"],
-  [0xDB,"慰霊の洞窟","魔法のヨロイ","幻聴・難150"],
-  [0xDC,"慰霊の洞窟","食料","罠なし"],
-  [0xDD,"慰霊の洞窟","次元のお守り","足元"],
-  [0xDE,"慰霊の洞窟","銀製のヨロイ","電撃・難150"],
-  [0xDF,"禁断の洞窟","漬物の石","B1F・毒針・難200"],
-  [0xE0,"禁断の洞窟","妖精のヨロイ","B1F・罠なし"],
-  [0xE1,"禁断の洞窟","バラリスの像","B2F・光線銃・難220"],
-  [0xE2,"禁断の洞窟","炎の剣","B2F・罠なし"],
-  [0xE3,"宇宙船","妖精のかぶと","光線銃・難200"],
-  [0xE4,"宇宙船","偉大な弓","毒針・難10"],
-  [0xE5,"宇宙船","角笛","爆弾・難176"],
-  [0xE6,"失われた宮殿","太陽のオイル","1F・罠なし"],
-  [0xE7,"失われた宮殿","+3体力回復剤","1F・罠なし"],
-  [0xE8,"失われた宮殿","宇宙服","2F足元"],
-  [0xE9,"失われた宮殿","宇宙コンパス","3F・振動波・難200"],
-  [0xEA,"失われた宮殿","薬草","3F・罠なし"],
-  [0xEB,"時のとびら","妖精の盾","B1F・毒針・難208"],
-  [0xEC,"時のとびら","キャンプの道具","B4F・光線銃・難160"]
+  [0xC5,"地上",37,"罠なし"],
+  [0xC6,"地下の街",8,"毒針・難50"],
+  [0xC7,"地下の街",0,"罠なし"],
+  [0xC8,"地下の街",7,"爆弾・難100/洞窟"],
+  [0xC9,"水のお城",56,"罠なし"],
+  [0xCA,"水のお城",11,"罠なし"],
+  [0xCB,"水のお城",59,"罠なし"],
+  [0xCC,"水のお城",55,"罠なし"],
+  [0xCD,"水のお城",32,"罠なし"],
+  [0xCE,"水のお城",56,"罠なし"],
+  [0xCF,"水のお城",53,"罠なし"],
+  [0xD0,"水のお城",44,"罠なし"],
+  [0xD1,"水のお城",30,"罠なし"],
+  [0xD2,"水のお城",39,"罠なし"],
+  [0xD3,"ハーベルの塔",42,"2F・罠なし"],
+  [0xD4,"ハーベルの塔",55,"5F・罠なし"],
+  [0xD5,"ハーベルの塔",54,"46F足元"],
+  [0xD6,"ハーベルの塔",[6,4],"113F足元"],
+  [0xD7,"ハーベルの塔",61,"176F足元"],
+  [0xD8,"慰霊の洞窟",58,"毒針・難200"],
+  [0xD9,"慰霊の洞窟",34,"罠なし"],
+  [0xDA,"慰霊の洞窟",52,"毒針・難50"],
+  [0xDB,"慰霊の洞窟",18,"幻聴・難150"],
+  [0xDC,"慰霊の洞窟",43,"罠なし"],
+  [0xDD,"慰霊の洞窟",67,"足元"],
+  [0xDE,"慰霊の洞窟",17,"電撃・難150"],
+  [0xDF,"禁断の洞窟",56,"B1F・毒針・難200"],
+  [0xE0,"禁断の洞窟",19,"B1F・罠なし"],
+  [0xE1,"禁断の洞窟",63,"B2F・光線銃・難220"],
+  [0xE2,"禁断の洞窟",5,"B2F・罠なし"],
+  [0xE3,"宇宙船",28,"光線銃・難200"],
+  [0xE4,"宇宙船",10,"毒針・難10"],
+  [0xE5,"宇宙船",62,"爆弾・難176"],
+  [0xE6,"失われた宮殿",57,"1F・罠なし"],
+  [0xE7,"失われた宮殿",32,"1F・罠なし"],
+  [0xE8,"失われた宮殿",66,"2F足元"],
+  [0xE9,"失われた宮殿",65,"3F・振動波・難200"],
+  [0xEA,"失われた宮殿",31,"3F・罠なし"],
+  [0xEB,"時のとびら",24,"B1F・毒針・難208"],
+  [0xEC,"時のとびら",40,"B4F・光線銃・難160"]
 ];
 
 const OFFSET_DESC = (() => {
@@ -1427,7 +1427,6 @@ const OFFSET_DESC = (() => {
   m[0xB8]="連射ウェイト"; m[0xB9]="乱数状態";
   m[0xBB]="退避座標Y"; m[0xBC]="退避座標X"; m[0xBD]="退避向き"; m[0xBE]="退避エリア番号"; m[0xBF]="退避マップ";
   m[0xC0]="現在の階数"; m[0xC1]="宇宙座標Y"; m[0xC2]="宇宙座標X"; m[0xC3]="目的地Y"; m[0xC4]="目的地X";
-  CHESTS.forEach(([off, area, item]) => { m[off] = "配置アイテム:" + area + "/" + item; });
   m[0xED]="転送ポッド扉開放"; m[0xEE]="レーザーバリア解除"; m[0xEF]="宮殿コンピュータ起動";
   for (let i = 0; i < 10; i++) m[0xF0 + i] = "聖なる光 #" + (i + 1);
   m[0xFA]="聖なる光達成数"; m[0xFB]="認定コードクリア値"; m[0xFC]="ゲームクリア済";
@@ -1443,11 +1442,22 @@ function itemCategory(id){
 }
 function itemLabel(id){
   if (id === 0xFF) return "（空欄）";
-  return ITEMS_JP[id] ? (ITEMS_JP[id] + " (" + ITEMS_EN[id] + ")") : ("不明 #" + id);
+  return ITEMS_JP[id] ? (ITEMS_JP[id] + " / " + ITEMS_EN[id]) : ("不明 #" + id);
 }
 function itemShortLabel(id){
   if (id === 0xFF) return "（空欄）";
   return ITEMS_JP[id] || ("不明 #" + id);
+}
+const CHEST_BY_OFF = new Map(CHESTS.map(c => [c[0], c]));
+function chestItemLabel(itemIds){
+  return Array.isArray(itemIds)
+    ? itemIds.map(id => itemShortLabel(id)).join("/")
+    : itemShortLabel(itemIds);
+}
+function getOffsetDesc(i){
+  const ch = CHEST_BY_OFF.get(i);
+  if (ch) return "配置アイテム:" + ch[1] + "/" + chestItemLabel(ch[2]);
+  return OFFSET_DESC[i];
 }
 function mapNameShort(id){
   return MAP_NAMES[id] ? MAP_NAMES[id] : ("Map#" + id);
@@ -1473,6 +1483,32 @@ let lastHelpText = "";
 
 const $ = id => document.getElementById(id);
 const hex2 = n => n.toString(16).toUpperCase().padStart(2, "0");
+function clampInt(raw, min, max){
+  const s = String(raw).trim();
+  if (s === "") return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  let v = Math.trunc(n), clamped = false;
+  if (v < min){ v = min; clamped = true; }
+  if (v > max){ v = max; clamped = true; }
+  return { value: v, clamped };
+}
+function bindNumCommit(el, commit){
+  let skipChange = false;
+  el.addEventListener("change", () => {
+    if (skipChange){ skipChange = false; return; }
+    commit();
+  });
+  el.addEventListener("keydown", e => {
+    if (e.key === "Enter"){
+      e.preventDefault();
+      skipChange = true;
+      commit();
+      e.target.blur();
+      skipChange = false;
+    }
+  });
+}
 
 function recBase(idx = curChar){ return idx * 256; }
 function getVal(off, size, idx = curChar){
@@ -1927,9 +1963,8 @@ function buildStaticUI(){
         if (!workBlock) return;
         const next = getVal(off, 1) ? 0 : onVal;
         setVal(off, 1, next);
-        if (off === 0x8E){
-          if ($("chkSyncSpecial").checked) setVal(0xB8, 1, next ? 0 : 10);
-          if (autoRecalcStat) recalcCombat();
+        if (off === 0x8E && $("chkSyncSpecial").checked){
+          setVal(0xB8, 1, next ? 0 : 10);
         }
         renderAll();
       });
@@ -2076,13 +2111,14 @@ function renderChestList(){
   const box = $("chestList");
   box.innerHTML = "";
   let totalOn = 0;
-  CHESTS.forEach(([off, ar, item, note]) => {
+  CHESTS.forEach(([off, ar, itemIds, note]) => {
     const on = getVal(off, 1) !== 0;
     if (on) totalOn++;
     if (area !== "すべて" && ar !== area) return;
+    const item = chestItemLabel(itemIds);
     const row = document.createElement("div");
     row.className = "chest-row" + (on ? " on" : "");
-    row.title = "+" + hex2(off) + "H " + ar + ": " + item + " [" + note + "]";
+    row.title = "+" + hex2(off) + "H (D0" + hex2((0x04 + off) & 0xFF) + "H) " + ar + ": " + item + " [" + note + "]";
     row.innerHTML = `<span class="chest-chk">${on ? "✓" : ""}</span>` +
       `<span class="chest-txt"><span class="chest-area">[${ar}]</span> ${item}</span>`;
     row.addEventListener("click", () => {
@@ -2096,7 +2132,7 @@ function renderChestList(){
 
 function formatHexTip(i){
   const v = workBlock ? workBlock[recBase() + i] : 0;
-  return "+" + hex2(i) + "H (" + (0xD004 + i).toString(16).toUpperCase() + "H): " + OFFSET_DESC[i] + " [値: " + hex2(v) + "H / " + v + "]";
+  return "+" + hex2(i) + "H (" + (0xD004 + i).toString(16).toUpperCase() + "H): " + getOffsetDesc(i) + " [値: " + hex2(v) + "H / " + v + "]";
 }
 
 function setHelpBarText(txt, isEmpty){
@@ -2316,10 +2352,12 @@ function renderHex(){
 }
 
 function validateAll(){
-  errorCount = document.querySelectorAll("#editor input.err, #editor select.err").length;
+  const nameErr = workBlock && $("f_name").classList.contains("err");
+  errorCount = nameErr ? 1 : 0;
   $("downloadBtn").disabled = !workBlock || errorCount > 0;
-  if (errorCount > 0){
-    setStatus("入力エラーが " + errorCount + " 件あります。赤枠の項目を範囲内に直してください。", "err");
+  if (nameErr){
+    const r = encodeName($("f_name").value);
+    if (r.error) setStatus(r.error, "err");
   }
 }
 
@@ -2547,6 +2585,7 @@ function bindEvents(){
       setStatus("");
       renderAll();
     } else {
+      if (r.error) setStatus(r.error, "err");
       validateAll();
     }
   };
@@ -2556,8 +2595,9 @@ function bindEvents(){
     if (!workBlock) return;
     const r = updateNameMeter();
     if (!r.error){
-      $("f_name").value = isHeadZero(curChar) ? "" : decodeName();
+      $("f_name").value = bytesToDisplayName(r.bytes);
       updateNameMeter();
+      if ($("statusMsg").classList.contains("err")) setStatus("");
     }
   });
 
@@ -2626,45 +2666,46 @@ function bindEvents(){
   $("f_dragon").addEventListener("change", e => { setVal(0x88, 1, Number(e.target.value)); renderAll(); });
 
   for (const [id, off, size, min, max] of NUMFIELDS){
-    $(id).addEventListener("input", e => {
-      const v = Number(e.target.value);
-      const bad = e.target.value === "" || !Number.isInteger(v) || v < min || v > max;
-      e.target.classList.toggle("err", bad);
-      if (!bad){
-        setVal(off, size, v);
+    const el = $(id);
+    const commit = () => {
+      if (!workBlock) return;
+      const r = clampInt(el.value, min, max);
+      if (!r){ el.value = getVal(off, size); return; }
+      el.value = r.value;
+      if (getVal(off, size) !== r.value){
+        setVal(off, size, r.value);
         if (autoRecalcWeight){
           if (off === 0x83 || off === 0x84 || off === 0x85) recalcLoadWeight();
           else if (off === 0x3E || off === 0x42) recalcWeightStage();
         }
         if (autoRecalcStat && (off === 0x2A || off === 0x40)) recalcCombat();
-        setStatus("");
-        renderAll();
-      } else {
-        validateAll();
       }
-    });
+      setStatus("");
+      renderAll();
+    };
+    bindNumCommit(el, commit);
   }
 
   document.querySelectorAll(".stat-in").forEach(inp => {
     const off = Number(inp.dataset.off);
-    inp.addEventListener("input", e => {
-      const v = Number(e.target.value);
-      const bad = e.target.value === "" || !Number.isInteger(v) || v < 0 || v > 255;
-      e.target.classList.toggle("err", bad);
-      if (!bad){
-        setVal(off, 1, v);
+    const commit = () => {
+      if (!workBlock) return;
+      const r = clampInt(inp.value, 0, 255);
+      if (!r){ inp.value = getVal(off, 1); return; }
+      inp.value = r.value;
+      if (getVal(off, 1) !== r.value){
+        setVal(off, 1, r.value);
         if (off === 0x1C){
           if (autoRecalcWeight) recalcWeightLimits();
           if (autoRecalcStat) recalcCombat();
         } else if (autoRecalcStat && (off === 0x26 || off === 0x28)){
           recalcCombat();
         }
-        setStatus("");
-        renderAll();
-      } else {
-        validateAll();
       }
-    });
+      setStatus("");
+      renderAll();
+    };
+    bindNumCommit(inp, commit);
   });
 
   for (const [id, off, , , K] of EQUIPS){
@@ -2695,8 +2736,8 @@ function bindEvents(){
     }
     const id = Number(sel.value);
     if (id === 255){ writeSelectedSlot(0xFF, 0, false); return; }
-    const v = Number($("editItemCnt").value);
-    const cnt = (Number.isInteger(v) && v >= 0 && v <= 255) ? v : 1;
+    const r = clampInt($("editItemCnt").value, 0, 255);
+    const cnt = r ? r.value : 1;
     $("editItemCnt").value = cnt;
     writeSelectedSlot(id, cnt, $("editItemUse").checked);
   });
