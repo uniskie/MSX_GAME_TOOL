@@ -1144,7 +1144,7 @@
             <span class="seg">
               <button id="btnModeUnfold" class="active" title="移動可能範囲の閉空間（ループ・行またぎ）を非矩形に展開したゲームマップを表示（Wキーで全体RAWとトグル）">ゲームマップ</button>
               <button id="btnModeFull" title="データ配列順の矩形グリッドで連結した全体RAWマップを表示（Wキーでゲームマップとトグル）">全体RAW</button>
-              <button id="btnModeSingle" title="選択中の1画面（22×22セル）を表示（Mキー / ダブルクリックで直前モードとトグル）">画面単位</button>
+              <button id="btnModeSingle" title="選択中の1画面（22×22セル）を表示（Mキー / 中クリックで直前モードとトグル）">画面単位</button>
             </span>
           </span>
           <button id="btnScrollAnim" class="mini active" title="ON: 画面切替やゲームマップ・全体RAWの追跡移動を滑らかにスクロール / OFF: 即時切替">スクロール</button>
@@ -3071,6 +3071,9 @@ const TIMER = Object.freeze({
   outDragMinMs:          250,   // 枠外ドラッグ連続移動 最短間隔
   outDragMaxMs:          900,   // 枠外ドラッグ連続移動 最長間隔
   dblClickMaxMs:         500,   // ダブルクリック有効判定時間
+  midClickMaxMs:         300,   // 中ボタン短押し判定時間
+  wheelZoomCoolMs:       140,   // Ctrl+ホイール連続変更の最小間隔
+  wheelZoomIdleResetMs:  250,   // Ctrl+ホイール停止後の累積リセット時間
 
   // --- トースト表示時間（UI固定ms） ---
   toastDefaultMs:        1800,
@@ -3604,6 +3607,47 @@ const MapDataLoader = {
     const effAttr = new Uint8Array(attr);
     const dynKind = new Array(484).fill("");
 
+    const forEachEventTrigger = (triggerDisp, minR, onHit, { maxHits = Infinity, skipAdjLeft = false } = {}) => {
+      let hits = 0;
+      for (let r = minR; r < 22; r++) {
+        for (let c = 0; c < 21; c++) {
+          const i = r * 22 + c;
+          if (attr[i] !== 0x40 || disp[i] !== triggerDisp) continue;
+          if (skipAdjLeft && c > 0 && attr[i - 1] === 0x40 && disp[i - 1] === triggerDisp) continue;
+          onHit(c, r, i);
+          hits++;
+          if (hits >= maxHits) return;
+        }
+      }
+    };
+
+    const openEntrance2x2 = (triggerDisp, tiles, dynLabel) => {
+      forEachEventTrigger(triggerDisp, 2, (c, r, i) => {
+        effAttr[i] &= ~0x40;
+        const tl = (r - 2) * 22 + c;
+        const bl = (r - 1) * 22 + c;
+        effDisp[tl] = tiles[0];     effAttr[tl] = 0x40; dynKind[tl] = dynLabel;
+        effDisp[tl + 1] = tiles[1]; effAttr[tl + 1] = 0x00;
+        effDisp[bl] = tiles[2];     effAttr[bl] = 0x00;
+        effDisp[bl + 1] = tiles[3]; effAttr[bl + 1] = 0x00;
+      }, { maxHits: 1 });
+    };
+
+    const openPodDoor5CECH = (triggerDisp, podDynKind, { skipAdjLeft = false, maxHits = 1 } = {}) => {
+      forEachEventTrigger(triggerDisp, 3, (c, r, i) => {
+        effAttr[i] &= ~0x40;
+        const tl = (r - 2) * 22 + c;
+        const bl = (r - 1) * 22 + c;
+        effDisp[tl] = 0x0D;
+        effDisp[tl + 1] = 0x0D;
+        effDisp[bl] = 0x0D; effAttr[bl] &= ~0x20;
+        effDisp[bl + 1] = 0x0D;
+        const podIdx = (r - 3) * 22 + c;
+        effAttr[podIdx] = (effAttr[podIdx] | 0x40) & ~0x20;
+        dynKind[podIdx] = podDynKind;
+      }, { maxHits, skipAdjLeft });
+    };
+
     // 実機バンク13 4E53H: 宮殿2F(1AH) かつ バリア未解除(D0F2H=0)時、
     // 各 disp=34H(attr=40H) の位置から真下4セル (row+0..+3) に bit6(40H) を設定
     if (mapId === 0x1A && !opts.palaceBarrierOff) {
@@ -3628,24 +3672,7 @@ const MapDataLoader = {
     // その上 2×2 (c, r-2)..(c+1, r-1) の壁(bit5)を消して [4EH,4FH / 58H,59H] に書換、
     // 左上 (c, r-2) に bit6(40H) を設定
     if (mapId === 0x02 && key === 0x00 && opts.forestHolyWaterUsed) {
-      outerForest:
-      for (let r = 2; r < 22; r++) {
-        for (let c = 0; c < 21; c++) {
-          const i = r * 22 + c;
-          if (attr[i] === 0x40 && disp[i] === 0x0A) {
-            effAttr[i] &= ~0x40;
-            const tl = (r - 2) * 22 + c;
-            const tr = tl + 1;
-            const bl = (r - 1) * 22 + c;
-            const br = bl + 1;
-            effDisp[tl] = 0x4E; effAttr[tl] = 0x40; dynKind[tl] = "forest_cave_open";
-            effDisp[tr] = 0x4F; effAttr[tr] = 0x00;
-            effDisp[bl] = 0x58; effAttr[bl] = 0x00;
-            effDisp[br] = 0x59; effAttr[br] = 0x00;
-            break outerForest;
-          }
-        }
-      }
+      openEntrance2x2(0x0A, [0x4E, 0x4F, 0x58, 0x59], "forest_cave_open");
     }
 
     // 実機バンク13 56AAH: 地上(00H/33H) 暗証カード使用時、
@@ -3684,48 +3711,22 @@ const MapDataLoader = {
     // (c, r-2)..(c+1, r-1) の 2×2 を [4DH,4EH / 57H,58H] に書換、
     // (c, r-2) に bit6(40H) を設定・(c, r-1)..(c+1, r-1) の壁(bit5)を解除
     if (isTowerEvScreen(mapId, key) && opts.towerEvOpen) {
-      outerTowerEv:
-      for (let r = 2; r < 22; r++) {
-        for (let c = 0; c < 21; c++) {
-          const i = r * 22 + c;
-          if (attr[i] === 0x40 && disp[i] === 0x76) {
-            effAttr[i] &= ~0x40;
-            const tl = (r - 2) * 22 + c;
-            const tr = tl + 1;
-            const bl = (r - 1) * 22 + c;
-            const br = bl + 1;
-            effDisp[tl] = 0x4D; effAttr[tl] = 0x40; dynKind[tl] = "tower_ev_inside";
-            effDisp[tr] = 0x4E; effAttr[tr] = 0x00;
-            effDisp[bl] = 0x57; effAttr[bl] = 0x00;
-            effDisp[br] = 0x58; effAttr[br] = 0x00;
-            break outerTowerEv;
-          }
-        }
-      }
+      openEntrance2x2(0x76, [0x4D, 0x4E, 0x57, 0x58], "tower_ev_inside");
     }
 
     // 実機バンク13 5C74H+5D0BH: 禁断の洞窟B2F(16H/00H) 光10個達成後(D0FEH=10)、
     // disp=08H(attr=40H) の位置 (c, r) の bit6 を消し、
     // 上 2×2 (c, r-2)..(c+1, r-1) を 08H へ書換・(c, r-1)..(c+1, r-1) の壁(bit5)を解除
     if (mapId === 0x16 && key === 0x00 && opts.b2fDoorOpen) {
-      outerB2fDoor:
-      for (let r = 2; r < 22; r++) {
-        for (let c = 0; c < 21; c++) {
-          const i = r * 22 + c;
-          if (attr[i] === 0x40 && disp[i] === 0x08) {
-            effAttr[i] &= ~0x40;
-            const tl = (r - 2) * 22 + c;
-            const tr = tl + 1;
-            const bl = (r - 1) * 22 + c;
-            const br = bl + 1;
-            effDisp[tl] = 0x08;
-            effDisp[tr] = 0x08;
-            effDisp[bl] = 0x08; effAttr[bl] &= ~0x20;
-            effDisp[br] = 0x08; effAttr[br] &= ~0x20;
-            break outerB2fDoor;
-          }
-        }
-      }
+      forEachEventTrigger(0x08, 2, (c, r, i) => {
+        effAttr[i] &= ~0x40;
+        const tl = (r - 2) * 22 + c;
+        const bl = (r - 1) * 22 + c;
+        effDisp[tl] = 0x08;
+        effDisp[tl + 1] = 0x08;
+        effDisp[bl] = 0x08; effAttr[bl] &= ~0x20;
+        effDisp[bl + 1] = 0x08; effAttr[bl + 1] &= ~0x20;
+      }, { maxHits: 1 });
     }
 
     // 実機バンク13 5CD4H+5CECH: 宇宙船(18H/01H,02H) 転送ポッド扉開放後、
@@ -3733,26 +3734,7 @@ const MapDataLoader = {
     // 上 2×2 (c, r-2)..(c+1, r-1) を 0DH へ書換・(c, r-1) の壁(bit5)を解除、
     // さらに 3 マス上 (c, r-3) の壁(bit5)を解除し bit6(40H) を設定
     if (mapId === 0x18 && (key === 0x01 || key === 0x02) && opts.spaceshipPodOpen) {
-      for (let r = 3; r < 22; r++) {
-        for (let c = 0; c < 21; c++) {
-          const i = r * 22 + c;
-          if (attr[i] === 0x40 && disp[i] === 0x0D) {
-            if (c > 0 && attr[i - 1] === 0x40 && disp[i - 1] === 0x0D) continue;
-            effAttr[i] &= ~0x40;
-            const tl = (r - 2) * 22 + c;
-            const tr = tl + 1;
-            const bl = (r - 1) * 22 + c;
-            const br = bl + 1;
-            effDisp[tl] = 0x0D;
-            effDisp[tr] = 0x0D;
-            effDisp[bl] = 0x0D; effAttr[bl] &= ~0x20;
-            effDisp[br] = 0x0D;
-            const podIdx = (r - 3) * 22 + c;
-            effAttr[podIdx] = (effAttr[podIdx] | 0x40) & ~0x20;
-            dynKind[podIdx] = "spaceship_pod_warp";
-          }
-        }
-      }
+      openPodDoor5CECH(0x0D, "spaceship_pod_warp", { skipAdjLeft: true, maxHits: Infinity });
     }
 
     // 実機バンク13 5DEFH+5CECH: 失われた宮殿3F(1BH/05H) 転送ポッド扉開放後(D0F1H≠0)、
@@ -3760,27 +3742,7 @@ const MapDataLoader = {
     // 上 2×2 (c, r-2)..(c+1, r-1) を 0DH へ書換・(c, r-1) の壁(bit5)を解除、
     // さらに 3 マス上 (c, r-3) の壁(bit5)を解除し bit6(40H) を設定
     if (mapId === 0x1B && key === 0x05 && opts.palacePodOpen) {
-      outerPalacePod:
-      for (let r = 3; r < 22; r++) {
-        for (let c = 0; c < 21; c++) {
-          const i = r * 22 + c;
-          if (attr[i] === 0x40 && disp[i] === 0x97) {
-            effAttr[i] &= ~0x40;
-            const tl = (r - 2) * 22 + c;
-            const tr = tl + 1;
-            const bl = (r - 1) * 22 + c;
-            const br = bl + 1;
-            effDisp[tl] = 0x0D;
-            effDisp[tr] = 0x0D;
-            effDisp[bl] = 0x0D; effAttr[bl] &= ~0x20;
-            effDisp[br] = 0x0D;
-            const podIdx = (r - 3) * 22 + c;
-            effAttr[podIdx] = (effAttr[podIdx] | 0x40) & ~0x20;
-            dynKind[podIdx] = "palace_pod_warp";
-            break outerPalacePod;
-          }
-        }
-      }
+      openPodDoor5CECH(0x97, "palace_pod_warp", { maxHits: 1 });
     }
 
     return { mapId, key, loc, raw, disp, attr, effDisp, effAttr, dynKind };
@@ -5036,13 +4998,13 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x1A, key: 0x04, findChip: 0xB4, findNth: 1, dir: 0x02, floor: 2, label: "失われた宮殿 2F 04H" } },
     { key: 0x05, disp: 0x01, chest: ["宇宙コンパス", 6, 200, "D0EDH"] },
     { key: 0x05, disp: 0x0D, nth: 1, when: ctx => ctx.lot === "late",
-      cat: "event", badge: "PC", kind: "接触+足もと", title: "宮殿コンピュータ（後期修正済）",
+      cat: "event", badge: "機", kind: "接触+足もと", title: "宮殿コンピュータ（後期修正済）",
       detail: "接触で効果音09H／足もと調査で起動 (D0F3H=1)。後期ROMは BIT 6 判定に修正され左端も正常起動（2回目以降は宇宙船座標ヒント）" },
     { key: 0x05, disp: 0x0D, nth: 1, when: ctx => ctx.lot !== "late",
       cat: "trap", badge: "バ", title: "前期バグ（暴走）：コンピュータ左端",
       detail: "接触で効果音09H。前期ROMでは足もと調査時 BADCH(0D01H) 比較の不一致によりハング／暴走する（右4マスは正常起動）" },
     { key: 0x05, disp: 0x0D, when: (ctx, p) => p.nth !== 1,
-      cat: "event", badge: "PC", kind: "接触+足もと", title: "宮殿コンピュータ",
+      cat: "event", badge: "機", kind: "接触+足もと", title: "宮殿コンピュータ",
       detail: "接触で合図音(09H)／足もと調査で起動 (D0F3H=1)・2回目以降は宇宙船座標ヒントを表示" },
     { key: 0x05, disp: 0x97, staticOnly: true, when: ctx => !ctx.palacePodOpen,
       cat: "event", badge: "封", title: "転送ポッド扉（閉鎖中）",
@@ -8446,12 +8408,9 @@ function stepRespawns(nowTs = performance.now()) {
 
   // 1. 画面単位（中央ON）：表示中の 22×22 窓でカウントし、表示窓のすぐ外側（見えない位置）から進入
   if (isSingleCenter) {
-    const canvas = $("mapCanvas");
-    const vp = $("viewport");
-    const dispW = parseFloat(canvas.style.width) || canvas.width;
-    const dispH = parseFloat(canvas.style.height) || canvas.height;
-    const cellPxX = canvas.width ? (dispW / canvas.width) * 16 : 16;
-    const cellPxY = canvas.height ? (dispH / canvas.height) * 16 : 16;
+    const { vp, scaleX, scaleY } = getCanvasMetrics();
+    const cellPxX = scaleX * 16;
+    const cellPxY = scaleY * 16;
     const winCols = Math.max(1, Math.min(22, Math.round(vp.clientWidth / cellPxX)));
     const winRows = Math.max(1, Math.min(22, Math.round(vp.clientHeight / cellPxY)));
     const winGx0 = Math.max(0, Math.min(geo.totalCols - winCols, Math.round(vp.scrollLeft / cellPxX)));
@@ -9351,6 +9310,278 @@ function drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, f
   ctx.drawImage(cachedCvs, gx * 16, gy * 16);
 }
 
+function drawDynamicActors(rc) {
+  if (state.npcMode === "none" && !state.ovEnemy) return;
+  if (!state.ovSprite && !state.ovAnnot) return;
+
+  const { ctx, geo, vis, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+  const globalActors = getGeoGlobalActors(geo);
+  const visActors = globalActors.filter(a => {
+    const dx = a.gx * 16;
+    const dy = a.gy * 16;
+    return (dx + 32 >= vis.x0 && dx <= vis.x1 && dy + a.hCells * 16 >= vis.y0 && dy <= vis.y1);
+  });
+  if (visActors.length === 0) return;
+
+  visActors.sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx));
+  ctx.save();
+  for (const actor of visActors) {
+    const dx = actor.gx * 16;
+    const dy = actor.gy * 16;
+    const dInfo = DIR_INFO[actor.dir] || { arrow: "・" };
+    const isDying = state.dyingActors.has(actor.uid);
+    const isSpawning = !!(actor.spawnBlinkUntil && actor.spawnBlinkUntil > nowTs);
+    const blinkDim = isSpawning && (Math.floor((actor.spawnBlinkUntil - nowTs) / TIMER.spawnBlinkToggleMs) % 2 === 1);
+    ctx.globalAlpha = blinkDim ? 0.22 : 1;
+
+    if (state.ovSprite && state.spriteCatalog && state.spriteCache) {
+      const ent = state.spriteCatalog.getEnemyByMonster(actor.mid);
+      if (ent) {
+        const walkStep = actor.walkStep || 0;
+        const isEnemyAtk = (actor.atkState > 0) || !!(actor.atkPoseUntil && actor.atkPoseUntil > nowTs);
+        const frameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+          dirBit: actor.dir,
+          poseAttack: isEnemyAtk,
+          walkStep
+        });
+        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, frameIdx, actor.gx, actor.gy, null, !actor.noMask, isDying);
+
+        if (actor.special && state.ovAnnot) {
+          ctx.fillStyle = "rgba(154,108,0,0.92)";
+          ctx.fillRect(dx + 20, dy, 12, 12);
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(dx + 20.5, dy + 0.5, 11, 11);
+          ctx.fillStyle = "#ffd830";
+          ctx.font = "bold 9px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("★", dx + 26, dy + 6.5);
+        }
+      }
+    } else if (state.ovAnnot) {
+      const boxH = actor.hCells * 16;
+      if (actor.entityKind === "enemy") {
+        const isGood = !!actor.isGood;
+        ctx.fillStyle = isDying ? "rgba(255,48,48,0.62)" : (isGood ? "rgba(30,224,88,0.24)" : "rgba(255,72,72,0.24)");
+        ctx.fillRect(dx, dy, 32, boxH);
+        ctx.strokeStyle = isDying ? "#ff9090" : (isGood ? "#1ee058" : "#ff5858");
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 2]);
+        ctx.strokeRect(dx + 0.75, dy + 0.75, 30.5, boxH - 1.5);
+        ctx.setLineDash([]);
+        ctx.fillStyle = isGood ? "rgba(15,110,44,0.9)" : "rgba(148,20,20,0.9)";
+        ctx.fillRect(dx + 2, dy + 2, 28, 13);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 9.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${actor.jp.slice(0, 1)}${dInfo.arrow}`, dx + 16, dy + 8.5);
+      } else {
+        const hasSpecial = !!actor.special;
+        const isRand = (actor.entityKind === "npc_random");
+        ctx.fillStyle = isDying
+          ? "rgba(255,48,48,0.62)"
+          : (actor.hostile
+            ? "rgba(255,48,48,0.28)"
+            : (hasSpecial ? "rgba(255,216,48,0.28)" : (actor.stationary ? "rgba(64,224,255,0.24)" : "rgba(180,140,255,0.24)")));
+        ctx.fillRect(dx, dy, 32, 32);
+        ctx.strokeStyle = isDying
+          ? "#ff9090"
+          : (actor.hostile
+            ? "#ff4848"
+            : (hasSpecial ? "#ffd830" : (actor.stationary ? "#70f0ff" : "#d0a0ff")));
+        ctx.lineWidth = hasSpecial ? 2 : 1.5;
+        if (!actor.stationary || isRand) ctx.setLineDash([3, 2]);
+        ctx.strokeRect(dx + 0.75, dy + 0.75, 30.5, 30.5);
+        ctx.setLineDash([]);
+        ctx.fillStyle = actor.hostile ? "rgba(150,16,16,0.9)" : (hasSpecial ? "rgba(154,108,0,0.94)" : "rgba(0,20,90,0.88)");
+        ctx.fillRect(dx + 2, dy + 2, 28, 13);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = hasSpecial ? "bold 8.5px sans-serif" : "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const tagTxt = isRand ? `歩${dInfo.arrow}` : (hasSpecial ? `★${actor.shortTag}${dInfo.arrow}` : `${actor.shortTag}${dInfo.arrow}`);
+        ctx.fillText(tagTxt, dx + 16, dy + 8.5);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawDynamicPlayerLayer(rc) {
+  if (state.playerMode === "none" || !state.selectedCell || !state.spriteCatalog || !state.spriteCache) return;
+
+  const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+  const pPl = findPlacementForCell(geo, state.selectedCell);
+  if (!pPl) return;
+
+  const pgX = pPl.cellX + state.selectedCell.col;
+  const pgY = pPl.cellY + state.selectedCell.row;
+
+  // プレイヤー本体
+  const pEnt = state.spriteCatalog.getPlayer(state.playerEquipCfg);
+  const isAtk = isPlayerAttackingNow();
+  const isPlayerBlink = (state.playerBlinkUntil > nowTs);
+  if (pEnt) {
+    const pFrame = SpritePoseResolver.resolveFrameIndex(pEnt, {
+      dirBit: state.playerDir,
+      poseAttack: isAtk,
+      walkStep: state.playerWalkStep & 1
+    });
+    drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, pEnt, pFrame, pgX, pgY, null, true, isPlayerBlink);
+  }
+
+  // 装備武器（攻撃モーション中）
+  if (isAtk && state.playerWeaponNum > 0) {
+    const wEnt = state.spriteCatalog.getWeapon(state.playerWeaponNum);
+    if (wEnt) {
+      const wMeta = wEnt.weaponMeta;
+      if (wMeta.kind === "melee" || wMeta.kind === "both") {
+        const [ox, oy] = HYD3_SPRITE_DB.attackOffsets.melee[state.playerDir] || [0, 2];
+        const wFrame = SpritePoseResolver.resolveFrameIndex(wEnt, { dirBit: state.playerDir, pagePartIdx: 0 });
+        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, wEnt, wFrame, pgX + ox, pgY + oy, 0xFF);
+      }
+    }
+  }
+
+  // 飛行中の飛び道具（スリング・やり・弓・炎の剣火球）
+  for (const shot of state.playerShots) {
+    const sEnt = state.spriteCatalog.getWeapon(shot.weaponNum);
+    if (!sEnt) continue;
+    const sFrame = SpritePoseResolver.resolveFrameIndex(sEnt, { dirBit: shot.dir, pagePartIdx: shot.partIdx || 0 });
+    drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, sEnt, sFrame, shot.gx, shot.gy, 0xFF);
+  }
+}
+
+function drawDynamicEnemyAttacks(rc) {
+  if (state.playerMode === "none" || !state.ovSprite || !state.spriteCatalog || !state.spriteCache) return;
+  if (state.enemyMeleeEffects.length === 0 && state.enemyShots.length === 0) return;
+
+  const { ctx, geo, vis, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+  const findAnchorPls = (key, plGx, plGy) => {
+    if (geo.mode === "unfold") {
+      return geo.placements.filter(p => p.key === key && p.gx === plGx && p.gy === plGy && !p.hiddenByMask);
+    }
+    if (geo.isInfBuf) {
+      let best = null, bestD = Infinity;
+      for (const p of geo.placements) {
+        if (p.key !== key || p.hiddenByMask) continue;
+        const d = Math.abs(p.gx - geo.midX) + Math.abs(p.gy - geo.midY);
+        if (d < bestD) { bestD = d; best = p; }
+      }
+      return best ? [best] : [];
+    }
+    return geo.placements.filter(p => p.key === key && !p.hiddenByMask);
+  };
+
+  for (const me of state.enemyMeleeEffects) {
+    if (me.until <= nowTs) continue;
+    const bulEnt = state.spriteCatalog.getBullet(me.bulletId);
+    if (!bulEnt) continue;
+    const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: me.dir });
+    for (const pl of findAnchorPls(me.ownerKey, me.ownerPlGx, me.ownerPlGy)) {
+      const gx = pl.cellX + me.relX;
+      const gy = pl.cellY + me.relY;
+      if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
+      drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
+    }
+  }
+
+  for (const es of state.enemyShots) {
+    const bulEnt = state.spriteCatalog.getBullet(es.bulletId);
+    if (!bulEnt) continue;
+    const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: es.dir });
+    const relX = es.gx - es.baseCellX;
+    const relY = es.gy - es.baseCellY;
+    const mainDir = es.kindCode & 3;
+    // 実機 6C81H: 上向き系(0)は Y-1、左向き系(2)は X-1 へずらして描画
+    const drawOffX = (mainDir === 2) ? -1 : 0;
+    const drawOffY = (mainDir === 0) ? -1 : 0;
+    for (const pl of findAnchorPls(es.ownerKey, es.ownerPlGx, es.ownerPlGy)) {
+      const gx = pl.cellX + relX + drawOffX;
+      const gy = pl.cellY + relY + drawOffY;
+      if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
+      drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
+    }
+  }
+}
+
+function drawDynamicFairyMarker(rc) {
+  if (state.mapId !== 0x1E || !state.ovSprite || !state.spriteCatalog || !state.spriteCache) return;
+  const fairyEnt = state.spriteCatalog.getFairy();
+  if (!fairyEnt) return;
+
+  const { ctx, geo, screenMap, bgDecoded, sprPal, sprPalKey, visiblePlacements } = rc;
+  const fFrame = (state.actionMode !== "none") ? state.animPhase : 0;
+  for (const pl of visiblePlacements) {
+    if (pl.key !== 0x06) continue;
+    const scr = screenMap.get(pl.key);
+    const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
+    const cm = pl.cellMask;
+    for (const cl of annotData.clusters) {
+      if (cl.annot.badge !== "妖") continue;
+      if (cm && !cm[cl.repRow * 22 + cl.repCol]) continue;
+      const fc = Math.max(0, Math.min(20, cl.repCol));
+      const fr = Math.max(0, Math.min(20, cl.repRow - 1));
+      drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, fairyEnt, fFrame, pl.cellX + fc, pl.cellY + fr);
+    }
+  }
+}
+
+function drawDynamicHitEffects(rc) {
+  if (state.hitEffects.length === 0 || !state.spriteCatalog || !state.spriteCache) return;
+  const hitEnt = state.spriteCatalog.getHitEffect();
+  if (!hitEnt) return;
+
+  const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+  for (const he of state.hitEffects) {
+    if (nowTs < he.startAt || he.until <= nowTs) continue;
+    drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, hitEnt, 0, he.gx, he.gy, 0xFF);
+  }
+}
+
+function drawDynamicAnnotBadges(rc) {
+  if (!state.ovAnnot) return;
+
+  const { ctx, vis, screenMap, visiblePlacements } = rc;
+  ctx.save();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let lastFont = "";
+  for (const pl of visiblePlacements) {
+    if (pl.hiddenByMask) continue;
+    const scr = screenMap.get(pl.key);
+    const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
+    const ox = pl.cellX * 16;
+    const oy = pl.cellY * 16;
+    const cm = pl.cellMask;
+
+    for (const cl of annotData.clusters) {
+      const prim = cl.annot;
+      if (prim.category === "hole") continue;
+      if (cm && !cm[cl.repRow * 22 + cl.repCol]) continue;
+      const st = ANNOT_CAT_STYLE[prim.category] || ANNOT_CAT_STYLE.info;
+      const bx = ox + cl.repCol * 16 + 1;
+      const by = oy + cl.repRow * 16 + 1;
+      if (bx + 14 < vis.x0 || bx > vis.x1 || by + 14 < vis.y0 || by > vis.y1) continue;
+      ctx.fillStyle = st.badgeBg;
+      ctx.fillRect(bx, by, 14, 14);
+      ctx.strokeRect(bx + 0.5, by + 0.5, 13, 13);
+      ctx.fillStyle = st.badgeFg;
+      const nextFont = (prim.badge.length >= 2) ? "bold 8px monospace" : "bold 10px sans-serif";
+      if (nextFont !== lastFont) {
+        ctx.font = nextFont;
+        lastFont = nextFont;
+      }
+      ctx.fillText(prim.badge, bx + 7, by + 7.5);
+    }
+  }
+  ctx.restore();
+}
+
 function renderDynamicLayer(opts = {}) {
   if (!state.rom || !state.renderGeo) return;
   const geo = state.renderGeo;
@@ -9405,273 +9636,34 @@ function renderDynamicLayer(opts = {}) {
           }));
 
   const nowTs = performance.now();
+  const rc = { ctx, geo, vis, screenMap, bgDecoded, sprPal, sprPalKey, visiblePlacements, nowTs };
 
-  // 1. NPC・出現敵オーバーレイ（グローバル座標で一意に描画）
-  if (state.npcMode !== "none" || state.ovEnemy) {
-    const drawActors = state.ovSprite || state.ovAnnot;
-    if (drawActors) {
-      const globalActors = getGeoGlobalActors(geo);
-      const visActors = globalActors.filter(a => {
-        const dx = a.gx * 16;
-        const dy = a.gy * 16;
-        return (dx + 32 >= vis.x0 && dx <= vis.x1 && dy + a.hCells * 16 >= vis.y0 && dy <= vis.y1);
-      });
-      visActors.sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx));
-      ctx.save();
-      for (const actor of visActors) {
-        const dx = actor.gx * 16;
-        const dy = actor.gy * 16;
-        const dInfo = DIR_INFO[actor.dir] || { arrow: "・" };
-        const isDying = state.dyingActors.has(actor.uid);
-        const isSpawning = !!(actor.spawnBlinkUntil && actor.spawnBlinkUntil > nowTs);
-        const blinkDim = isSpawning && (Math.floor((actor.spawnBlinkUntil - nowTs) / TIMER.spawnBlinkToggleMs) % 2 === 1);
-        ctx.globalAlpha = blinkDim ? 0.22 : 1;
+  drawDynamicActors(rc);
 
-        if (state.ovSprite && state.spriteCatalog && state.spriteCache) {
-          const ent = state.spriteCatalog.getEnemyByMonster(actor.mid);
-          if (ent) {
-            const walkStep = actor.walkStep || 0;
-            const isEnemyAtk = (actor.atkState > 0) || !!(actor.atkPoseUntil && actor.atkPoseUntil > nowTs);
-            const frameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
-              dirBit: actor.dir,
-              poseAttack: isEnemyAtk,
-              walkStep
-            });
-            drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, frameIdx, actor.gx, actor.gy, null, !actor.noMask, isDying);
+  drawDynamicFairyMarker(rc);
 
-            if (actor.special && state.ovAnnot) {
-              ctx.fillStyle = "rgba(154,108,0,0.92)";
-              ctx.fillRect(dx + 20, dy, 12, 12);
-              ctx.strokeStyle = "#ffffff";
-              ctx.lineWidth = 1;
-              ctx.strokeRect(dx + 20.5, dy + 0.5, 11, 11);
-              ctx.fillStyle = "#ffd830";
-              ctx.font = "bold 9px sans-serif";
-              ctx.textAlign = "center";
-              ctx.textBaseline = "middle";
-              ctx.fillText("★", dx + 26, dy + 6.5);
-            }
-          }
-        } else if (state.ovAnnot) {
-          const boxH = actor.hCells * 16;
-          if (actor.entityKind === "enemy") {
-            const isGood = !!actor.isGood;
-            ctx.fillStyle = isDying ? "rgba(255,48,48,0.62)" : (isGood ? "rgba(30,224,88,0.24)" : "rgba(255,72,72,0.24)");
-            ctx.fillRect(dx, dy, 32, boxH);
-            ctx.strokeStyle = isDying ? "#ff9090" : (isGood ? "#1ee058" : "#ff5858");
-            ctx.lineWidth = 1.5;
-            ctx.setLineDash([3, 2]);
-            ctx.strokeRect(dx + 0.75, dy + 0.75, 30.5, boxH - 1.5);
-            ctx.setLineDash([]);
-            ctx.fillStyle = isGood ? "rgba(15,110,44,0.9)" : "rgba(148,20,20,0.9)";
-            ctx.fillRect(dx + 2, dy + 2, 28, 13);
-            ctx.fillStyle = "#ffffff";
-            ctx.font = "bold 9.5px sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(`${actor.jp.slice(0, 1)}${dInfo.arrow}`, dx + 16, dy + 8.5);
-          } else {
-            const hasSpecial = !!actor.special;
-            const isRand = (actor.entityKind === "npc_random");
-            ctx.fillStyle = isDying
-              ? "rgba(255,48,48,0.62)"
-              : (actor.hostile
-                ? "rgba(255,48,48,0.28)"
-                : (hasSpecial ? "rgba(255,216,48,0.28)" : (actor.stationary ? "rgba(64,224,255,0.24)" : "rgba(180,140,255,0.24)")));
-            ctx.fillRect(dx, dy, 32, 32);
-            ctx.strokeStyle = isDying
-              ? "#ff9090"
-              : (actor.hostile
-                ? "#ff4848"
-                : (hasSpecial ? "#ffd830" : (actor.stationary ? "#70f0ff" : "#d0a0ff")));
-            ctx.lineWidth = hasSpecial ? 2 : 1.5;
-            if (!actor.stationary || isRand) ctx.setLineDash([3, 2]);
-            ctx.strokeRect(dx + 0.75, dy + 0.75, 30.5, 30.5);
-            ctx.setLineDash([]);
-            ctx.fillStyle = actor.hostile ? "rgba(150,16,16,0.9)" : (hasSpecial ? "rgba(154,108,0,0.94)" : "rgba(0,20,90,0.88)");
-            ctx.fillRect(dx + 2, dy + 2, 28, 13);
-            ctx.fillStyle = "#ffffff";
-            ctx.font = hasSpecial ? "bold 8.5px sans-serif" : "bold 10px sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            const tagTxt = isRand ? `歩${dInfo.arrow}` : (hasSpecial ? `★${actor.shortTag}${dInfo.arrow}` : `${actor.shortTag}${dInfo.arrow}`);
-            ctx.fillText(tagTxt, dx + 16, dy + 8.5);
-          }
-        }
-      }
-      ctx.restore();
-    }
-  }
+  drawDynamicPlayerLayer(rc);
+  drawDynamicEnemyAttacks(rc);
 
-  // 1.5 時のとびら B3F (1EH/06H) の妖精取得可能位置に妖精スプライトを表示（ステータス画面用スプライトの取得地点マーカー）
-  if (state.mapId === 0x1E && state.ovSprite && state.spriteCatalog && state.spriteCache) {
-    const fairyEnt = state.spriteCatalog.getFairy();
-    if (fairyEnt) {
-      for (const pl of visiblePlacements) {
-        if (pl.key !== 0x06) continue;
-        const scr = screenMap.get(pl.key);
-        const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
-        const cm = pl.cellMask;
-        for (const cl of annotData.clusters) {
-          if (cl.annot.badge !== "妖") continue;
-          if (cm && !cm[cl.repRow * 22 + cl.repCol]) continue;
-          const fc = Math.max(0, Math.min(20, cl.repCol));
-          const fr = Math.max(0, Math.min(20, cl.repRow - 1));
-          const fFrame = (state.actionMode !== "none") ? state.animPhase : 0;
-          drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, fairyEnt, fFrame, pl.cellX + fc, pl.cellY + fr);
-        }
-      }
-    }
-  }
+  drawDynamicHitEffects(rc);
+  if (state.sightMode > 0) drawSightOverlay(ctx, geo, vis);
+  drawDynamicAnnotBadges(rc);
+}
 
-  // 2. プレイヤー・装備武器・飛行中飛び道具（グローバル座標で2.5D背景マスク付き実描画）
-  if (state.playerMode !== "none" && state.selectedCell && state.spriteCatalog && state.spriteCache) {
-    const pPl = findPlacementForCell(geo, state.selectedCell);
-    if (pPl) {
-      const pgX = pPl.cellX + state.selectedCell.col;
-      const pgY = pPl.cellY + state.selectedCell.row;
-
-      // プレイヤー本体
-      const pEnt = state.spriteCatalog.getPlayer(state.playerEquipCfg);
-      const isAtk = isPlayerAttackingNow();
-      const isPlayerBlink = (state.playerBlinkUntil > nowTs);
-      if (pEnt) {
-        const pFrame = SpritePoseResolver.resolveFrameIndex(pEnt, {
-          dirBit: state.playerDir,
-          poseAttack: isAtk,
-          walkStep: state.playerWalkStep & 1
-        });
-        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, pEnt, pFrame, pgX, pgY, null, true, isPlayerBlink);
-      }
-
-      // 装備武器（攻撃モーション中）
-      if (isAtk && state.playerWeaponNum > 0) {
-        const wEnt = state.spriteCatalog.getWeapon(state.playerWeaponNum);
-        if (wEnt) {
-          const wMeta = wEnt.weaponMeta;
-          if (wMeta.kind === "melee" || wMeta.kind === "both") {
-            const [ox, oy] = HYD3_SPRITE_DB.attackOffsets.melee[state.playerDir] || [0, 2];
-            const wFrame = SpritePoseResolver.resolveFrameIndex(wEnt, { dirBit: state.playerDir, pagePartIdx: 0 });
-            drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, wEnt, wFrame, pgX + ox, pgY + oy, 0xFF);
-          }
-        }
-      }
-
-      // 飛行中の飛び道具（スリング・やり・弓・炎の剣火球）
-      for (const shot of state.playerShots) {
-        const sEnt = state.spriteCatalog.getWeapon(shot.weaponNum);
-        if (!sEnt) continue;
-        const sFrame = SpritePoseResolver.resolveFrameIndex(sEnt, { dirBit: shot.dir, pagePartIdx: shot.partIdx || 0 });
-        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, sEnt, sFrame, shot.gx, shot.gy, 0xFF);
-      }
-    }
-  }
-
-  // 2.2 敵の近接攻撃エフェクト・遠距離飛び道具（ワールド座標を現在geoへ投影して2.5D背景マスク付き描画）
-  if (state.playerMode !== "none" && state.ovSprite && state.spriteCatalog && state.spriteCache &&
-      (state.enemyMeleeEffects.length > 0 || state.enemyShots.length > 0)) {
-    const findAnchorPls = (key, plGx, plGy) => {
-      if (geo.mode === "unfold") {
-        return geo.placements.filter(p => p.key === key && p.gx === plGx && p.gy === plGy && !p.hiddenByMask);
-      }
-      if (geo.isInfBuf) {
-        let best = null, bestD = Infinity;
-        for (const p of geo.placements) {
-          if (p.key !== key || p.hiddenByMask) continue;
-          const d = Math.abs(p.gx - geo.midX) + Math.abs(p.gy - geo.midY);
-          if (d < bestD) { bestD = d; best = p; }
-        }
-        return best ? [best] : [];
-      }
-      return geo.placements.filter(p => p.key === key && !p.hiddenByMask);
-    };
-
-    for (const me of state.enemyMeleeEffects) {
-      if (me.until <= nowTs) continue;
-      const bulEnt = state.spriteCatalog.getBullet(me.bulletId);
-      if (!bulEnt) continue;
-      const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: me.dir });
-      for (const pl of findAnchorPls(me.ownerKey, me.ownerPlGx, me.ownerPlGy)) {
-        const gx = pl.cellX + me.relX;
-        const gy = pl.cellY + me.relY;
-        if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
-        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
-      }
-    }
-
-    for (const es of state.enemyShots) {
-      const bulEnt = state.spriteCatalog.getBullet(es.bulletId);
-      if (!bulEnt) continue;
-      const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: es.dir });
-      const relX = es.gx - es.baseCellX;
-      const relY = es.gy - es.baseCellY;
-      const mainDir = es.kindCode & 3;
-      // 実機 6C81H: 上向き系(0)は Y-1、左向き系(2)は X-1 へずらして描画
-      const drawOffX = (mainDir === 2) ? -1 : 0;
-      const drawOffY = (mainDir === 0) ? -1 : 0;
-      for (const pl of findAnchorPls(es.ownerKey, es.ownerPlGx, es.ownerPlGy)) {
-        const gx = pl.cellX + relX + drawOffX;
-        const gy = pl.cellY + relY + drawOffY;
-        if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
-        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
-      }
-    }
-  }
-
-  // 2.5 ヒットエフェクト（攻撃による消去演出）
-  if (state.hitEffects.length > 0 && state.spriteCatalog && state.spriteCache) {
-    const hitEnt = state.spriteCatalog.getHitEffect();
-    if (hitEnt) {
-      for (const he of state.hitEffects) {
-        if (nowTs < he.startAt || he.until <= nowTs) continue;
-        drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, hitEnt, 0, he.gx, he.gy, 0xFF);
-      }
-    }
-  }
-
-  // 2.8 可視範囲（スポット表示プレビュー：動的レイヤで可視領域のみ高速描画）
-  if (state.sightMode > 0) {
-    drawSightOverlay(ctx, geo, vis);
-  }
-
-  // 3. 注釈オーバーレイ（第2層: クラスタ代表バッジ）
-  if (state.ovAnnot) {
-    ctx.save();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    let lastFont = "";
-    for (const pl of visiblePlacements) {
-      if (pl.hiddenByMask) continue;
-      const scr = screenMap.get(pl.key);
-      const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
-      const ox = pl.cellX * 16;
-      const oy = pl.cellY * 16;
-      const cm = pl.cellMask;
-
-      for (const cl of annotData.clusters) {
-        const prim = cl.annot;
-        if (prim.category === "hole") continue;
-        if (cm && !cm[cl.repRow * 22 + cl.repCol]) continue;
-        const st = ANNOT_CAT_STYLE[prim.category] || ANNOT_CAT_STYLE.info;
-        const bx = ox + cl.repCol * 16 + 1;
-        const by = oy + cl.repRow * 16 + 1;
-        if (bx + 14 < vis.x0 || bx > vis.x1 || by + 14 < vis.y0 || by > vis.y1) continue;
-        ctx.fillStyle = st.badgeBg;
-        ctx.fillRect(bx, by, 14, 14);
-        ctx.strokeRect(bx + 0.5, by + 0.5, 13, 13);
-        ctx.fillStyle = st.badgeFg;
-        const nextFont = (prim.badge.length >= 2) ? "bold 8px monospace" : "bold 10px sans-serif";
-        if (nextFont !== lastFont) {
-          ctx.font = nextFont;
-          lastFont = nextFont;
-        }
-        ctx.fillText(prim.badge, bx + 7, by + 7.5);
-      }
-    }
-    ctx.restore();
-  }
+function getCanvasMetrics() {
+  const canvas = $("mapCanvas");
+  const vp = $("viewport");
+  const stage = $("mapStage");
+  const cw = canvas ? canvas.width : 0;
+  const ch = canvas ? canvas.height : 0;
+  const dispW = (canvas && (parseFloat(canvas.style.width) || cw)) || 0;
+  const dispH = (canvas && (parseFloat(canvas.style.height) || ch)) || 0;
+  const scaleX = (cw > 0) ? (dispW / cw) : 1;
+  const scaleY = (ch > 0) ? (dispH / ch) : 1;
+  const isSingleWin = !!(vp && vp.classList.contains("single-window"));
+  const baseLeft = isSingleWin ? 0 : (stage ? stage.offsetLeft : 8);
+  const baseTop  = isSingleWin ? 0 : (stage ? stage.offsetTop  : 8);
+  return { canvas, vp, stage, cw, ch, dispW, dispH, scaleX, scaleY, baseLeft, baseTop };
 }
 
 function positionCursorEl(el, geo, cell, scaleX, scaleY) {
@@ -9713,10 +9705,7 @@ function updateAreaCursor() {
     areaEl.style.display = "none";
     return;
   }
-  const dispW = parseFloat(canvas.style.width) || canvas.width;
-  const dispH = parseFloat(canvas.style.height) || canvas.height;
-  const scaleX = dispW / canvas.width;
-  const scaleY = dispH / canvas.height;
+  const { scaleX, scaleY } = getCanvasMetrics();
 
   const cb = curPl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
   const fx = (curPl.cellX + cb.c0) * 16;
@@ -9754,10 +9743,7 @@ function updateCellCursors(opts = {}) {
     hovEl.style.display = "none";
     return;
   }
-  const dispW = parseFloat(canvas.style.width) || canvas.width;
-  const dispH = parseFloat(canvas.style.height) || canvas.height;
-  const scaleX = dispW / canvas.width;
-  const scaleY = dispH / canvas.height;
+  const { scaleX, scaleY } = getCanvasMetrics();
 
   const showSelCursor = (state.playerMode === "none");
   const shownSel = showSelCursor ? positionCursorEl(selEl, geo, state.selectedCell, scaleX, scaleY) : (selEl.style.display = "none", false);
@@ -10913,40 +10899,89 @@ function updateAnnotRowHighlights(autoScroll = false) {
   if (autoScroll) scrollAnnotListToTarget(box);
 }
 
-function renderAreaAnnotationList(resetScroll = false) {
-  const box = $("areaAnnotList");
-  if (!box || !state.rom) return;
+const ANNOT_TAB_LABELS = { all: "すべて", item: "アイテム", event: "イベント", npc: "NPC", trap: "トラップ", spawn: "出現" };
 
-  const lot = state.profile ? state.profile.lot : "early";
-  const gimmickKey = getGimmickFlagsKey();
-  const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${gimmickKey}`;
-  let hasEvents = state.mapHasEventsCache.get(evCk);
-  if (hasEvents === undefined) {
-    hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole", null, true).length > 0;
-    state.mapHasEventsCache.set(evCk, hasEvents);
+function appendAnnotSubhead(box, title, scopeLbl = null) {
+  const h = document.createElement("div");
+  h.className = "annot-subhead";
+  h.innerHTML = scopeLbl
+    ? `<span>${title}</span><span class="annot-area-id">${scopeLbl}</span>`
+    : `<span>${title}</span>`;
+  box.appendChild(h);
+}
+
+function createAnnotRow(item) {
+  const row = document.createElement("div");
+  row.className = "annot-row";
+  row.dataset.key = String(item.key);
+  row.dataset.col = (item.span > 0) ? String(item.col) : "";
+  row.dataset.row = (item.span > 0) ? String(item.row) : "";
+  row.dataset.span = String(item.span);
+  row.title = item.tooltip;
+  row.innerHTML = `
+    <div class="annot-row-main">
+      <span class="annot-row-badge" style="background:${item.badgeBg}">${item.badge}</span>
+      <span class="annot-row-text">${item.text}</span>
+    </div>
+    <span class="annot-row-pos">${item.posText}</span>
+  `;
+  row.addEventListener("click", () => focusCellOnMap(item.key, item.col, item.row, null, { alignFoot: item.span === 1 }));
+  if (item.jump) {
+    const jb = document.createElement("button");
+    jb.className = "mini";
+    jb.textContent = "→";
+    jb.title = `${item.jump.label} へジャンプ`;
+    jb.addEventListener("click", ev => {
+      ev.stopPropagation();
+      executeJump(item.jump);
+    });
+    row.appendChild(jb);
   }
-  $("btnEventPrev").disabled = !hasEvents;
-  $("btnEventNext").disabled = !hasEvents;
+  return row;
+}
 
-  const isMapScope = (state.annotScope === "map");
-  const npcTimeKey = state.annotTimeSync ? state.timeKey : "day";
-  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
-  const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
-  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${gimmickKey}:${state.annotTab === "spawn" ? `${sprPalKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}` : ""}`;
-  if (!resetScroll && renderSig === state.lastAnnotRenderSig) {
-    updateAnnotRowHighlights(true);
-    return;
+function appendNightClosedNote(box, hasOtherNpcs) {
+  const note = document.createElement("div");
+  note.className = "note";
+  note.textContent = hasOtherNpcs
+    ? "夜間（20:00–4:59）のため他エリアの住民は不在です（「時間」OFFで昼基準表示）"
+    : "夜間（20:00–4:59）のため住民は不在です（「時間」OFFまたは昼/朝夕へ切替で表示）";
+  box.appendChild(note);
+}
+
+function renderAnnotNormalTab(box, tab, data, scopeLbl) {
+  const { annotItems, npcItems, hasAnyNpcMap, nightClosedCount } = data;
+  let shownRows = 0;
+  const appendItems = list => {
+    for (const it of list) {
+      box.appendChild(createAnnotRow(it));
+      shownRows++;
+    }
+  };
+  if (tab === "all") {
+    if (annotItems.length > 0) {
+      appendAnnotSubhead(box, "イベント・宝箱・仕掛け", scopeLbl);
+      appendItems(annotItems);
+    }
+    if (hasAnyNpcMap && (npcItems.length > 0 || nightClosedCount > 0)) {
+      appendAnnotSubhead(box, "住民・NPC配置", scopeLbl);
+      if (nightClosedCount > 0) { appendNightClosedNote(box, npcItems.length > 0); shownRows++; }
+      appendItems(npcItems);
+    }
+    return shownRows;
   }
+  if (tab === "npc") {
+    appendAnnotSubhead(box, "住民・NPC配置", scopeLbl);
+    if (hasAnyNpcMap && nightClosedCount > 0) { appendNightClosedNote(box, npcItems.length > 0); shownRows++; }
+    appendItems(npcItems);
+    return shownRows;
+  }
+  appendAnnotSubhead(box, ANNOT_TAB_LABELS[tab], scopeLbl);
+  appendItems(annotItems.filter(it => it.tab === tab));
+  return shownRows;
+}
 
-  const scopeSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${state.annotTab}`;
-  const shouldResetTop = resetScroll || (scopeSig !== state.lastAnnotScopeSig);
-  const prevScrollTop = box.scrollTop;
-  state.lastAnnotRenderSig = renderSig;
-  state.lastAnnotScopeSig = scopeSig;
-
-  const targetKeys = isMapScope ? getValidKeys(getVariant()) : [state.curKey];
-  const scopeLbl = isMapScope ? `マップ ${hex2(state.mapId)}H` : `エリア ${hex2(state.curKey)}H`;
-
+function collectAnnotListItems(targetKeys, isMapScope, npcTimeKey) {
   const annotItems = [];
   const npcItems = [];
   let hasAnyNpcMap = false;
@@ -11075,6 +11110,187 @@ function renderAreaAnnotationList(resetScroll = false) {
     }
   }
 
+  return { annotItems, npcItems, hasAnyNpcMap, nightClosedCount };
+}
+
+function createSpawnEntryCard(e, slotCnt, sprPal, sprPalKey) {
+  const card = document.createElement("div");
+  card.className = "spawn-card" + (e.isNpc ? " is-npc" : (e.isGood ? " is-good" : ""));
+  card.title = "クリックでマップ上の該当キャラへ移動（非表示時は自動ON）";
+
+  const iconCol = document.createElement("div");
+  iconCol.className = "spawn-icons";
+  const sprBox = document.createElement("div");
+  sprBox.className = "spawn-spr-box";
+  const ent = state.spriteCatalog ? state.spriteCatalog.getEnemyByMonster(e.mid) : null;
+  if (ent) {
+    sprBox.appendChild(makeSpriteMiniCanvas(ent, ent.repFrameIdx ?? 2, sprPal, sprPalKey, 32, ent.isLarge ? 48 : 32));
+  }
+  iconCol.appendChild(sprBox);
+
+  if (!e.isNpc && e.bulletId !== null && state.spriteCatalog) {
+    const bulEnt = state.spriteCatalog.getBullet(e.bulletId);
+    if (bulEnt) {
+      const bw = document.createElement("div");
+      bw.className = "spawn-bul-wrap";
+      const bb = document.createElement("div");
+      bb.className = "spawn-bul-box";
+      bb.title = `${e.isRanged ? "遠距離飛び道具" : "近接攻撃エフェクト"} (弾 ${hex2(e.bulletId)}H)`;
+      bb.appendChild(makeSpriteMiniCanvas(bulEnt, 0, sprPal, sprPalKey, 24, 24));
+      const bl = document.createElement("div");
+      bl.className = "spawn-bul-lbl";
+      bl.textContent = e.isRanged ? "遠距離弾" : "近接効果";
+      bw.appendChild(bb);
+      bw.appendChild(bl);
+      iconCol.appendChild(bw);
+    }
+  }
+
+  const body = document.createElement("div");
+  body.className = "spawn-body";
+  const badges = [];
+  if (e.isNpc) {
+    badges.push(`<span class="spawn-tag">NPC</span>`);
+  } else {
+    if (e.isGood) badges.push(`<span class="spawn-tag good">善</span>`);
+    badges.push(`<span class="spawn-tag ${e.isRanged ? "warn" : ""}">${e.isRanged ? "遠距離" : "近接"}</span>`);
+    if (e.isLarge) badges.push(`<span class="spawn-tag">大型</span>`);
+    if (e.ignoreWall) badges.push(`<span class="spawn-tag">壁無視</span>`);
+  }
+  if (slotCnt > 1) badges.push(`<span class="spawn-tag">枠×${slotCnt}</span>`);
+
+  const dropTxt = formatDropInfo(e);
+  body.innerHTML = `
+    <div class="spawn-head">
+      <span class="spawn-title">${e.jp} <span class="spawn-en">(${e.en})</span></span>
+      <span class="spawn-badges">${badges.join("")}</span>
+    </div>
+    ${e.isNpc
+      ? `<div class="spawn-stat-line">HP:${e.hp} / 枠ID:${hex2(e.mid)}H / スプライト:${hex2(e.spriteDefId)}H</div>`
+      : `<div class="spawn-stat-line">HP:${e.hp} 攻:${e.atk} 防:${e.def} 腕:${e.str} 機:${e.agi} 射程:${e.reach}</div>
+         <div class="spawn-sub-line">EXP:${e.exp} / Gold:${e.gold} / 再湧き分母:${e.respawnDiv}</div>`
+    }
+    ${dropTxt ? `<div class="spawn-sub-line" style="color:var(--amber)">戦利品: ${dropTxt}</div>` : ""}
+  `;
+
+  card.appendChild(iconCol);
+  card.appendChild(body);
+  card.addEventListener("click", () => focusMapSpawnActor(e));
+  return card;
+}
+
+function renderAnnotSpawnTab(box, spawnData, gfxBank, sprPalKey) {
+  const { spawnUnique, spawnCountMap, hasMadDragon, hasGaizack } = spawnData;
+  let shownRows = 0;
+  appendAnnotSubhead(box, `出現キャラ一覧 (マップ ${hex2(state.mapId)}H)`);
+  const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
+
+  if (state.mapId === 0x17 || state.mapId === 0x18) {
+    const warnNote = document.createElement("div");
+    warnNote.className = "note";
+    warnNote.style.color = "var(--amber)";
+    warnNote.textContent = "※実機では「宇宙服」使用中のみ出現（ビューアーでは「キャラ:すべて」で配置確認可）";
+    box.appendChild(warnNote);
+  }
+
+  if (hasGaizack) {
+    const card = document.createElement("div");
+    card.className = "spawn-card is-boss";
+    const iconCol = document.createElement("div");
+    iconCol.className = "spawn-icons";
+    const bulEnt = state.spriteCatalog ? state.spriteCatalog.getBullet(0x01) : null;
+    if (bulEnt) {
+      const bw = document.createElement("div");
+      bw.className = "spawn-bul-wrap";
+      const bb = document.createElement("div");
+      bb.className = "spawn-bul-box";
+      bb.appendChild(makeSpriteMiniCanvas(bulEnt, 0, sprPal, sprPalKey, 24, 24));
+      const bl = document.createElement("div");
+      bl.className = "spawn-bul-lbl";
+      bl.textContent = "攻撃弾";
+      bw.appendChild(bb);
+      bw.appendChild(bl);
+      iconCol.appendChild(bw);
+    }
+    const body = document.createElement("div");
+    body.className = "spawn-body";
+    body.innerHTML = `
+      <div class="spawn-head">
+        <span class="spawn-title">ガイザック <span class="spawn-en">(GAIZACK)</span></span>
+        <span class="spawn-badges"><span class="spawn-tag bad">ボス</span><span class="spawn-tag">BG描画</span></span>
+      </div>
+      <div class="spawn-stat-line">HP:1500 / 本体パーツは BG チップ動的書換</div>
+      <div class="spawn-sub-line">攻撃弾: 弾スプライト 01H を使用</div>
+    `;
+    card.appendChild(iconCol);
+    card.appendChild(body);
+    box.appendChild(card);
+    shownRows++;
+  }
+
+  if (hasMadDragon) {
+    const card = document.createElement("div");
+    card.className = "spawn-card is-boss";
+    card.innerHTML = `
+      <div class="spawn-body">
+        <div class="spawn-head">
+          <span class="spawn-title">マッドドラゴン <span class="spawn-en">(MAD DRAGON)</span></span>
+          <span class="spawn-badges"><span class="spawn-tag bad">ボス</span><span class="spawn-tag">0CH</span></span>
+        </div>
+        <div class="spawn-stat-line">首 HP:200 × 3 / 本体は BG チップ動的書換</div>
+        <div class="spawn-sub-line">00H のボス戦トリガから専用画面 0CH へ移行</div>
+      </div>
+    `;
+    card.addEventListener("click", () => {
+      if (state.variantIdx !== 1) setMapVariant(1);
+    });
+    box.appendChild(card);
+    shownRows++;
+  }
+
+  for (const e of spawnUnique) {
+    box.appendChild(createSpawnEntryCard(e, spawnCountMap.get(e.mid) || 1, sprPal, sprPalKey));
+    shownRows++;
+  }
+  return shownRows;
+}
+
+function renderAreaAnnotationList(resetScroll = false) {
+  const box = $("areaAnnotList");
+  if (!box || !state.rom) return;
+
+  const lot = state.profile ? state.profile.lot : "early";
+  const gimmickKey = getGimmickFlagsKey();
+  const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${gimmickKey}`;
+  let hasEvents = state.mapHasEventsCache.get(evCk);
+  if (hasEvents === undefined) {
+    hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole", null, true).length > 0;
+    state.mapHasEventsCache.set(evCk, hasEvents);
+  }
+  $("btnEventPrev").disabled = !hasEvents;
+  $("btnEventNext").disabled = !hasEvents;
+
+  const isMapScope = (state.annotScope === "map");
+  const npcTimeKey = state.annotTimeSync ? state.timeKey : "day";
+  const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+  const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
+  const renderSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${isMapScope ? "*" : state.curKey}:${state.annotTab}:${npcTimeKey}:${lot}:${gimmickKey}:${state.annotTab === "spawn" ? `${sprPalKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}` : ""}`;
+  if (!resetScroll && renderSig === state.lastAnnotRenderSig) {
+    updateAnnotRowHighlights(true);
+    return;
+  }
+
+  const scopeSig = `${state.mapId}:${state.variantIdx}:${state.annotScope}:${state.annotTab}`;
+  const shouldResetTop = resetScroll || (scopeSig !== state.lastAnnotScopeSig);
+  const prevScrollTop = box.scrollTop;
+  state.lastAnnotRenderSig = renderSig;
+  state.lastAnnotScopeSig = scopeSig;
+
+  const targetKeys = isMapScope ? getValidKeys(getVariant()) : [state.curKey];
+  const scopeLbl = isMapScope ? `マップ ${hex2(state.mapId)}H` : `エリア ${hex2(state.curKey)}H`;
+
+  const { annotItems, npcItems, hasAnyNpcMap, nightClosedCount } = collectAnnotListItems(targetKeys, isMapScope, npcTimeKey);
+
   // 出現キャラ種別集計（現在マップの出現敵/NPC＋ボス）
   const spawnUnique = [];
   const spawnCountMap = new Map();
@@ -11097,284 +11313,27 @@ function renderAreaAnnotationList(resetScroll = false) {
   }
   tabCounts.all = tabCounts.item + tabCounts.event + tabCounts.npc + tabCounts.trap;
 
-  const TAB_LABELS = { all: "すべて", item: "アイテム", event: "イベント", npc: "NPC", trap: "トラップ", spawn: "出現" };
   document.querySelectorAll("#annotTabs button").forEach(btn => {
     const t = btn.dataset.tab;
     const c = tabCounts[t] || 0;
-    btn.innerHTML = `${TAB_LABELS[t]}<span class="tab-cnt">${c}</span>`;
+    btn.innerHTML = `${ANNOT_TAB_LABELS[t]}<span class="tab-cnt">${c}</span>`;
     btn.classList.toggle("active", t === state.annotTab);
     btn.classList.toggle("zero", c === 0);
   });
 
   // DOM 構築
   box.innerHTML = "";
-  const appendSubhead = (title, showScope) => {
-    const h = document.createElement("div");
-    h.className = "annot-subhead";
-    h.innerHTML = showScope
-      ? `<span>${title}</span><span class="annot-area-id">${scopeLbl}</span>`
-      : `<span>${title}</span>`;
-    box.appendChild(h);
-  };
-
-  const appendRow = item => {
-    const row = document.createElement("div");
-    row.className = "annot-row";
-    row.dataset.key = String(item.key);
-    row.dataset.col = (item.span > 0) ? String(item.col) : "";
-    row.dataset.row = (item.span > 0) ? String(item.row) : "";
-    row.dataset.span = String(item.span);
-    row.title = item.tooltip;
-    row.innerHTML = `
-      <div class="annot-row-main">
-        <span class="annot-row-badge" style="background:${item.badgeBg}">${item.badge}</span>
-        <span class="annot-row-text">${item.text}</span>
-      </div>
-      <span class="annot-row-pos">${item.posText}</span>
-    `;
-    row.addEventListener("click", () => focusCellOnMap(item.key, item.col, item.row, null, { alignFoot: item.span === 1 }));
-    if (item.jump) {
-      const jb = document.createElement("button");
-      jb.className = "mini";
-      jb.textContent = "→";
-      jb.title = `${item.jump.label} へジャンプ`;
-      jb.addEventListener("click", ev => {
-        ev.stopPropagation();
-        executeJump(item.jump);
-      });
-      row.appendChild(jb);
-    }
-    box.appendChild(row);
-  };
-
-  let shownRows = 0;
   const tab = state.annotTab;
-
-  if (tab === "all") {
-    if (annotItems.length > 0) {
-      appendSubhead("イベント・宝箱・仕掛け", true);
-      for (const it of annotItems) { appendRow(it); shownRows++; }
-    }
-    if (hasAnyNpcMap && (npcItems.length > 0 || nightClosedCount > 0)) {
-      appendSubhead("住民・NPC配置", true);
-      if (nightClosedCount > 0) {
-        const note = document.createElement("div");
-        note.className = "note";
-        note.textContent = (npcItems.length > 0)
-          ? "夜間（20:00–4:59）のため他エリアの住民は不在です（「時間」OFFで昼基準表示）"
-          : "夜間（20:00–4:59）のため住民は不在です（「時間」OFFまたは昼/朝夕へ切替で表示）";
-        box.appendChild(note);
-        shownRows++;
-      }
-      for (const it of npcItems) { appendRow(it); shownRows++; }
-    }
-  } else if (tab === "npc") {
-    appendSubhead("住民・NPC配置", true);
-    if (hasAnyNpcMap && nightClosedCount > 0) {
-      const note = document.createElement("div");
-      note.className = "note";
-      note.textContent = (npcItems.length > 0)
-        ? "夜間（20:00–4:59）のため他エリアの住民は不在です（「時間」OFFで昼基準表示）"
-        : "夜間（20:00–4:59）のため住民は不在です（「時間」OFFまたは昼/朝夕へ切替で表示）";
-      box.appendChild(note);
-      shownRows++;
-    }
-    for (const it of npcItems) { appendRow(it); shownRows++; }
-  } else if (tab === "spawn") {
-    appendSubhead(`出現キャラ一覧 (マップ ${hex2(state.mapId)}H)`, false);
-    const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
-
-    if (state.mapId === 0x17 || state.mapId === 0x18) {
-      const warnNote = document.createElement("div");
-      warnNote.className = "note";
-      warnNote.style.color = "var(--amber)";
-      warnNote.textContent = "※実機では「宇宙服」使用中のみ出現（ビューアーでは「キャラ:すべて」で配置確認可）";
-      box.appendChild(warnNote);
-    }
-
-    if (hasGaizack) {
-      const card = document.createElement("div");
-      card.className = "spawn-card is-boss";
-      const iconCol = document.createElement("div");
-      iconCol.className = "spawn-icons";
-      const bulEnt = state.spriteCatalog ? state.spriteCatalog.getBullet(0x01) : null;
-      if (bulEnt) {
-        const bw = document.createElement("div");
-        bw.className = "spawn-bul-wrap";
-        const bb = document.createElement("div");
-        bb.className = "spawn-bul-box";
-        bb.appendChild(makeSpriteMiniCanvas(bulEnt, 0, sprPal, sprPalKey, 24, 24));
-        const bl = document.createElement("div");
-        bl.className = "spawn-bul-lbl";
-        bl.textContent = "攻撃弾";
-        bw.appendChild(bb);
-        bw.appendChild(bl);
-        iconCol.appendChild(bw);
-      }
-      const body = document.createElement("div");
-      body.className = "spawn-body";
-      body.innerHTML = `
-        <div class="spawn-head">
-          <span class="spawn-title">ガイザック <span class="spawn-en">(GAIZACK)</span></span>
-          <span class="spawn-badges"><span class="spawn-tag bad">ボス</span><span class="spawn-tag">BG描画</span></span>
-        </div>
-        <div class="spawn-stat-line">HP:1500 / 本体パーツは BG チップ動的書換</div>
-        <div class="spawn-sub-line">攻撃弾: 弾スプライト 01H を使用</div>
-      `;
-      card.appendChild(iconCol);
-      card.appendChild(body);
-      box.appendChild(card);
-      shownRows++;
-    }
-
-    if (hasMadDragon) {
-      const card = document.createElement("div");
-      card.className = "spawn-card is-boss";
-      card.innerHTML = `
-        <div class="spawn-body">
-          <div class="spawn-head">
-            <span class="spawn-title">マッドドラゴン <span class="spawn-en">(MAD DRAGON)</span></span>
-            <span class="spawn-badges"><span class="spawn-tag bad">ボス</span><span class="spawn-tag">0CH</span></span>
-          </div>
-          <div class="spawn-stat-line">首 HP:200 × 3 / 本体は BG チップ動的書換</div>
-          <div class="spawn-sub-line">00H のボス戦トリガから専用画面 0CH へ移行</div>
-        </div>
-      `;
-      card.addEventListener("click", () => {
-        if (state.variantIdx !== 1) setMapVariant(1);
-      });
-      box.appendChild(card);
-      shownRows++;
-    }
-
-    const focusActorByMid = entry => {
-      let needSync = false;
-      if (entry.isNpc) {
-        if (state.npcMode === "none") {
-          state.npcMode = "fixed";
-          state.ovEnemy = false;
-          needSync = true;
-        }
-      } else if (!state.ovEnemy) {
-        state.npcMode = "all";
-        state.ovEnemy = true;
-        needSync = true;
-      }
-      if (needSync) {
-        state.entityCache.clear();
-        syncAndRender();
-      }
-      const collectMatches = () => {
-        const { worldActors } = getWorldEntitiesCached();
-        const out = [];
-        for (const wa of worldActors) {
-          if (wa.mid !== entry.mid || state.defeatedActors.has(wa.uid)) continue;
-          const plMeta = (state.renderGeo && state.renderGeo.mode === "unfold")
-            ? { gx: wa.homePlGx, gy: wa.homePlGy, isLoop: false }
-            : null;
-          out.push({ key: wa.homeKey, col: wa.homeCol, row: wa.homeRow, plMeta });
-        }
-        return out;
-      };
-      let matches = collectMatches();
-      if (matches.length === 0 && entry.isNpc && state.npcMode === "fixed") {
-        state.npcMode = "all";
-        state.ovEnemy = true;
-        state.entityCache.clear();
-        syncAndRender();
-        matches = collectMatches();
-      }
-      if (matches.length === 0) {
-        setStatus(`${entry.jp} は現在の表示条件（時間帯・画面構成）では配置されていません。`, "");
-        return;
-      }
-      const curIdx = state.selectedCell
-        ? matches.findIndex(m => m.key === state.selectedCell.key && m.col === state.selectedCell.col && m.row === state.selectedCell.row)
-        : -1;
-      const next = matches[(curIdx + 1) % matches.length];
-      focusCellOnMap(next.key, next.col, next.row, next.plMeta || null);
-      setStatus(`${entry.jp} へ移動 (${((curIdx + 1) % matches.length) + 1}/${matches.length}): エリア ${hex2(next.key)}H (X=${next.col + 3}, Y=${next.row + 3})`, "ok");
-    };
-
-    for (const e of spawnUnique) {
-      const card = document.createElement("div");
-      card.className = "spawn-card" + (e.isNpc ? " is-npc" : (e.isGood ? " is-good" : ""));
-      card.title = "クリックでマップ上の該当キャラへ移動（非表示時は自動ON）";
-
-      const iconCol = document.createElement("div");
-      iconCol.className = "spawn-icons";
-      const sprBox = document.createElement("div");
-      sprBox.className = "spawn-spr-box";
-      const ent = state.spriteCatalog ? state.spriteCatalog.getEnemyByMonster(e.mid) : null;
-      if (ent) {
-        sprBox.appendChild(makeSpriteMiniCanvas(ent, ent.repFrameIdx ?? 2, sprPal, sprPalKey, 32, ent.isLarge ? 48 : 32));
-      }
-      iconCol.appendChild(sprBox);
-
-      if (!e.isNpc && e.bulletId !== null && state.spriteCatalog) {
-        const bulEnt = state.spriteCatalog.getBullet(e.bulletId);
-        if (bulEnt) {
-          const bw = document.createElement("div");
-          bw.className = "spawn-bul-wrap";
-          const bb = document.createElement("div");
-          bb.className = "spawn-bul-box";
-          bb.title = `${e.isRanged ? "遠距離飛び道具" : "近接攻撃エフェクト"} (弾 ${hex2(e.bulletId)}H)`;
-          bb.appendChild(makeSpriteMiniCanvas(bulEnt, 0, sprPal, sprPalKey, 24, 24));
-          const bl = document.createElement("div");
-          bl.className = "spawn-bul-lbl";
-          bl.textContent = e.isRanged ? "遠距離弾" : "近接効果";
-          bw.appendChild(bb);
-          bw.appendChild(bl);
-          iconCol.appendChild(bw);
-        }
-      }
-
-      const body = document.createElement("div");
-      body.className = "spawn-body";
-      const badges = [];
-      if (e.isNpc) {
-        badges.push(`<span class="spawn-tag">NPC</span>`);
-      } else {
-        if (e.isGood) badges.push(`<span class="spawn-tag good">善</span>`);
-        badges.push(`<span class="spawn-tag ${e.isRanged ? "warn" : ""}">${e.isRanged ? "遠距離" : "近接"}</span>`);
-        if (e.isLarge) badges.push(`<span class="spawn-tag">大型</span>`);
-        if (e.ignoreWall) badges.push(`<span class="spawn-tag">壁無視</span>`);
-      }
-      const slotCnt = spawnCountMap.get(e.mid) || 1;
-      if (slotCnt > 1) badges.push(`<span class="spawn-tag">枠×${slotCnt}</span>`);
-
-      const dropTxt = formatDropInfo(e);
-      body.innerHTML = `
-        <div class="spawn-head">
-          <span class="spawn-title">${e.jp} <span class="spawn-en">(${e.en})</span></span>
-          <span class="spawn-badges">${badges.join("")}</span>
-        </div>
-        ${e.isNpc
-          ? `<div class="spawn-stat-line">HP:${e.hp} / 枠ID:${hex2(e.mid)}H / スプライト:${hex2(e.spriteDefId)}H</div>`
-          : `<div class="spawn-stat-line">HP:${e.hp} 攻:${e.atk} 防:${e.def} 腕:${e.str} 機:${e.agi} 射程:${e.reach}</div>
-             <div class="spawn-sub-line">EXP:${e.exp} / Gold:${e.gold} / 再湧き分母:${e.respawnDiv}</div>`
-        }
-        ${dropTxt ? `<div class="spawn-sub-line" style="color:var(--amber)">戦利品: ${dropTxt}</div>` : ""}
-      `;
-
-      card.appendChild(iconCol);
-      card.appendChild(body);
-      card.addEventListener("click", () => focusActorByMid(e));
-      box.appendChild(card);
-      shownRows++;
-    }
-  } else {
-    const filtered = annotItems.filter(it => it.tab === tab);
-    appendSubhead(TAB_LABELS[tab], true);
-    for (const it of filtered) { appendRow(it); shownRows++; }
-  }
+  const shownRows = (tab === "spawn")
+    ? renderAnnotSpawnTab(box, { spawnUnique, spawnCountMap, hasMadDragon, hasGaizack }, gfxBank, sprPalKey)
+    : renderAnnotNormalTab(box, tab, { annotItems, npcItems, hasAnyNpcMap, nightClosedCount }, scopeLbl);
 
   if (shownRows === 0) {
     const empty = document.createElement("div");
     empty.className = "note";
     empty.textContent = (tab === "all")
       ? `${scopeLbl} には固定注釈・固定NPCはありません。`
-      : `${scopeLbl} に該当する「${TAB_LABELS[tab]}」はありません。`;
+      : `${scopeLbl} に該当する「${ANNOT_TAB_LABELS[tab]}」はありません。`;
     box.appendChild(empty);
   }
 
@@ -12207,8 +12166,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
 
-  const dispW = parseFloat(canvas.style.width) || canvas.width;
-  const scale = (canvas.width > 0) ? (dispW / canvas.width) : 1;
+  const scale = getCanvasMetrics().scaleX;
   const duration = Math.max(TIMER.mapScrollMinMs, Math.round(TIMER.mapScrollBaseMs * Math.min(1, scale))); // 1x未満の縮小表示時は縮小率に応じて高速化
   const t0 = performance.now();
 
@@ -12395,15 +12353,10 @@ function recenterInfiniteLoopIfNeeded() {
   const delta = shiftX + shiftY * baseCols;
   state.loopOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
 
-  const canvas = $("mapCanvas");
-  const vp = $("viewport");
+  const { canvas, vp, scaleX, scaleY } = getCanvasMetrics();
   const prevScrollL = vp ? vp.scrollLeft : 0;
   const prevScrollT = vp ? vp.scrollTop : 0;
   const prevGlide = vpGlideTarget ? { left: vpGlideTarget.left, top: vpGlideTarget.top } : null;
-  const dispW = parseFloat(canvas.style.width) || canvas.width;
-  const dispH = parseFloat(canvas.style.height) || canvas.height;
-  const scaleX = canvas.width ? (dispW / canvas.width) : 1;
-  const scaleY = canvas.height ? (dispH / canvas.height) : 1;
   const stridePxX = geo.stride * 16 * scaleX;
   const stridePxY = geo.stride * 16 * scaleY;
 
@@ -12483,23 +12436,14 @@ function ensureSelectedCellVisible(opts = {}) {
   const geo = state.renderGeo;
   const pl = findPlacementForCell(geo, state.selectedCell);
   if (!pl) return;
-  const canvas = $("mapCanvas");
-  const vp = $("viewport");
-  const dispW = parseFloat(canvas.style.width) || canvas.width;
-  const dispH = parseFloat(canvas.style.height) || canvas.height;
-  if (!canvas.width || !canvas.height || !dispW || !dispH) return;
-  const scaleX = dispW / canvas.width;
-  const scaleY = dispH / canvas.height;
+  const { vp, cw, ch, dispW, dispH, scaleX, scaleY, baseLeft, baseTop } = getCanvasMetrics();
+  if (!cw || !ch || !dispW || !dispH) return;
 
   const cellW = 16 * scaleX;
   const cellH = 16 * scaleY;
   const isPlayer = (state.playerMode !== "none");
   const actorW = (isPlayer ? 2 : 1) * cellW;
   const actorH = (isPlayer ? 2 : 1) * cellH;
-
-  const stage = $("mapStage");
-  const baseLeft = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetLeft : 8);
-  const baseTop  = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetTop : 8);
 
   const hasMoveDir = (opts.dx !== undefined || opts.dy !== undefined);
   const inAreaCooldown = !!opts.dragCooldownActive;
@@ -13929,13 +13873,8 @@ function scrollToSelectedScreen(instant = false) {
              state.renderGeo.placements.find(p => p.key === state.curKey && !p.isLoop) ||
              state.renderGeo.placements.find(p => p.key === state.curKey);
   if (!pl) return;
-  const canvas = $("mapCanvas");
-  const vp = $("viewport");
-  const scale = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
-  if (!scale) return;
-  const stage = $("mapStage");
-  const baseLeft = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetLeft : 8);
-  const baseTop  = vp.classList.contains("single-window") ? 0 : (stage ? stage.offsetTop : 8);
+  const { vp, cw, scaleX: scale, baseLeft, baseTop } = getCanvasMetrics();
+  if (!cw || !scale) return;
   const halfSpan = (state.playerMode !== "none") ? 1.0 : 0.5;
   const cellCol = state.selectedCell ? state.selectedCell.col : 10;
   const cellRow = state.selectedCell ? state.selectedCell.row : 10;
@@ -14205,9 +14144,7 @@ function savePng() {
   const isSingleCrop = isSingleCenterWindowMode() && (canvas.width > 352 || canvas.height > 352);
   const isInfWinCrop = !isSingleCrop && !!(geo && geo.isInfBuf && geo.clipWindow);
   if (isSingleCrop || isInfWinCrop) {
-    const vp = $("viewport");
-    const dispW = parseFloat(canvas.style.width) || canvas.width;
-    const dispH = parseFloat(canvas.style.height) || canvas.height;
+    const { vp, dispW, dispH } = getCanvasMetrics();
     const scaleX = canvas.width / dispW;
     const scaleY = canvas.height / dispH;
     const cropW = isSingleCrop ? 352 : Math.min(canvas.width, Math.max(16, Math.round(vp.clientWidth * scaleX)));
@@ -14505,11 +14442,9 @@ function initUI() {
 
   const stepCanvasZoom = dir => {
     if (!state.rom) return;
-    const canvas = $("mapCanvas");
-    const vp = $("viewport");
+    const { canvas, vp, scaleX: curScale } = getCanvasMetrics();
     const vpWrap = vp ? vp.parentElement : null;
     if (!canvas || !vp || !canvas.width || !canvas.height) return;
-    const curScale = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
     const isInfOrSingleWin = useInfiniteLoopBufferInCenter() || isSingleCenterWindowMode();
     const { refW, refH } = isInfOrSingleWin ? getFitReferenceSize() : { refW: canvas.width, refH: canvas.height };
     const availW = Math.max(200, (vpWrap ? vpWrap.clientWidth : vp.clientWidth) - 20);
@@ -15158,17 +15093,20 @@ function initUI() {
       document.activeElement.blur();
     }
     lastMouseClient = { x: e.clientX, y: e.clientY };
+    const now = performance.now();
+    const prevMeta = lastClickMeta;
+    const isSameMousePosDbl = !!(
+      prevMeta && prevMeta.hit &&
+      (now - prevMeta.time < TIMER.dblClickMaxMs) &&
+      Math.hypot(e.clientX - prevMeta.clientX, e.clientY - prevMeta.clientY) <= 4
+    );
     const hit = hitTestCell(e.clientX, e.clientY);
-    if (!hit) {
+    const activeHit = isSameMousePosDbl ? prevMeta.hit : hit;
+    if (!activeHit) {
       // 非表示エリア・空白領域のクリックは一切反応させない（ドラッグ状態にもしない）
       lastClickMeta = null;
       return;
     }
-    const vp = $("viewport");
-    const preScrollL = vp ? vp.scrollLeft : 0;
-    const preScrollT = vp ? vp.scrollTop : 0;
-    const wasGliding = (vpGlideRafId !== null);
-
     isCanvasDragging = true;
     dragPointer = { x: e.clientX, y: e.clientY };
     dragStartClient = { x: e.clientX, y: e.clientY };
@@ -15183,22 +15121,16 @@ function initUI() {
     stopOutDragTimer();
     stopAutoScroll();
     e.preventDefault();
-    state.hoverCell = hit;
-    selectCellFromHit(hit);
-    const postTargetL = vpGlideTarget ? vpGlideTarget.left : (vp ? vp.scrollLeft : 0);
-    const postTargetT = vpGlideTarget ? vpGlideTarget.top : (vp ? vp.scrollTop : 0);
-    const triggeredScroll = wasGliding || (Math.abs(postTargetL - preScrollL) > 1) || (Math.abs(postTargetT - preScrollT) > 1);
-    const prevMeta = lastClickMeta;
+    if (!isSameMousePosDbl) {
+      state.hoverCell = activeHit;
+      selectCellFromHit(activeHit);
+    }
     lastClickMeta = {
-      hit: hit ? { ...hit } : null,
-      time: performance.now(),
-      triggeredScroll,
-      canDblClick: !!(
-        hit && prevMeta && prevMeta.hit &&
-        !prevMeta.triggeredScroll && !triggeredScroll &&
-        (performance.now() - prevMeta.time < TIMER.dblClickMaxMs) &&
-        isSameHit(hit, prevMeta.hit)
-      )
+      hit: { ...activeHit },
+      clientX: e.clientX,
+      clientY: e.clientY,
+      time: now,
+      canDblClick: isSameMousePosDbl
     };
     updateCellCursors({ noBlink: true });
   });
@@ -15210,11 +15142,8 @@ function initUI() {
     if (moved) {
       lastClickMeta = null;
     }
-    if (state.centerScroll) {
-      const res = ensureSelectedCellVisible({ instant: !state.useScroll });
-      if (res && res.moved && lastClickMeta) {
-        lastClickMeta.triggeredScroll = true;
-      }
+    if (state.centerScroll && !(lastClickMeta && lastClickMeta.canDblClick)) {
+      ensureSelectedCellVisible({ instant: !state.useScroll });
     }
     syncHoverWithPointer();
   });
@@ -15234,7 +15163,7 @@ function initUI() {
       return;
     }
     dragPointer = { x: e.clientX, y: e.clientY };
-    if (!dragHasMoved && dragStartClient && Math.hypot(e.clientX - dragStartClient.x, e.clientY - dragStartClient.y) >= 3) {
+    if (!dragHasMoved && dragStartClient && Math.hypot(e.clientX - dragStartClient.x, e.clientY - dragStartClient.y) > 4) {
       dragHasMoved = true;
     }
     if (scrollAnim) return;
@@ -15354,10 +15283,14 @@ function initUI() {
   });
   // 単発クリックの選択処理は mousedown 側で完結しているため、スクロール中に流れてきた別セルへ二重選択する click 処理は行わない
   mapCanvas.addEventListener("dblclick", e => {
-    if (!lastClickMeta || !lastClickMeta.canDblClick) return;
-    const hit = hitTestCell(e.clientX, e.clientY);
-    if (!hit || !isSameHit(hit, lastClickMeta.hit)) return;
+    if (!lastClickMeta) return;
+    if (Math.hypot(e.clientX - lastClickMeta.clientX, e.clientY - lastClickMeta.clientY) > 4) {
+      lastClickMeta = null;
+      return;
+    }
+    const hit = lastClickMeta.hit || hitTestCell(e.clientX, e.clientY);
     lastClickMeta = null;
+    if (!hit) return;
     selectCellFromHit(hit);
     const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(hit.key))
       || loadScreenWithState(state.mapId, hit.key);
@@ -15377,22 +15310,264 @@ function initUI() {
       const bWarp = findBoundaryWarpForCell(state.renderGeo, plForHit, hit.col, hit.row);
       if (bWarp) {
         applyUnfoldBoundaryWarp(state.renderGeo, bWarp);
-        return;
       }
     }
-    if (annots.length > 0 || (scr.effAttr[idx] & 0x40) !== 0) {
-      return;
-    }
-    if (plForHit && (state.npcMode !== "none" || state.ovEnemy)) {
-      const tgx = plForHit.cellX + hit.col;
-      const tgy = plForHit.cellY + hit.row;
-      const globalActors = getGeoGlobalActors(state.renderGeo);
-      if (globalActors.some(a => tgx >= a.gx && tgx <= a.gx + 1 && tgy >= a.gy && tgy < a.gy + a.hCells)) {
-        return;
-      }
-    }
-    toggleSingleViewMode();
   });
+
+  // 中ボタン（スクロールボタン）操作：短押しで表示モード切替 / ドラッグ・長押しで速度指定スクロール
+  {
+    const vpEl = $("viewport");
+    const MID_DEADZONE_PX = 5;
+    const MID_MAX_SPEED = 2200;
+    const midAnchorEl = document.createElement("div");
+    midAnchorEl.style.cssText =
+      "position:fixed;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;" +
+      "border:2px solid rgba(255,255,255,0.92);background:rgba(0,14,88,0.72);" +
+      "box-shadow:0 0 0 1px rgba(0,0,0,0.85);pointer-events:none;z-index:9999;display:none;";
+    midAnchorEl.innerHTML =
+      '<div style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:#30d0ff;"></div>';
+    document.body.appendChild(midAnchorEl);
+
+    let midScrollState = null;
+    let midHoldTimer = null;
+    let midRafId = null;
+
+    const calcAxisSpeed = delta => {
+      const abs = Math.abs(delta);
+      if (abs <= MID_DEADZONE_PX) return 0;
+      const eff = abs - MID_DEADZONE_PX;
+      const spd = Math.min(MID_MAX_SPEED, eff * 3.5 + eff * eff * 0.04);
+      return delta < 0 ? -spd : spd;
+    };
+
+    const pickScrollCursor = (vx, vy) => {
+      if (vx === 0 && vy === 0) return "all-scroll";
+      if (vx !== 0 && vy === 0) return vx > 0 ? "e-resize" : "w-resize";
+      if (vx === 0 && vy !== 0) return vy > 0 ? "s-resize" : "n-resize";
+      if (vx > 0 && vy > 0) return "se-resize";
+      if (vx < 0 && vy < 0) return "nw-resize";
+      return vx > 0 ? "ne-resize" : "sw-resize";
+    };
+
+    const showMidAnchor = st => {
+      if (st.anchorShown) return;
+      st.anchorShown = true;
+      midAnchorEl.style.left = st.originX + "px";
+      midAnchorEl.style.top = st.originY + "px";
+      midAnchorEl.style.display = "block";
+    };
+
+    const stepMidScroll = ts => {
+      midRafId = null;
+      const st = midScrollState;
+      if (!st) return;
+      const dtSec = st.lastTs
+        ? Math.min(TIMER.rafDtMaxMs, Math.max(TIMER.rafDtMinMs, ts - st.lastTs)) / 1000
+        : TIMER.rafDtDefaultMs / 1000;
+      st.lastTs = ts;
+
+      const vx = calcAxisSpeed(st.curX - st.originX);
+      const vy = calcAxisSpeed(st.curY - st.originY);
+      const curName = pickScrollCursor(vx, vy);
+      document.body.style.cursor = curName;
+      mapCanvas.style.cursor = curName;
+
+      if (vx !== 0 || vy !== 0) {
+        const maxL = Math.max(0, vpEl.scrollWidth - vpEl.clientWidth);
+        const maxT = Math.max(0, vpEl.scrollHeight - vpEl.clientHeight);
+        st.scrollL = Math.max(0, Math.min(maxL, st.scrollL + vx * dtSec));
+        st.scrollT = Math.max(0, Math.min(maxT, st.scrollT + vy * dtSec));
+        vpEl.scrollLeft = Math.round(st.scrollL);
+        vpEl.scrollTop = Math.round(st.scrollT);
+      }
+      midRafId = requestAnimationFrame(stepMidScroll);
+    };
+
+    const startMidScrollLoop = st => {
+      showMidAnchor(st);
+      if (midRafId === null) {
+        st.lastTs = 0;
+        st.scrollL = vpEl.scrollLeft;
+        st.scrollT = vpEl.scrollTop;
+        midRafId = requestAnimationFrame(stepMidScroll);
+      }
+    };
+
+    vpEl.addEventListener("mousedown", e => {
+      if (e.button !== 1 || !state.rom) return;
+      e.preventDefault();
+      cancelViewportGlide();
+      if (midHoldTimer !== null) {
+        clearTimeout(midHoldTimer);
+        midHoldTimer = null;
+      }
+      const st = {
+        originX: e.clientX,
+        originY: e.clientY,
+        curX: e.clientX,
+        curY: e.clientY,
+        scrollL: vpEl.scrollLeft,
+        scrollT: vpEl.scrollTop,
+        downAt: performance.now(),
+        moved: false,
+        anchorShown: false,
+        lastTs: 0,
+        onCanvas: (e.target === mapCanvas)
+      };
+      midScrollState = st;
+      midHoldTimer = setTimeout(() => {
+        midHoldTimer = null;
+        if (midScrollState !== st) return;
+        document.body.style.cursor = "all-scroll";
+        mapCanvas.style.cursor = "all-scroll";
+        startMidScrollLoop(st);
+      }, TIMER.midClickMaxMs);
+    });
+
+    window.addEventListener("mousemove", e => {
+      const st = midScrollState;
+      if (!st) return;
+      st.curX = e.clientX;
+      st.curY = e.clientY;
+      if (!st.moved && Math.hypot(st.curX - st.originX, st.curY - st.originY) > MID_DEADZONE_PX) {
+        st.moved = true;
+        if (midHoldTimer !== null) {
+          clearTimeout(midHoldTimer);
+          midHoldTimer = null;
+        }
+        startMidScrollLoop(st);
+      }
+    });
+
+    const endMidScroll = e => {
+      if (!midScrollState) return;
+      if (e && e.type === "mouseup" && e.button !== 1) return;
+      const st = midScrollState;
+      midScrollState = null;
+      if (midHoldTimer !== null) {
+        clearTimeout(midHoldTimer);
+        midHoldTimer = null;
+      }
+      if (midRafId !== null) {
+        cancelAnimationFrame(midRafId);
+        midRafId = null;
+      }
+      midAnchorEl.style.display = "none";
+      document.body.style.cursor = "";
+      mapCanvas.style.cursor = "";
+      if (
+        e && e.type === "mouseup" &&
+        st.onCanvas && !st.moved &&
+        (performance.now() - st.downAt) < TIMER.midClickMaxMs &&
+        !scrollAnim
+      ) {
+        toggleSingleViewMode();
+      }
+      syncHoverWithPointer();
+    };
+    window.addEventListener("mouseup", endMidScroll);
+    window.addEventListener("blur", () => endMidScroll(null));
+    vpEl.addEventListener("auxclick", e => {
+      if (e.button === 1) e.preventDefault();
+    });
+  }
+
+  // キャンバス上の右ドラッグによる掴み（パン）スクロール
+  {
+    const vpEl = $("viewport");
+    let rightPanState = null;
+    let rightPanSuppressCtx = false;
+    let rightPanCtxTimer = null;
+
+    mapCanvas.addEventListener("mousedown", e => {
+      if (e.button !== 2 || !state.rom) return;
+      e.preventDefault();
+      cancelViewportGlide();
+      rightPanState = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startL: vpEl.scrollLeft,
+        startT: vpEl.scrollTop
+      };
+      document.body.style.cursor = "grabbing";
+      mapCanvas.style.cursor = "grabbing";
+    });
+
+    window.addEventListener("mousemove", e => {
+      if (!rightPanState) return;
+      const dx = e.clientX - rightPanState.startX;
+      const dy = e.clientY - rightPanState.startY;
+      vpEl.scrollLeft = rightPanState.startL - dx;
+      vpEl.scrollTop = rightPanState.startT - dy;
+    });
+
+    const endRightPan = e => {
+      if (!rightPanState) return;
+      if (e && e.type === "mouseup" && e.button !== 2) return;
+      rightPanState = null;
+      rightPanSuppressCtx = true;
+      if (rightPanCtxTimer !== null) clearTimeout(rightPanCtxTimer);
+      rightPanCtxTimer = setTimeout(() => {
+        rightPanCtxTimer = null;
+        rightPanSuppressCtx = false;
+      }, 50);
+      document.body.style.cursor = "";
+      mapCanvas.style.cursor = "";
+      syncHoverWithPointer();
+    };
+    window.addEventListener("mouseup", endRightPan);
+    window.addEventListener("blur", () => endRightPan(null));
+
+    mapCanvas.addEventListener("contextmenu", e => {
+      if (state.rom) e.preventDefault();
+    });
+    window.addEventListener("contextmenu", e => {
+      if (rightPanSuppressCtx) {
+        e.preventDefault();
+        rightPanSuppressCtx = false;
+      }
+    });
+  }
+
+  // キャンバス上での Ctrl + ホイールによる拡大率変更（+/- キー相当）
+  {
+    const WHEEL_ZOOM_THRESHOLD = 80;
+    let wheelZoomAccum = 0;
+    let wheelZoomLastDir = 0;
+    let wheelZoomCoolUntil = 0;
+    let wheelZoomLastAt = 0;
+
+    mapCanvas.addEventListener("wheel", e => {
+      if (!e.ctrlKey || !state.rom) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (scrollAnim) return;
+
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 32;
+      else if (e.deltaMode === 2) dy *= 400;
+      if (Math.abs(dy) < 1) return;
+
+      const dir = (dy < 0) ? 1 : -1;
+      const now = performance.now();
+      if (now < wheelZoomCoolUntil && dir === wheelZoomLastDir) {
+        wheelZoomLastAt = now;
+        return;
+      }
+      if (dir !== wheelZoomLastDir || (now - wheelZoomLastAt) > TIMER.wheelZoomIdleResetMs) {
+        wheelZoomAccum = 0;
+      }
+      wheelZoomLastDir = dir;
+      wheelZoomLastAt = now;
+      wheelZoomAccum += Math.abs(dy);
+
+      if (wheelZoomAccum >= WHEEL_ZOOM_THRESHOLD) {
+        wheelZoomAccum = 0;
+        wheelZoomCoolUntil = now + TIMER.wheelZoomCoolMs;
+        stepCanvasZoom(dir);
+      }
+    }, { passive: false });
+  }
 
   // チップセット一覧操作（通常ドラッグ: 一時強調 / Ctrl+押下・ドラッグ: チップ毎に反転 / Shift+押下・ドラッグ: 連続範囲選択）
   const tsCanvas = $("tilesetCanvas");
