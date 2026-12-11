@@ -4114,7 +4114,7 @@ const ScreenEntityPlacer = {
             gx: pl.cellX + npc.col,
             gy: pl.cellY + npc.row,
             spawnBlinkUntil: 0,
-            uid: `fixed:${pl.key}:${pl.gx},${pl.gy}:${npc.slot}:${npc.col},${npc.row}`
+            uid: `fixed:${pl.key}:${npc.k}`
           };
           worldActors.push(fixedWa);
           npcFixedSlots.push({
@@ -4190,7 +4190,7 @@ const ScreenEntityPlacer = {
             gx: pl.cellX + col,
             gy: pl.cellY + row,
             spawnBlinkUntil: 0,
-            uid: `rand:${pl.key}:${pl.gx},${pl.gy}:${rNpc.k}`
+            uid: `rand:${pl.key}:${rNpc.k}`
           };
           worldActors.push(randWa);
           npcRandomSlots.push({
@@ -4218,8 +4218,9 @@ const ScreenEntityPlacer = {
           if (!this.canSpawnEnemies(mapId, pl.key)) continue;
           const scr = screenMap.get(pl.key);
           const rng = makeSeededRng(hashSeed(mapId, pl.key, spawnSeed, 200 + pi));
+          const uidKey = (mapId === 0x00 && pl.key === 0x3F) ? 0x3E : pl.key;
           for (let slotIdx = 0; slotIdx < 5; slotIdx++) {
-            const uid = `enemy:${pl.key}:${pl.gx},${pl.gy}:${slotIdx}`;
+            const uid = `enemy:${uidKey}:${slotIdx}`;
             const m = pool[Math.floor(rng() * pool.length)];
             const hCells = m.isLarge ? 3 : 2;
             const col = Math.floor(rng() * 21);
@@ -5492,7 +5493,7 @@ function getGimmickTargetAreaKey(spec, mapId = state.mapId, areaKey = null) {
 }
 
 function isGimmickOpen(spec, areaKey = null) {
-  const val = state[spec.key];
+  const val = state.gimmicks[spec.key];
   if (spec.perArea) {
     if (!(val instanceof Set)) return false;
     return (areaKey !== null && areaKey !== undefined) ? val.has(areaKey) : (val.size > 0);
@@ -5502,25 +5503,25 @@ function isGimmickOpen(spec, areaKey = null) {
 
 function setGimmickOpen(spec, open, areaKey = null) {
   if (spec.perArea) {
-    if (!(state[spec.key] instanceof Set)) state[spec.key] = new Set();
+    if (!(state.gimmicks[spec.key] instanceof Set)) state.gimmicks[spec.key] = new Set();
     if (!open) {
-      if (areaKey !== null && areaKey !== undefined) state[spec.key].delete(areaKey);
-      else state[spec.key].clear();
+      if (areaKey !== null && areaKey !== undefined) state.gimmicks[spec.key].delete(areaKey);
+      else state.gimmicks[spec.key].clear();
     } else if (areaKey !== null && areaKey !== undefined) {
-      state[spec.key].add(areaKey);
+      state.gimmicks[spec.key].add(areaKey);
     }
     return;
   }
-  state[spec.key] = !!open;
+  state.gimmicks[spec.key] = !!open;
 }
 
 function resetAllGimmicks() {
   for (const g of GIMMICK_SPECS) {
     if (g.perArea) {
-      if (state[g.key] instanceof Set) state[g.key].clear();
-      else state[g.key] = new Set();
+      if (state.gimmicks[g.key] instanceof Set) state.gimmicks[g.key].clear();
+      else state.gimmicks[g.key] = new Set();
     } else {
-      state[g.key] = false;
+      state.gimmicks[g.key] = false;
     }
   }
 }
@@ -5533,7 +5534,7 @@ function getLoadOpts(areaKey = null) {
 
 function getGimmickFlagsKey() {
   return GIMMICK_SPECS.map(g => {
-    const v = state[g.key];
+    const v = state.gimmicks[g.key];
     if (g.perArea) {
       return (v instanceof Set && v.size > 0) ? Array.from(v).sort((a, b) => a - b).map(hex2).join(",") : "-";
     }
@@ -5541,56 +5542,74 @@ function getGimmickFlagsKey() {
   }).join("|");
 }
 
-// キャッシュ一括クリア（scope: "all"=ROM切替時全消去 / "entities"=キャラ配置のみ / "visual"=描画キャッシュのみ）
-function clearMapCaches(scope = "all") {
-  if (scope === "entities") {
-    state.entityCache.clear();
+// 計算・描画キャッシュの一括管理モジュール
+const MapCache = {
+  annot: new Map(),
+  unfold: new Map(),
+  worldGeo: new Map(),
+  mapHasEvents: new Map(),
+  entity: new Map(),
+  entityPersist: { sig: "", slots: new Map() },
+  screenData: new Map(),
+  screenTile: new Map(),
+  maskedSprite: new Map(),
+
+  clearEntityPersist() {
+    this.entityPersist.sig = "";
+    this.entityPersist.slots.clear();
+  },
+
+  // scope: "all"=ROM切替時全消去 / "entities"=キャラ配置のみ / "visual"=描画キャッシュのみ
+  clear(scope = "all", opts = {}) {
+    if (scope === "entities") {
+      this.entity.clear();
+      if (!opts.keepPersist) this.clearEntityPersist();
+      state.spawnBlinkMaxUntil = 0;
+      state.lastAnnotRenderSig = "";
+      return;
+    }
+    if (scope === "visual") {
+      this.screenTile.clear();
+      this.maskedSprite.clear();
+      state.lastMapInfoEnemySig = "";
+      RenderBuffers.clearBaseKey();
+      return;
+    }
     state.spawnBlinkMaxUntil = 0;
+    this.annot.clear();
+    this.unfold.clear();
+    this.worldGeo.clear();
+    this.mapHasEvents.clear();
+    this.entity.clear();
+    if (!opts.keepPersist) this.clearEntityPersist();
+    this.screenData.clear();
+    this.screenTile.clear();
+    this.maskedSprite.clear();
     state.lastAnnotRenderSig = "";
-    return;
-  }
-  if (scope === "visual") {
-    state.screenTileCache.clear();
-    state.maskedSpriteCache.clear();
+    state.lastAnnotScopeSig = "";
+    state.lastCellAnnotSig = "";
+    state.lastCellTargetSig = "";
     state.lastMapInfoEnemySig = "";
-    lastBaseKey = "";
-    return;
+    RenderBuffers.reset();
   }
-  state.spawnBlinkMaxUntil = 0;
-  state.annotCache.clear();
-  state.unfoldCache.clear();
-  state.worldGeoCache.clear();
-  state.mapHasEventsCache.clear();
-  state.entityCache.clear();
-  state.screenDataCache.clear();
-  state.screenTileCache.clear();
-  state.maskedSpriteCache.clear();
-  state.lastAnnotRenderSig = "";
-  state.lastAnnotScopeSig = "";
-  state.lastCellAnnotSig = "";
-  state.lastCellTargetSig = "";
-  state.lastMapInfoEnemySig = "";
-  lastBaseCanvas = null;
-  lastBaseKey = "";
-  staticLayerCanvas = null;
-}
+};
 
 function loadScreenWithState(mapId, key) {
   const ck = `${mapId}:${key}:${getGimmickFlagsKey()}`;
-  const cached = state.screenDataCache.get(ck);
+  const cached = MapCache.screenData.get(ck);
   if (cached) return cached;
-  if (state.screenDataCache.size >= 512) state.screenDataCache.clear();
+  if (MapCache.screenData.size >= 512) MapCache.screenData.clear();
   const scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, mapId, key, getLoadOpts(key));
-  state.screenDataCache.set(ck, scr);
+  MapCache.screenData.set(ck, scr);
   return scr;
 }
 
 function getScreenTileCanvas(mapId, key, scrOpt = null) {
   const palTag = (state.profile.version === "MSX1") ? state.msx1PalMode : "msx2";
   const ck = `${mapId}:${key}:${state.timeKey}:${palTag}:${getGimmickFlagsKey()}`;
-  const cached = state.screenTileCache.get(ck);
+  const cached = MapCache.screenTile.get(ck);
   if (cached) return cached;
-  if (state.screenTileCache.size >= 160) state.screenTileCache.clear();
+  if (MapCache.screenTile.size >= 160) MapCache.screenTile.clear();
   const scr = scrOpt || loadScreenWithState(mapId, key);
   const gfxBank = state.tilesetCache.getGfxBank(mapId);
   const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
@@ -5607,17 +5626,17 @@ function getScreenTileCanvas(mapId, key, scrOpt = null) {
       ctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, c * 16, dy, 16, 16);
     }
   }
-  state.screenTileCache.set(ck, cvs);
+  MapCache.screenTile.set(ck, cvs);
   return cvs;
 }
 
 function getScreenAnnotationsCached(mapId, key, scr) {
   const lot = state.profile ? state.profile.lot : "early";
   const ck = `${mapId}:${key}:${lot}:${getGimmickFlagsKey()}`;
-  if (state.annotCache.has(ck)) return state.annotCache.get(ck);
+  if (MapCache.annot.has(ck)) return MapCache.annot.get(ck);
   const s = scr || loadScreenWithState(mapId, key);
   const data = AnnotationResolver.buildScreenAnnotations(mapId, key, s, { lot, ...getLoadOpts(key) });
-  state.annotCache.set(ck, data);
+  MapCache.annot.set(ck, data);
   return data;
 }
 
@@ -6306,23 +6325,17 @@ const state = {
   respawnMode: "all", // "none" | "all"
   spawnBlinkMaxUntil: 0,
   animPhase: 0,
-  waterCastleBridge: false,
-  castleVaultOpen: false,
-  palaceBarrierOff: false,
-  undergroundHoleOpen: false,
-  forestHolyWaterUsed: false,
-  towerEvOpen: new Set(),
-  b2fDoorOpen: false,
-  spaceshipPodOpen: new Set(),
-  palacePodOpen: false,
-  annotCache: new Map(),
-  unfoldCache: new Map(),
-  worldGeoCache: new Map(),
-  mapHasEventsCache: new Map(),
-  entityCache: new Map(),
-  screenDataCache: new Map(),
-  screenTileCache: new Map(),
-  maskedSpriteCache: new Map(),
+  gimmicks: {
+    waterCastleBridge: false,
+    castleVaultOpen: false,
+    palaceBarrierOff: false,
+    undergroundHoleOpen: false,
+    forestHolyWaterUsed: false,
+    towerEvOpen: new Set(),
+    b2fDoorOpen: false,
+    spaceshipPodOpen: new Set(),
+    palacePodOpen: false
+  },
   jumpHistory: [],
 
   annotScope: "map",     // "map" | "area"
@@ -6410,9 +6423,9 @@ function getUnfoldedGeometryCached() {
   const v = getVariant();
   const applyMask = shouldApplyRegionMask(state.mapId);
   const ck = `${state.mapId}:${v.id}:${getGimmickFlagsKey()}:${applyMask ? 1 : 0}`;
-  if (state.unfoldCache.has(ck)) return state.unfoldCache.get(ck);
+  if (MapCache.unfold.has(ck)) return MapCache.unfold.get(ck);
   const geo = UnfoldBuilder.buildUnfoldedGeometry(state.mapId, v, { ...getLoadOpts(), applyRegionMask: applyMask });
-  state.unfoldCache.set(ck, geo);
+  MapCache.unfold.set(ck, geo);
   return geo;
 }
 
@@ -6568,7 +6581,7 @@ function shouldUseRealtimeConnectedMask() {
 function getAreaConnectionTableCached() {
   const variant = getVariant();
   const ck = `area_conn:${state.mapId}:${variant.id}:${getGimmickFlagsKey()}`;
-  if (state.unfoldCache.has(ck)) return state.unfoldCache.get(ck);
+  if (MapCache.unfold.has(ck)) return MapCache.unfold.get(ck);
 
   const validKeys = getValidKeys(variant);
   const validSet = new Set(validKeys);
@@ -6614,7 +6627,7 @@ function getAreaConnectionTableCached() {
   }
 
   const tbl = { hConn, vConn };
-  state.unfoldCache.set(ck, tbl);
+  MapCache.unfold.set(ck, tbl);
   return tbl;
 }
 
@@ -7019,11 +7032,58 @@ function findPlacementForCell(geo, cell) {
          geo.placements.find(p => p.key === cell.key) || null;
 }
 
-let lastBaseCanvas = null;
-let lastBaseKey = "";
-let staticLayerCanvas = null;
-let scrollPrevCanvas = null;
-let scrollNextCanvas = null;
+const RenderBuffers = {
+  lastBase: null,
+  lastBaseKey: "",
+  staticLayer: null,
+  scrollPrev: null,
+  scrollNext: null,
+
+  ensure(prop, w, h) {
+    let cvs = this[prop];
+    if (!cvs) {
+      cvs = document.createElement("canvas");
+      this[prop] = cvs;
+    }
+    if (cvs.width !== w || cvs.height !== h) {
+      cvs.width = w;
+      cvs.height = h;
+    }
+    return cvs;
+  },
+
+  hasMatchingBase(baseKey, w, h) {
+    return !!(
+      this.lastBase &&
+      this.lastBaseKey === baseKey &&
+      this.lastBase.width === w &&
+      this.lastBase.height === h
+    );
+  },
+
+  saveBaseFrom(srcCanvas, baseKey, w, h) {
+    const dst = this.ensure("lastBase", w, h);
+    dst.getContext("2d").drawImage(srcCanvas, 0, 0);
+    this.lastBaseKey = baseKey;
+  },
+
+  swapBaseWithScrollPrev(baseKey) {
+    const prev = this.lastBase;
+    this.lastBase = this.scrollPrev;
+    this.scrollPrev = prev;
+    this.lastBaseKey = baseKey;
+  },
+
+  clearBaseKey() {
+    this.lastBaseKey = "";
+  },
+
+  reset() {
+    this.lastBase = null;
+    this.lastBaseKey = "";
+    this.staticLayer = null;
+  }
+};
 let dynamicLoopRafId = null;
 let inDynamicTick = false;
 let lastAnimTick = 0;
@@ -7213,7 +7273,7 @@ function setViewportScroll(left, top, useGlide) {
 function getWorldGeometryCached() {
   const v = getVariant();
   const ck = `${state.mapId}:${v.id}:${getGimmickFlagsKey()}`;
-  if (state.worldGeoCache.has(ck)) return state.worldGeoCache.get(ck);
+  if (MapCache.worldGeo.has(ck)) return MapCache.worldGeo.get(ck);
   let geo = null;
   if (canUseUnfoldMap()) {
     geo = UnfoldBuilder.buildUnfoldedGeometry(state.mapId, v, { ...getLoadOpts(), applyRegionMask: true });
@@ -7239,13 +7299,13 @@ function getWorldGeometryCached() {
       stride, overlap, gap, placements
     };
   }
-  state.worldGeoCache.set(ck, geo);
+  MapCache.worldGeo.set(ck, geo);
   return geo;
 }
 
 function syncCastleVaultGuard(res) {
-  if (state.mapId !== 0x04 || !res || res._castleVaultOpen === state.castleVaultOpen) return;
-  res._castleVaultOpen = state.castleVaultOpen;
+  if (state.mapId !== 0x04 || !res || res._castleVaultOpen === state.gimmicks.castleVaultOpen) return;
+  res._castleVaultOpen = state.gimmicks.castleVaultOpen;
   if (state.npcMode === "none") return;
   const pl08 = res.mainPls.find(p => p.key === 0x08);
   if (!pl08) return;
@@ -7308,7 +7368,7 @@ function syncCastleVaultGuard(res) {
       gx: pl08.cellX + newGuard.col,
       gy: pl08.cellY + newGuard.row,
       spawnBlinkUntil: 0,
-      uid: `fixed:${pl08.key}:${pl08.gx},${pl08.gy}:${newGuard.slot}:${newGuard.col},${newGuard.row}`
+      uid: `fixed:${pl08.key}:${newGuard.k}`
     };
     res.worldActors.push(fixedWa);
     let arr = res.actorsByKey.get(0x08);
@@ -7324,8 +7384,8 @@ function syncCastleVaultGuard(res) {
 function getWorldEntitiesCached() {
   const ck = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
   const gk = getGimmickFlagsKey();
-  if (state.entityCache.has(ck)) {
-    const cached = state.entityCache.get(ck);
+  if (MapCache.entity.has(ck)) {
+    const cached = MapCache.entity.get(ck);
     if (cached._gimmickKey !== gk) {
       cached._gimmickKey = gk;
       for (const k of cached.screenMap.keys()) {
@@ -7341,9 +7401,175 @@ function getWorldEntitiesCached() {
     { npcMode: state.npcMode, ovEnemy: state.ovEnemy, spawnSeed: state.spawnSeed, loadOpts: getLoadOpts() }
   );
   res._gimmickKey = gk;
-  res._castleVaultOpen = state.castleVaultOpen;
-  state.entityCache.set(ck, res);
+  res._castleVaultOpen = state.gimmicks.castleVaultOpen;
+  applyPersistToEntities(res);
+  MapCache.entity.set(ck, res);
   return res;
+}
+
+function getEntityPersistSig() {
+  return `${state.mapId}:${state.timeKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
+}
+
+function captureEntitiesToPersist() {
+  if (!state.rom) return;
+  const curSig = getEntityPersistSig();
+  const ck = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
+  const entities = MapCache.entity.get(ck);
+  if (!entities) return;
+  if (MapCache.entityPersist.sig !== curSig) {
+    MapCache.entityPersist.sig = curSig;
+    MapCache.entityPersist.slots.clear();
+  }
+  const slotsMap = MapCache.entityPersist.slots;
+  const saveSlot = (sl, kind) => {
+    if (!sl || sl.detachedOutsideVariant) return;
+    const wa = sl.wa;
+    slotsMap.set(sl.uid, {
+      uid: sl.uid,
+      kind,
+      slotIdx: sl.slotIdx ?? 0,
+      originKey: sl.key,
+      initialPlaced: sl.initialPlaced !== undefined ? !!sl.initialPlaced : true,
+      active: !!sl.active,
+      waitTicks: sl.waitTicks || 0,
+      wa: wa ? {
+        mid: wa.mid, entityKind: wa.entityKind,
+        homeKey: wa.homeKey, homeCol: wa.homeCol, homeRow: wa.homeRow,
+        dir: wa.dir, walkStep: wa.walkStep || 0, straightLeft: wa.straightLeft || 0,
+        tickCounter: wa.tickCounter || 0, atkState: wa.atkState || 0,
+        atkPoseUntil: wa.atkPoseUntil || 0, enteringDir: wa.enteringDir || 0,
+        spawnBlinkUntil: wa.spawnBlinkUntil || 0,
+        initKey: (wa.initHomePl ? wa.initHomePl.key : sl.key),
+        initCol: wa.initCol, initRow: wa.initRow, initDir: wa.initDir,
+        initWalkStep: wa.initWalkStep || 0, initStraightLeft: wa.initStraightLeft || 0,
+        flg: wa.flg, stationary: !!wa.stationary, hostile: !!wa.hostile,
+        canMove: !!wa.canMove, ignoreWall: !!wa.ignoreWall, noMask: !!wa.noMask,
+        animOnStop: !!wa.animOnStop, stayInScreen: !!wa.stayInScreen,
+        special: wa.special || null, note: wa.note || ""
+      } : null
+    });
+  };
+  for (const sl of entities.enemySlots) saveSlot(sl, "enemy");
+  for (const sl of entities.npcRandomSlots) saveSlot(sl, "npc_random");
+  for (const sl of entities.npcFixedSlots) saveSlot(sl, "npc_fixed");
+}
+
+function buildRestoredWa(sw, destPl, initPl, uid, slotIdx, kind) {
+  const m = EncounterResolver.getMasterEntry(state.rom, state.profile, sw.mid);
+  const hCells = (kind === "enemy" && m.isLarge) ? 3 : 2;
+  return {
+    ...m,
+    slot: slotIdx, entityKind: sw.entityKind,
+    x: sw.homeCol + 3, y: sw.homeRow + 3, col: sw.homeCol, row: sw.homeRow, hCells,
+    dir: sw.dir, walkStep: sw.walkStep,
+    flg: sw.flg ?? m.flg, stationary: sw.stationary, hostile: sw.hostile,
+    ignoreWall: sw.ignoreWall, noMask: sw.noMask,
+    animOnStop: sw.animOnStop, stayInScreen: sw.stayInScreen,
+    special: sw.special, note: sw.note,
+    spaceSuitOnly: kind === "enemy" && HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(state.mapId),
+    canMove: sw.canMove,
+    initCol: sw.initCol, initRow: sw.initRow,
+    initGx: initPl.cellX + sw.initCol, initGy: initPl.cellY + sw.initRow,
+    initDir: sw.initDir, initWalkStep: sw.initWalkStep, initHomePl: initPl,
+    homePl: destPl, attackMask: m.aux ?? 0xFF, straightBase: m.animParam || 0,
+    atkState: sw.atkState, atkPoseUntil: sw.atkPoseUntil, tickCounter: sw.tickCounter,
+    initStraightLeft: sw.initStraightLeft, straightLeft: sw.straightLeft,
+    enteringDir: sw.enteringDir,
+    homeKey: destPl.key, homePlGx: destPl.gx, homePlGy: destPl.gy,
+    homeCol: sw.homeCol, homeRow: sw.homeRow,
+    gx: destPl.cellX + sw.homeCol, gy: destPl.cellY + sw.homeRow,
+    spawnBlinkUntil: sw.spawnBlinkUntil, uid
+  };
+}
+
+function applyPersistToEntities(entities) {
+  const curSig = getEntityPersistSig();
+  if (MapCache.entityPersist.sig !== curSig || MapCache.entityPersist.slots.size === 0) return;
+  const slotsMap = MapCache.entityPersist.slots;
+  const nowTs = performance.now();
+  const findMainPl = key => {
+    let list = entities.mainPlsByKey && entities.mainPlsByKey.get(key);
+    if ((!list || list.length === 0) && state.mapId === 0x00) {
+      const altKey = (key === 0x3E) ? 0x3F : (key === 0x3F ? 0x3E : null);
+      if (altKey !== null) list = entities.mainPlsByKey && entities.mainPlsByKey.get(altKey);
+    }
+    return (list && list.length > 0) ? list[0] : null;
+  };
+  const removeWa = wa => {
+    if (!wa) return;
+    const wi = entities.worldActors.indexOf(wa);
+    if (wi >= 0) entities.worldActors.splice(wi, 1);
+    const arr = entities.actorsByKey.get(wa.homeKey);
+    if (arr) { const ai = arr.indexOf(wa); if (ai >= 0) arr.splice(ai, 1); }
+  };
+  const addWa = (wa, pl) => {
+    if (!entities.worldActors.includes(wa)) entities.worldActors.push(wa);
+    let arr = entities.actorsByKey.get(pl.key);
+    if (!arr) { arr = []; entities.actorsByKey.set(pl.key, arr); }
+    if (!arr.includes(wa)) arr.push(wa);
+  };
+
+  const handledUids = new Set();
+  for (const sl of [...entities.enemySlots, ...entities.npcRandomSlots, ...entities.npcFixedSlots]) {
+    const saved = slotsMap.get(sl.uid);
+    if (!saved) continue;
+    handledUids.add(sl.uid);
+    sl.waitTicks = saved.waitTicks;
+    if (sl.initialPlaced !== undefined) sl.initialPlaced = saved.initialPlaced;
+    if (!saved.wa) {
+      if (sl.wa) { removeWa(sl.wa); sl.wa = null; }
+      sl.active = false;
+      continue;
+    }
+    const sw = saved.wa;
+    const destPl = findMainPl(sw.homeKey);
+    if (!destPl) {
+      if (sl.wa) removeWa(sl.wa);
+      sl.detachedOutsideVariant = true;
+      continue;
+    }
+    const initPl = findMainPl(sw.initKey) || sl.pl || destPl;
+    if (!sl.wa || (saved.kind === "enemy" && sl.wa.mid !== sw.mid)) {
+      if (sl.wa) removeWa(sl.wa);
+      sl.wa = buildRestoredWa(sw, destPl, initPl, sl.uid, sl.slotIdx ?? 0, saved.kind);
+      addWa(sl.wa, destPl);
+    } else {
+      const wa = sl.wa;
+      placeActorAt(wa, destPl, sw.homeCol, sw.homeRow, entities.actorsByKey);
+      wa.dir = sw.dir; wa.walkStep = sw.walkStep; wa.straightLeft = sw.straightLeft;
+      wa.tickCounter = sw.tickCounter; wa.atkState = sw.atkState; wa.atkPoseUntil = sw.atkPoseUntil;
+      wa.enteringDir = sw.enteringDir; wa.spawnBlinkUntil = sw.spawnBlinkUntil;
+      wa.initHomePl = initPl; wa.initCol = sw.initCol; wa.initRow = sw.initRow;
+      wa.initGx = initPl.cellX + sw.initCol; wa.initGy = initPl.cellY + sw.initRow;
+      wa.initDir = sw.initDir; wa.initWalkStep = sw.initWalkStep; wa.initStraightLeft = sw.initStraightLeft;
+    }
+    sl.active = saved.active;
+    if (sl.wa.spawnBlinkUntil > nowTs) {
+      state.spawnBlinkMaxUntil = Math.max(state.spawnBlinkMaxUntil, sl.wa.spawnBlinkUntil);
+    }
+  }
+
+  for (const [uid, saved] of slotsMap.entries()) {
+    if (handledUids.has(uid) || !saved.active || !saved.wa) continue;
+    const sw = saved.wa;
+    const destPl = findMainPl(sw.homeKey);
+    if (!destPl) continue;
+    const initPl = findMainPl(sw.initKey) || destPl;
+    const wa = buildRestoredWa(sw, destPl, initPl, uid, saved.slotIdx, saved.kind);
+    addWa(wa, destPl);
+    const sl = {
+      uid, pl: initPl, key: saved.originKey, slotIdx: saved.slotIdx,
+      initialPlaced: saved.initialPlaced, active: true, waitTicks: saved.waitTicks, wa
+    };
+    if (saved.kind === "enemy") entities.enemySlots.push(sl);
+    else if (saved.kind === "npc_random") entities.npcRandomSlots.push(sl);
+    else entities.npcFixedSlots.push(sl);
+    entities.slotsByUid.set(uid, sl);
+    if (wa.spawnBlinkUntil > nowTs) {
+      state.spawnBlinkMaxUntil = Math.max(state.spawnBlinkMaxUntil, wa.spawnBlinkUntil);
+    }
+  }
 }
 
 function getGeoGlobalActors(geo) {
@@ -8983,7 +9209,7 @@ function rerollSpawns() {
   );
   if (!can) return;
   state.spawnSeed++;
-  clearMapCaches("entities");
+  MapCache.clear("entities");
   state.defeatedActors.clear();
   state.dyingActors.clear();
   state.defeatedVersion++;
@@ -9186,37 +9412,20 @@ function renderMap(opts = {}) {
     canvas.width = wPx;
     canvas.height = hPx;
   }
-  if (!staticLayerCanvas) staticLayerCanvas = document.createElement("canvas");
-  if (staticLayerCanvas.width !== wPx || staticLayerCanvas.height !== hPx) {
-    staticLayerCanvas.width = wPx;
-    staticLayerCanvas.height = hPx;
-  }
-  const ctx = staticLayerCanvas.getContext("2d");
+  const staticCvs = RenderBuffers.ensure("staticLayer", wPx, hPx);
+  const ctx = staticCvs.getContext("2d");
   ctx.imageSmoothingEnabled = false;
 
   const baseKey = getBaseCanvasStateKey();
   let screenMap;
-  if (
-    opts.reuseBaseCanvas &&
-    lastBaseCanvas &&
-    lastBaseKey === baseKey &&
-    lastBaseCanvas.width === wPx &&
-    lastBaseCanvas.height === hPx &&
-    geo.screenMap
-  ) {
-    ctx.drawImage(lastBaseCanvas, 0, 0);
+  if (opts.reuseBaseCanvas && RenderBuffers.hasMatchingBase(baseKey, wPx, hPx) && geo.screenMap) {
+    ctx.drawImage(RenderBuffers.lastBase, 0, 0);
     screenMap = geo.screenMap;
   } else {
-    screenMap = drawGeoTiles(geo, staticLayerCanvas);
+    screenMap = drawGeoTiles(geo, staticCvs);
     // スクロール演出用にオーバーレイ前の純粋タイル画像を退避（スクロール対象モードのみ）
     if (geo.mode === "single" || geo.isLoopMode) {
-      if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
-      if (lastBaseCanvas.width !== wPx || lastBaseCanvas.height !== hPx) {
-        lastBaseCanvas.width = wPx;
-        lastBaseCanvas.height = hPx;
-      }
-      lastBaseCanvas.getContext("2d").drawImage(staticLayerCanvas, 0, 0);
-      lastBaseKey = baseKey;
+      RenderBuffers.saveBaseFrom(staticCvs, baseKey, wPx, hPx);
     }
   }
 
@@ -9531,9 +9740,9 @@ function drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, f
   }
 
   const mKey = `${ent.uid}:${frameIdx}:${sprPalKey}:${blink ? 1 : 0}:${maskInfo.maskSig}`;
-  let cachedCvs = state.maskedSpriteCache.get(mKey);
+  let cachedCvs = MapCache.maskedSprite.get(mKey);
   if (!cachedCvs) {
-    if (state.maskedSpriteCache.size >= 2048) state.maskedSpriteCache.clear();
+    if (MapCache.maskedSprite.size >= 2048) MapCache.maskedSprite.clear();
     const dec = state.spriteCache.getDecoded(ent, frameIdx, sprPal, sprPalKey, { blink });
     const masked = SpriteMaskComposer.applyMaskToScaledRgba(
       dec,
@@ -9545,7 +9754,7 @@ function drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, f
     cachedCvs.width = masked.w;
     cachedCvs.height = masked.h;
     cachedCvs.getContext("2d").putImageData(new ImageData(masked.rgba, masked.w, masked.h), 0, 0);
-    state.maskedSpriteCache.set(mKey, cachedCvs);
+    MapCache.maskedSprite.set(mKey, cachedCvs);
   }
   ctx.drawImage(cachedCvs, gx * 16, gy * 16);
 }
@@ -9882,14 +10091,15 @@ function renderDynamicLayer(opts = {}) {
   ctx.imageSmoothingEnabled = false;
 
   if (!opts.skipStaticRestore) {
-    if (!staticLayerCanvas || staticLayerCanvas.width !== wPx || staticLayerCanvas.height !== hPx) return;
+    const staticCvs = RenderBuffers.staticLayer;
+    if (!staticCvs || staticCvs.width !== wPx || staticCvs.height !== hPx) return;
     if (full) {
-      ctx.drawImage(staticLayerCanvas, 0, 0);
+      ctx.drawImage(staticCvs, 0, 0);
     } else {
       const cw = vis.x1 - vis.x0;
       const ch = vis.y1 - vis.y0;
       if (cw <= 0 || ch <= 0) return;
-      ctx.drawImage(staticLayerCanvas, vis.x0, vis.y0, cw, ch, vis.x0, vis.y0, cw, ch);
+      ctx.drawImage(staticCvs, vis.x0, vis.y0, cw, ch, vis.x0, vis.y0, cw, ch);
     }
   }
 
@@ -11657,10 +11867,10 @@ function focusMapSpawnActor(entry) {
 
 function syncEventNavButtons(lot, gimmickKey) {
   const evCk = `${state.mapId}:${state.variantIdx}:${state.timeKey}:${lot}:${gimmickKey}`;
-  let hasEvents = state.mapHasEventsCache.get(evCk);
+  let hasEvents = MapCache.mapHasEvents.get(evCk);
   if (hasEvents === undefined) {
     hasEvents = collectMapAnnotTargets(cl => cl.annot && cl.annot.category !== "hole", null, true).length > 0;
-    state.mapHasEventsCache.set(evCk, hasEvents);
+    MapCache.mapHasEvents.set(evCk, hasEvents);
   }
   $("btnEventPrev").disabled = !hasEvents;
   $("btnEventNext").disabled = !hasEvents;
@@ -12015,6 +12225,7 @@ function setMapVariant(idx) {
   if (!def || def.variants.length <= 1) return false;
   const nextIdx = ((idx % def.variants.length) + def.variants.length) % def.variants.length;
   if (state.variantIdx === nextIdx) return false;
+  captureEntitiesToPersist();
   const prevKey = state.curKey;
   state.variantIdx = nextIdx;
   // 地上の 3EH ⇔ 3FH 同期切替
@@ -12023,14 +12234,26 @@ function setMapVariant(idx) {
     else if (nextIdx === 0 && prevKey === 0x3F) state.curKey = 0x3E;
   }
   const valid = getValidKeys(getVariant());
+  const areaChanged = !(def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) &&
+    (!valid.includes(state.curKey) || !state.selectedCell || !valid.includes(state.selectedCell.key));
   if (def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) {
     state.selectedCell.key = state.curKey;
-  } else if (!valid.includes(state.curKey) || !state.selectedCell || !valid.includes(state.selectedCell.key)) {
+  } else if (areaChanged) {
     const stPos = getMapStartPosition(def.id, state.variantIdx);
     state.curKey = stPos.key;
     state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
   }
-  resetTransientBattleState();
+  cancelScrollAnim();
+  cancelViewportGlide();
+  hideMapToast();
+  state.hoverCell = null;
+  if (areaChanged) {
+    state.playerShots = [];
+    state.enemyShots = [];
+    state.enemyMeleeEffects = [];
+    state.hitEffects = [];
+  }
+  MapCache.clear("entities", { keepPersist: true });
   syncAndRender();
   scrollToSelectedScreen(true);
   return true;
@@ -12364,24 +12587,14 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
   const shiftPx = shiftCells * 16;
 
   // スクロール用オフスクリーンキャンバスを使い回して毎回の巨大バッファ生成を回避
-  if (!scrollPrevCanvas) scrollPrevCanvas = document.createElement("canvas");
-  if (!scrollNextCanvas) scrollNextCanvas = document.createElement("canvas");
-  const prevBuf = scrollPrevCanvas;
-  const nextBuf = scrollNextCanvas;
-  if (prevBuf.width !== wPx || prevBuf.height !== hPx) {
-    prevBuf.width = wPx;
-    prevBuf.height = hPx;
-  }
-  if (nextBuf.width !== wPx || nextBuf.height !== hPx) {
-    nextBuf.width = wPx;
-    nextBuf.height = hPx;
-  }
+  const prevBuf = RenderBuffers.ensure("scrollPrev", wPx, hPx);
+  const nextBuf = RenderBuffers.ensure("scrollNext", wPx, hPx);
 
   const baseKey = getBaseCanvasStateKey();
-  if (lastBaseCanvas && lastBaseKey === baseKey && lastBaseCanvas.width === wPx && lastBaseCanvas.height === hPx) {
+  if (RenderBuffers.hasMatchingBase(baseKey, wPx, hPx)) {
     const pctx = prevBuf.getContext("2d");
     pctx.imageSmoothingEnabled = false;
-    pctx.drawImage(lastBaseCanvas, 0, 0);
+    pctx.drawImage(RenderBuffers.lastBase, 0, 0);
   } else {
     drawGeoTiles(prevGeo, prevBuf);
   }
@@ -12400,13 +12613,7 @@ function startMapScroll(prevGeo, nextGeo, dx, dy) {
     drawGeoTiles(nextGeo, nextBuf);
   }
 
-  if (!lastBaseCanvas) lastBaseCanvas = document.createElement("canvas");
-  if (lastBaseCanvas.width !== wPx || lastBaseCanvas.height !== hPx) {
-    lastBaseCanvas.width = wPx;
-    lastBaseCanvas.height = hPx;
-  }
-  lastBaseCanvas.getContext("2d").drawImage(nextBuf, 0, 0);
-  lastBaseKey = baseKey;
+  RenderBuffers.saveBaseFrom(nextBuf, baseKey, wPx, hPx);
 
   state.hoverCell = null;
   state.renderGeo = nextGeo;
@@ -12645,26 +12852,17 @@ function recenterInfiniteLoopIfNeeded() {
     const hPx = nextGeo.totalRows * 16;
     const sameCanvasDim = (canvas.width === wPx && canvas.height === hPx);
     deferredDyn = sameCanvasDim;
+    const curBaseKey = getBaseCanvasStateKey();
     if (
       !nextGeo.hasRealtimeMask &&
       sameCanvasDim &&
-      lastBaseCanvas &&
-      lastBaseKey === getBaseCanvasStateKey() &&
-      lastBaseCanvas.width === wPx &&
-      lastBaseCanvas.height === hPx &&
+      RenderBuffers.hasMatchingBase(curBaseKey, wPx, hPx) &&
       ((Math.abs(shiftX) === 1 && shiftY === 0) || (shiftX === 0 && Math.abs(shiftY) === 1))
     ) {
-      if (!scrollPrevCanvas) scrollPrevCanvas = document.createElement("canvas");
-      if (scrollPrevCanvas.width !== wPx || scrollPrevCanvas.height !== hPx) {
-        scrollPrevCanvas.width = wPx;
-        scrollPrevCanvas.height = hPx;
-      }
-      const prevBase = lastBaseCanvas;
-      const nextBase = scrollPrevCanvas;
+      const prevBase = RenderBuffers.lastBase;
+      const nextBase = RenderBuffers.ensure("scrollPrev", wPx, hPx);
       drawShiftedLoopTiles(geo, nextGeo, prevBase, nextBase, shiftX, shiftY, shiftPx);
-      lastBaseCanvas = nextBase;
-      scrollPrevCanvas = prevBase;
-      lastBaseKey = getBaseCanvasStateKey();
+      RenderBuffers.swapBaseWithScrollPrev(curBaseKey);
       renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo, skipZoom: true, deferDynamic: true });
     } else {
       renderMap({ skipZoom: sameCanvasDim, deferDynamic: sameCanvasDim });
@@ -14166,12 +14364,15 @@ function resetTransientBattleState() {
   state.playerAtkHeld = false;
   state.playerAtkUntil = 0;
   state.playerRapidNextAt = 0;
-  clearMapCaches("entities");
+  MapCache.clear("entities");
 }
 
 function selectMap(mapId, opts = {}) {
   const nextMapId = Math.max(0, Math.min(MAP_DEFS.length - 1, mapId));
-  if (nextMapId !== state.mapId || opts.resetGimmicks) {
+  const isSameMap = (nextMapId === state.mapId && !opts.resetGimmicks);
+  if (isSameMap) {
+    captureEntitiesToPersist();
+  } else {
     resetAllGimmicks();
   }
   state.mapId = nextMapId;
@@ -14180,6 +14381,7 @@ function selectMap(mapId, opts = {}) {
     if (sp) setGimmickOpen(sp, true, getGimmickTargetAreaKey(sp, state.mapId));
   }
   const def = getMapDef();
+  const prevVariantIdx = state.variantIdx;
   state.variantIdx = opts.variantIdx ?? 0;
   state.loopOrigin = 0;
   state.floor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
@@ -14192,7 +14394,21 @@ function selectMap(mapId, opts = {}) {
     col: (opts.col !== undefined) ? opts.col : stPos.col,
     row: (opts.row !== undefined) ? opts.row : stPos.row
   };
-  resetTransientBattleState();
+  if (isSameMap) {
+    cancelScrollAnim();
+    cancelViewportGlide();
+    hideMapToast();
+    state.hoverCell = null;
+    state.playerShots = [];
+    state.enemyShots = [];
+    state.enemyMeleeEffects = [];
+    state.hitEffects = [];
+    if (prevVariantIdx !== state.variantIdx) {
+      MapCache.clear("entities", { keepPersist: true });
+    }
+  } else {
+    resetTransientBattleState();
+  }
   state.pinnedChips.clear();
   state.dragHighlightChip = null;
   state.chipAnchor = null;
@@ -14458,6 +14674,10 @@ function openRomFile(file) {
       const prevScrollL = vp.scrollLeft;
       const prevScrollT = vp.scrollTop;
 
+      if (wasLoaded) {
+        captureEntitiesToPersist();
+      }
+
       cancelScrollAnim();
       cancelViewportGlide();
       stopDynamicLoop();
@@ -14466,15 +14686,20 @@ function openRomFile(file) {
       lastActorMoveTick = 0;
       lastShotTick = 0;
       resetKeyNav();
-      clearMapCaches("all");
-      state.playerShots = [];
-      state.enemyShots = [];
-      state.enemyMeleeEffects = [];
-      state.playerBlinkUntil = 0;
-      state.defeatedActors.clear();
-      state.dyingActors.clear();
-      state.defeatedVersion++;
-      state.hitEffects = [];
+      MapCache.clear("all", { keepPersist: wasLoaded });
+      if (!wasLoaded) {
+        state.playerShots = [];
+        state.enemyShots = [];
+        state.enemyMeleeEffects = [];
+        state.playerBlinkUntil = 0;
+        state.defeatedActors.clear();
+        state.dyingActors.clear();
+        state.defeatedVersion++;
+        state.hitEffects = [];
+      } else {
+        state.defeatedVersion++;
+        state.actorMoveVersion++;
+      }
       state.playerAtkHeld = false;
       state.playerAtkUntil = 0;
       state.playerRapidNextAt = 0;
@@ -14656,7 +14881,7 @@ function setCharDisplayMode(v) {
     state.npcMode = "none";
     state.ovEnemy = false;
   }
-  clearMapCaches("entities");
+  MapCache.clear("entities");
   syncAndRender();
 }
 
