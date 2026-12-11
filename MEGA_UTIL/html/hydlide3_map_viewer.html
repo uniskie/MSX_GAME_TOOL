@@ -4530,6 +4530,10 @@ const MAP_ANNOT_DB = {
     { key: 0x36, disp: 0x49, cat: "warp", badge: "ワ", title: "ワープ地点 → 地上 1DH",
       detail: "地上 (00H/1DH) チップ49H#1 右向きへワープ",
       jump: { mapId: 0x00, key: 0x1D, findChip: 0x49, findNth: 1, dir: 0x08, label: "地上 1DH" } },
+    { key: 0x3E, areaWide: true, areaWideLabel: "エリア全域", kind: "道具使用",
+      cat: "event", badge: "巻", title: "ジムの巻物で失われた宮殿が浮上",
+      detail: "エリア 3EH 内（歩ける場所）ならどこでもジムの巻物を使うと効果音 0AH が鳴って消滅し (D096H=1, DAC1H=2)、現在座標・向きのまま 3FH（失われた宮殿浮上後）へ切り替わる",
+      jump: { mapId: 0x00, key: 0x3F, variantIdx: 1, keepPosIfSameArea: 0x3E, findChip: 0x4D, findNth: 1, dir: 0x02, label: "地上 3FH (宮殿浮上後)" } },
     { key: 0x3F, disp: 0x4D, cat: "warp", badge: "入", title: "失われた宮殿 1F 入口",
       detail: "ジムの巻物で浮上後に出現 → 失われた宮殿 1F (19H/07H) チップ97H#1 上向きへ",
       jump: { mapId: 0x19, key: 0x07, findChip: 0x97, findNth: 1, dir: 0x01, floor: 1, label: "失われた宮殿 1F" } }
@@ -5283,8 +5287,18 @@ const AnnotationResolver = {
     return { byCell, cellPrimary, clusters, areaWide };
   },
 
-  resolveJumpLanding(rom, profile, tilesetCache, jump) {
+  resolveJumpLanding(rom, profile, tilesetCache, jump, curCell = null) {
     if (!jump) return null;
+    if (jump.keepPosIfSameArea !== undefined && curCell && curCell.key === jump.keepPosIfSameArea) {
+      return {
+        mapId: jump.mapId,
+        key: jump.key,
+        variantIdx: jump.variantIdx,
+        floor: jump.floor,
+        col: Math.max(0, Math.min(21, curCell.col)),
+        row: Math.max(0, Math.min(21, curCell.row))
+      };
+    }
     if (jump.fixedX !== undefined && jump.fixedY !== undefined) {
       return {
         mapId: jump.mapId,
@@ -9544,7 +9558,7 @@ function drawDynamicHitEffects(rc) {
 function drawDynamicAnnotBadges(rc) {
   if (!state.ovAnnot) return;
 
-  const { ctx, vis, screenMap, visiblePlacements } = rc;
+  const { ctx, geo, vis, screenMap, visiblePlacements } = rc;
   ctx.save();
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 1;
@@ -9577,6 +9591,45 @@ function drawDynamicAnnotBadges(rc) {
         lastFont = nextFont;
       }
       ctx.fillText(prim.badge, bx + 7, by + 7.5);
+    }
+
+    const awList = annotData.areaWide || [];
+    if (awList.length > 0) {
+      let hasAwTarget = true;
+      if (cm) {
+        hasAwTarget = false;
+        for (let i = 0; i < 484; i++) {
+          if (cm[i] && scr.effAttr[i] === 0x00) { hasAwTarget = true; break; }
+        }
+      }
+      if (hasAwTarget) {
+        const b = pl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
+        const baseX = ox + (cm ? (b.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
+        const baseY = oy + (cm ? (b.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
+        const hasAreaBadge = !!(state.ovFrame && state.viewMode !== "single" && (geo.mode === "full" || geo.mode === "unfold"));
+        let ax = baseX + (hasAreaBadge ? 33 : 0);
+        const ay = baseY;
+        for (const a of awList) {
+          if (ax + 36 >= vis.x0 && ax <= vis.x1 && ay + 15 >= vis.y0 && ay <= vis.y1) {
+            const st = ANNOT_CAT_STYLE[a.category] || ANNOT_CAT_STYLE.info;
+            ctx.fillStyle = st.badgeBg;
+            ctx.fillRect(ax, ay, 14, 15);
+            ctx.fillStyle = "rgba(0,14,88,0.88)";
+            ctx.fillRect(ax + 14, ay, 22, 15);
+            ctx.strokeStyle = st.stroke;
+            ctx.strokeRect(ax + 0.5, ay + 0.5, 35, 14);
+            ctx.fillStyle = st.badgeFg;
+            ctx.font = (a.badge.length >= 2) ? "bold 8px monospace" : "bold 10px sans-serif";
+            ctx.fillText(a.badge, ax + 7, ay + 7.5);
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 8.5px sans-serif";
+            ctx.fillText("全域", ax + 25, ay + 7.5);
+            lastFont = "";
+            ctx.strokeStyle = "#ffffff";
+          }
+          ax += 38;
+        }
+      }
     }
   }
   ctx.restore();
@@ -10391,9 +10444,10 @@ function executeJump(jump) {
     state.waterCastleBridge = true;
   }
 
-  const land = AnnotationResolver.resolveJumpLanding(state.rom, state.profile, state.tilesetCache, jump);
+  const isKeepPos = !!(jump.keepPosIfSameArea !== undefined && state.selectedCell && state.selectedCell.key === jump.keepPosIfSameArea);
+  const land = AnnotationResolver.resolveJumpLanding(state.rom, state.profile, state.tilesetCache, jump, state.selectedCell);
   if (!land) return;
-  if (jump.dir) state.playerDir = jump.dir;
+  if (jump.dir && !isKeepPos) state.playerDir = jump.dir;
   // 転送機などで移動先着地座標の真上に帰還イベントがあるケースで、キー押しっぱなしによる高速往復暴発を防止するため連続移動を停止
   resetKeyNav();
   selectMap(land.mapId, {
@@ -10435,7 +10489,7 @@ function getSelectedCellJump(includeAreaWide = false) {
   const annots = annotData.byCell.get(idx) || [];
   const hit = annots.find(a => a && a.jump);
   if (hit) return hit.jump;
-  if (includeAreaWide && scr.effAttr[idx] === 0x00 && annotData.areaWide) {
+  if (includeAreaWide && annots.length === 0 && (scr.effAttr[idx] & 0x40) === 0 && annotData.areaWide) {
     const awHit = annotData.areaWide.find(a => a && a.jump);
     if (awHit) return awHit.jump;
   }
@@ -10676,7 +10730,8 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
   const annotData = getScreenAnnotationsCached(state.mapId, inspectCell.key, scr);
   const idx = inspectCell.row * 22 + inspectCell.col;
   const annots = annotData.byCell.get(idx) || [];
-  const areaWideAnnots = (scr.effAttr[idx] === 0x00 && annotData.areaWide) ? annotData.areaWide : [];
+  const hasCellAnnot = (annots.length > 0 || (scr.effAttr[idx] & 0x40) !== 0);
+  const areaWideAnnots = (!hasCellAnnot && annotData.areaWide) ? annotData.areaWide : [];
   const dispAnnots = annots.concat(areaWideAnnots);
   const geo = state.renderGeo;
   const plForTarget = geo ? findPlacementForCell(geo, target) : null;
