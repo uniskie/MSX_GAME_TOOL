@@ -3032,6 +3032,9 @@ function calcGameTimerMs(baseMs, minMs = TIMER_SPEC.precisionMs) {
 const TIMER = Object.freeze({
   // --- ゲーム進行・アニメーション周期（ベースティック連動） ---
   actorStepMs:           calcGameTimerMs(60),   // 敵・NPC移動 / 攻撃判定 / 敵弾移動
+  bossStepMs:            calcGameTimerMs(80),   // ボス戦アクション進行（ドラゴン首伸縮・ガイザック模様/弾）
+  bossFlashMs:           360,                   // ボス撃破時の画面点滅時間
+  bossFlashToggleMs:     60,                    // ボス撃破点滅の切替間隔 (ms)
   playerMoveStepMs:      calcGameTimerMs(120),  // カーソル・自機通常移動（実機2ループ=速度1の敵と等速）
   playerShotStepMs:      calcGameTimerMs(65),   // 自機飛び道具移動
   idleAnimMs:            calcGameTimerMs(240),  // 妖精・足踏みアニメ
@@ -3930,14 +3933,18 @@ const CollisionUtil = {
   // 飛び道具用の共通壁判定（プレイヤー弾・敵弾で共用）
   isShotWall(geo, gx, gy, screenMap = null) {
     if (!geo) return true;
+    const isWallCell = (key, col, row) => {
+      const baseScr = (screenMap && screenMap.get(key))
+        || (geo.screenMap && geo.screenMap.get(key))
+        || loadScreenWithState(state.mapId, key);
+      const scr = BossCtrl.getEffectiveScreen(baseScr);
+      return (scr.effAttr[row * 22 + col] & 0x20) !== 0;
+    };
     if (geo.mode === "single") {
       if (gx < 0 || gx >= 22 || gy < 0) return true;
       // 実機 D43CH の下側外周行 (C=25, cell row=22) は壁ビットなし
       if (gy >= 22) return false;
-      const scr = (screenMap && screenMap.get(state.curKey))
-        || (geo.screenMap && geo.screenMap.get(state.curKey))
-        || loadScreenWithState(state.mapId, state.curKey);
-      return (scr.effAttr[gy * 22 + gx] & 0x20) !== 0;
+      return isWallCell(state.curKey, gx, gy);
     }
     if (state.viewMode === "single" && !state.centerScroll) {
       const pPl = findPlacementForCell(geo, state.selectedCell);
@@ -3946,17 +3953,11 @@ const CollisionUtil = {
       const ly = gy - pPl.cellY;
       if (lx < 0 || lx >= 22 || ly < 0) return true;
       if (ly >= 22) return false;
-      const scr = (screenMap && screenMap.get(pPl.key))
-        || (geo.screenMap && geo.screenMap.get(pPl.key))
-        || loadScreenWithState(state.mapId, pPl.key);
-      return (scr.effAttr[ly * 22 + lx] & 0x20) !== 0;
+      return isWallCell(pPl.key, lx, ly);
     }
     const hit = resolveGlobalCell(geo, gx, gy);
     if (!hit) return true;
-    const scr = (screenMap && screenMap.get(hit.key))
-      || (geo.screenMap && geo.screenMap.get(hit.key))
-      || loadScreenWithState(state.mapId, hit.key);
-    return (scr.effAttr[hit.row * 22 + hit.col] & 0x20) !== 0;
+    return isWallCell(hit.key, hit.col, hit.row);
   },
 
   // 選択セル（自機2×2 / カーソル1×1）とワールド配置アクターが重なるか判定
@@ -6432,6 +6433,8 @@ const state = {
     spaceshipPodOpen: new Set(),
     palacePodOpen: false
   },
+  bossState: "idle", // "idle"(未アクション) | "battle"(戦闘中) | "defeated"(撃破後)
+  playerAtkId: 0,
   jumpHistory: [],
 
   annotScope: "map",     // "map" | "area"
@@ -8760,7 +8763,7 @@ function findOutsideEdgeSpotSingle(pl, worldPl, scr, hCells, ignoreWall, activeR
   const isFreeOutside = (wx, wy) => {
     const wx1 = wx + 1, wy1 = wy + hCells - 1;
     for (const ar of activeRects) {
-      if (wx <= ar.x1 && wx1 >= ar.x0 && wy <= ar.y1 && wy1 >= ar.y0) return false;
+      if (CollisionUtil.rectsOverlap(wx, wy, wx1, wy1, ar.x0, ar.y0, ar.x1, ar.y1)) return false;
     }
     return true;
   };
@@ -9026,7 +9029,7 @@ function findWindowOutsideSpot(ctx, winRect, hCells, ignoreWall, reqKey) {
     const wy = inRes.worldPl.cellY + virtRow;
     const wx1 = wx + 1, wy1 = wy + hCells - 1;
     for (const ar of activeRects) {
-      if (wx <= ar.x1 && wx1 >= ar.x0 && wy <= ar.y1 && wy1 >= ar.y0) return null;
+      if (CollisionUtil.rectsOverlap(wx, wy, wx1, wy1, ar.x0, ar.y0, ar.x1, ar.y1)) return null;
     }
     return {
       col: virtCol,
@@ -9350,6 +9353,21 @@ function stepRespawns(nowTs = performance.now()) {
 
 function rerollSpawns() {
   if (!state.rom) return;
+  if (BossCtrl.isBossRoom() && state.bossState !== "idle") {
+    state.bossState = "battle";
+    BossCtrl.flashUntil = 0;
+    BossCtrl.ensureSynced(true);
+    state.playerShots = [];
+    state.hitEffects = [];
+    state.playerBlinkUntil = 0;
+    rebuildSpecialBar();
+    syncControls();
+    if (!ViewportCtrl.isAnimating()) renderDynamicLayer({ full: false });
+    renderCellInfo();
+    SimCtrl.sync();
+    setStatus("ボスの状態を戦闘開始時へリセットしました", "ok");
+    return;
+  }
   const can = state.defeatedActors.size > 0 || state.dyingActors.size > 0 || ScreenEntityPlacer.canRerollMap(
     state.rom, state.profile, state.mapId, getVariant(),
     state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.actionMode
@@ -9409,7 +9427,7 @@ function drawChipHighlights(ctx, geo, vis, screenMap) {
     if (ox + 22 * 16 <= vis.x0 || ox >= vis.x1 || oy + 22 * 16 <= vis.y0 || oy >= vis.y1) {
       continue;
     }
-    const scr = screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+    const scr = BossCtrl.getEffectiveScreen(screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key));
     const cm = pl.cellMask;
     const r0 = Math.max(0, Math.floor((vis.y0 - oy) / 16));
     const r1 = Math.min(21, Math.floor((vis.y1 - 1 - oy) / 16));
@@ -9769,14 +9787,16 @@ function getViewportCanvasRect(geo, padPx = 48) {
 function getBgMaskMetaAtGlobal(geo, bgDecoded, gx, gy) {
   if (geo.mode === "single") {
     if (gx >= 0 && gx < 22 && gy >= 0 && gy < 22) {
-      const scr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
+      const baseScr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
+      const scr = BossCtrl.getEffectiveScreen(baseScr);
       return bgDecoded.maskMeta[scr.effDisp[gy * 22 + gx]];
     }
     return { m: 0xC8 };
   }
   const hit = resolveGlobalCell(geo, gx, gy);
   if (!hit) return { m: 0x00 };
-  const scr = (geo.screenMap && geo.screenMap.get(hit.key)) || loadScreenWithState(state.mapId, hit.key);
+  const baseScr = (geo.screenMap && geo.screenMap.get(hit.key)) || loadScreenWithState(state.mapId, hit.key);
+  const scr = BossCtrl.getEffectiveScreen(baseScr);
   return bgDecoded.maskMeta[scr.effDisp[hit.row * 22 + hit.col]];
 }
 
@@ -10280,11 +10300,6 @@ function renderDynamicLayer(opts = {}) {
     }
   }
 
-  // 0.5 チップセット強調オーバーレイ（アニメーション・スクロール時も消えないよう動的レイヤで合成）
-  if (state.pinnedChips.size > 0 || state.dragHighlightChip !== null) {
-    drawChipHighlights(ctx, geo, vis, screenMap);
-  }
-
   const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
   const bgDecoded = state.tilesetCache.decodeBank(gfxBank);
   const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
@@ -10302,7 +10317,16 @@ function renderDynamicLayer(opts = {}) {
           }));
 
   const nowTs = performance.now();
-  const rc = { ctx, geo, vis, screenMap, bgDecoded, sprPal, sprPalKey, visiblePlacements, nowTs };
+  const rc = { ctx, geo, vis, screenMap, gfxBank, bgDecoded, sprPal, sprPalKey, visiblePlacements, nowTs };
+
+  if (BossCtrl.isActive()) {
+    BossCtrl.drawTilesAndOverlays(rc);
+  }
+
+  // 0.5 チップセット強調オーバーレイ（アニメーション・スクロール時も消えないよう動的レイヤで合成）
+  if (state.pinnedChips.size > 0 || state.dragHighlightChip !== null) {
+    drawChipHighlights(ctx, geo, vis, screenMap);
+  }
 
   const hideSprInSight = !!(state.sightMode > 0 && state.sightHideSprites);
   if (state.sightMode > 0 && !hideSprInSight) {
@@ -10325,6 +10349,7 @@ function renderDynamicLayer(opts = {}) {
     drawDynamicHitEffects(rc);
   }
 
+  BossCtrl.drawShotsAndFlash(rc);
   drawDynamicAnnotBadges(rc);
 }
 
@@ -10924,6 +10949,7 @@ function renderCellInfo() {
   const inspectCell = isPlayerInspect ? getActiveEventCell(target) : target;
   let scr = state.renderGeo.screenMap && state.renderGeo.screenMap.get(inspectCell.key);
   if (!scr) scr = loadScreenWithState(state.mapId, inspectCell.key);
+  scr = BossCtrl.getEffectiveScreen(scr);
 
   const idx = inspectCell.row * 22 + inspectCell.col;
   const raw = scr.raw[idx];
@@ -10972,8 +10998,12 @@ function renderCellInfo() {
   const ab = $("ci_attrBadge");
   let convTxt = "通常地形 (変換なし)";
   if (effAttr === 0x20) {
-    ab.innerHTML = `<span class="bdg bad">壁・障害物 (20H)</span>`;
-    convTxt = `壁変換表[${raw - 0xC8}] (生 ${hex2(raw)}H → 表示 ${hex2(staticDisp)}H)`;
+    ab.innerHTML = (attr === 0x20)
+      ? `<span class="bdg bad">壁・障害物 (20H)</span>`
+      : `<span class="bdg bad">動的壁・障害物 (20H)</span>`;
+    convTxt = (attr === 0x20)
+      ? `壁変換表[${raw - 0xC8}] (生 ${hex2(raw)}H → 表示 ${hex2(staticDisp)}H)`
+      : `動的変化により壁・障害物 (20H) が設定（元チップ ${hex2(staticDisp)}H）`;
   } else if (effAttr & 0x40) {
     if (attr === 0x40) {
       ab.innerHTML = `<span class="bdg warn">接触イベント (40H)</span>`;
@@ -12498,6 +12528,8 @@ function setMapVariant(idx) {
   UiToast.hide();
   state.hoverCell = null;
   if (areaChanged) {
+    state.bossState = "idle";
+    BossCtrl.clear();
     state.playerShots = [];
     state.enemyShots = [];
     state.enemyMeleeEffects = [];
@@ -12609,12 +12641,12 @@ function tryActivateGimmickAt(key, col, row, opts = {}) {
       const sc = state.selectedCell.col;
       const sr = state.selectedCell.row;
       const d = DIR_INFO[state.playerDir] || { dx: 0, dy: 0 };
-      const overlapSelf = (sc <= targetNpc.col + 1 && sc + 1 >= targetNpc.col && sr <= targetNpc.row + 1 && sr + 1 >= targetNpc.row);
+      const overlapSelf = CollisionUtil.rectsOverlap(sc, sr, sc + 1, sr + 1, targetNpc.col, targetNpc.row, targetNpc.col + 1, targetNpc.row + 1);
       const fc = sc + d.dx, fr = sr + d.dy;
-      const overlapFront = (fc <= targetNpc.col + 1 && fc + 1 >= targetNpc.col && fr <= targetNpc.row + 1 && fr + 1 >= targetNpc.row);
+      const overlapFront = CollisionUtil.rectsOverlap(fc, fr, fc + 1, fr + 1, targetNpc.col, targetNpc.row, targetNpc.col + 1, targetNpc.row + 1);
       hit = overlapSelf || overlapFront;
     } else {
-      hit = (col >= targetNpc.col && col <= targetNpc.col + 1 && row >= targetNpc.row && row <= targetNpc.row + 1);
+      hit = CollisionUtil.rectsOverlap(col, row, col, row, targetNpc.col, targetNpc.row, targetNpc.col + 1, targetNpc.row + 1);
     }
     return hit ? finishActivate() : false;
   }
@@ -12626,7 +12658,28 @@ function tryActivateGimmickAt(key, col, row, opts = {}) {
   return cellAnnots.some(act.matchAnnot) ? finishActivate() : false;
 }
 
-function toggleMapGimmick() {
+function setBossState(nextState) {
+  if (!BossCtrl.isBossRoom() || !BossCtrl.STATE_ORDER.includes(nextState)) return false;
+  if (state.bossState === nextState) return false;
+  state.bossState = nextState;
+  BossCtrl.flashUntil = 0;
+  BossCtrl.ensureSynced(true);
+  rebuildSpecialBar();
+  syncControls();
+  if (state.rom && !ViewportCtrl.isAnimating()) {
+    renderDynamicLayer({ full: false });
+    renderCellInfo();
+  }
+  SimCtrl.sync();
+  return true;
+}
+
+function toggleMapGimmick(step = 1) {
+  if (BossCtrl.isBossRoom()) {
+    const idx = BossCtrl.STATE_ORDER.indexOf(state.bossState);
+    const next = BossCtrl.STATE_ORDER[(Math.max(0, idx) + step + BossCtrl.STATE_ORDER.length) % BossCtrl.STATE_ORDER.length];
+    return setBossState(next);
+  }
   const spec = findGimmickSpec(state.mapId);
   if (!spec) return false;
   const areaKey = getGimmickTargetAreaKey(spec, state.mapId);
@@ -12643,8 +12696,9 @@ function rebuildSpecialBar() {
 
   const hasVariants = def.variants.length > 1;
   const gimmick = findGimmickSpec(def.id);
+  const hasBoss = BossCtrl.isBossRoom(def.id, state.variantIdx);
 
-  if (!hasVariants && !gimmick) {
+  if (!hasVariants && !gimmick && !hasBoss) {
     bar.classList.add("is-empty");
     $("specialLabel").textContent = "特殊切替";
     box.innerHTML = `<span class="special-none">なし</span>`;
@@ -12655,8 +12709,10 @@ function rebuildSpecialBar() {
   if (hasVariants) {
     if (def.id >= 0x0D && def.id <= 0x0F) $("specialLabel").textContent = "階層 [S]";
     else $("specialLabel").textContent = (def.id === 0x00) ? "地上 [S]" : "区画 [S]";
-  } else {
+  } else if (gimmick) {
     $("specialLabel").textContent = gimmick.barLabel;
+  } else {
+    $("specialLabel").textContent = "ボス [G]";
   }
 
   const shortVariantLabels = {
@@ -12734,6 +12790,35 @@ function rebuildSpecialBar() {
         if (isGimmickOpen(gimmick, areaKey) === opt.val) return;
         setGimmickOpen(gimmick, opt.val, areaKey);
         applyGimmickRenderAndFocus(gimmick.focusTerrain);
+      });
+      seg.appendChild(b);
+    });
+    box.appendChild(seg);
+  }
+
+  if (hasBoss) {
+    if (hasVariants || gimmick) {
+      const lbl = document.createElement("span");
+      lbl.className = "ctrl-lbl";
+      lbl.style.marginLeft = "6px";
+      lbl.textContent = "ボス [G]";
+      box.appendChild(lbl);
+    }
+    const bossOpts = [
+      { val: "idle",     label: "未アクション", tip: "ROM配置データそのままの初期状態（静止 / G・Shift+Gキーで切替）" },
+      { val: "battle",   label: "戦闘中",       tip: "アクション設定(A)に従い動作：歩行=本体アニメ・コア開閉 / 攻撃=弾発射・被弾・10発撃破（G・Shift+Gキーで切替）" },
+      { val: "defeated", label: "撃破後",       tip: "実機撃破処理後のマップ状態（ドラゴン=全首切り株 / ガイザック=コア開放＋被弾表情 / G・Shift+Gキーで切替）" }
+    ];
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    bossOpts.forEach(opt => {
+      const b = document.createElement("button");
+      b.className = "mini" + (state.bossState === opt.val ? " active" : "");
+      b.textContent = opt.label;
+      b.title = opt.tip;
+      b.addEventListener("click", () => {
+        setBossState(opt.val);
+        b.blur();
       });
       seg.appendChild(b);
     });
@@ -13515,10 +13600,13 @@ function getPlayerOverlapState(geo, pl, key, scr, col, row, opts = {}) {
       }
     }
   }
+  const bossHit = BossCtrl.getHitOverlap(key, col, row);
+  if (bossHit) hitActors.push(bossHit);
   return { oob: false, wallCount, actors: hitActors };
 }
 
 function handlePlayerStepEvent(mapId, key, scr, col, row, opts = {}) {
+  if (BossCtrl.isActive() && state.bossState === "battle") return false;
   const footRow = row + 1;
   if (footRow < 0 || footRow >= 22) return false;
   const fIdx = footRow * 22 + col;
@@ -13568,8 +13656,8 @@ function resolvePlayerStepTarget(geo, curPl, baseCol, baseRow, dx, dy, allowHidd
 
   if (geo.mode === "single") {
     if (nc >= 0 && nc <= 20 && nr >= 0 && nr <= 20) {
-      const scr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
-      return { kind: "same", pl: curPl, key: state.curKey, scr, col: nc, row: nr };
+      const baseScr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
+      return { kind: "same", pl: curPl, key: state.curKey, scr: BossCtrl.getEffectiveScreen(baseScr), col: nc, row: nr };
     }
     const nextKey = getAdjacentKey(dx, dy);
     if (nextKey === null) return { kind: "blocked", reason: "wall" };
@@ -13586,7 +13674,8 @@ function resolvePlayerStepTarget(geo, curPl, baseCol, baseRow, dx, dy, allowHidd
   // ゲームマップ / 全体RAW
   // 非表示エリア(hiddenByMask)へは当たり判定OFF・壁抜け時を含め進入不可（現在エリア内の壁すり抜け・接続済み隣接エリア移動は可）
   if (nc >= 0 && nc <= 20 && nr >= 0 && nr <= 20) {
-    const scr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
+    const baseScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
+    const scr = BossCtrl.getEffectiveScreen(baseScr);
     const cm = curPl.cellMask;
     if (!cm || (cm[(nr + 1) * 22 + nc] || cm[(nr + 1) * 22 + nc + 1])) {
       return { kind: "same", pl: curPl, key: curPl.key, scr, col: nc, row: nr };
@@ -14020,7 +14109,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
                 geo.placements.find(p => p.key === state.curKey);
   if (!curPl) return false;
 
-  const curScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
+  const curScr = BossCtrl.getEffectiveScreen((geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key));
   const curOv = useCollision
     ? getPlayerOverlapState(geo, curPl, curPl.key, curScr, baseCol, baseRow)
     : null;
@@ -14207,6 +14296,7 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
 
   let eventHandled = false;
   if (useCollision) {
+    if (BossCtrl.checkPlayerHazard()) renderDynamicLayer({ full: false });
     eventHandled = handlePlayerStepEvent(state.mapId, res.key, res.scr, res.col, res.row);
   }
   if (isWarp && !eventHandled && ((res.scr.effAttr[(res.row + 1) * 22 + res.col] & 0x40) === 0)) {
@@ -14216,8 +14306,9 @@ function movePlayerStep(dx, dy, altVec = null, opts = {}) {
 }
 
 function hitActorsInGlobalLine(geo, gCol, gRow, dir, meleeRange) {
-  if ((state.npcMode === "none" && !state.ovEnemy) || meleeRange <= 0) return false;
-  const globalActors = getGeoGlobalActors(geo);
+  const hasBoss = (BossCtrl.isActive() && state.bossState === "battle");
+  if (((state.npcMode === "none" && !state.ovEnemy) && !hasBoss) || meleeRange <= 0) return false;
+  const globalActors = (state.npcMode !== "none" || state.ovEnemy) ? getGeoGlobalActors(geo) : [];
   const d = DIR_INFO[dir];
   if (!d) return false;
   // 実機バンク13 4824H-4873H 準拠: 幅1セルの直線ライン上のみを走査（壁は無視・複数体ヒット可）
@@ -14233,6 +14324,9 @@ function hitActorsInGlobalLine(geo, gCol, gRow, dir, meleeRange) {
   for (let step = 0; step < meleeRange; step++) {
     const tx = sx + d.dx * step;
     const ty = sy + d.dy * step;
+    if (hasBoss && BossCtrl.tryPlayerHit(geo, tx, ty, { isMelee: true, atkId: state.playerAtkId })) {
+      hitAny = true;
+    }
     for (const a of globalActors) {
       if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
       if (a.spawnBlinkUntil && a.spawnBlinkUntil > nowAtk) continue;
@@ -14244,7 +14338,10 @@ function hitActorsInGlobalLine(geo, gCol, gRow, dir, meleeRange) {
   return hitAny;
 }
 
-function hitShotActorAtGlobal(geo, sgx, sgy) {
+function hitShotActorAtGlobal(geo, sgx, sgy, shotDir = state.playerDir) {
+  if (BossCtrl.isActive() && state.bossState === "battle" && BossCtrl.tryPlayerHit(geo, sgx, sgy, { isMelee: false, shotDir })) {
+    return true;
+  }
   if (state.npcMode === "none" && !state.ovEnemy) return false;
   const globalActors = getGeoGlobalActors(geo);
   // 実機バンク13 4458H/4495H/44A4H 準拠: 弾の座標 (sgx, sgy) の1セルのみで敵占有ビットを判定（先着1体）
@@ -14280,6 +14377,7 @@ function applyPlayerMeleeHit() {
 function triggerPlayerAttack() {
   if (!state.rom || state.playerMode !== "attack" || !state.selectedCell) return;
   const now = performance.now();
+  state.playerAtkId++;
   state.playerAtkUntil = now + (state.playerRapid ? TIMER.playerAtkRapidHoldMs : TIMER.playerAtkHoldMs);
 
   const geo = state.renderGeo || computeRenderGeometry();
@@ -14417,7 +14515,7 @@ function stepPlayerShots() {
   for (const s of state.playerShots) {
     if (s.remain <= 1) continue;
     // 実機 4458H: 移動前の現在座標 (s.gx, s.gy) でも敵ビットを検査
-    if (hitShotActorAtGlobal(geo, s.gx, s.gy)) {
+    if (hitShotActorAtGlobal(geo, s.gx, s.gy, s.dir)) {
       defeatedAny = true;
       continue;
     }
@@ -14441,7 +14539,7 @@ function stepPlayerShots() {
     if (state.playerCollision && CollisionUtil.isShotWall(geo, ngX, ngY + 1)) {
       continue;
     }
-    if (hitShotActorAtGlobal(geo, ngX, ngY)) {
+    if (hitShotActorAtGlobal(geo, ngX, ngY, s.dir)) {
       defeatedAny = true;
       continue;
     }
@@ -14459,12 +14557,626 @@ function stepPlayerShots() {
   return true;
 }
 
+const BossCtrl = {
+  MAX_HP: 10,
+  STATE_ORDER: ["idle", "battle", "defeated"],
+  DRAGON_HEAD_OPEN:   [0xA6,0xA7,0xA8,0xA9, 0x28,0x29,0x2A,0x2B, 0x32,0x33,0x34,0x35, 0x1E,0x3D,0x3E,0x1E],
+  DRAGON_HEAD_CLOSED: [0xA6,0xA7,0xA8,0xA9, 0x28,0x48,0x49,0x2B, 0x32,0x33,0x34,0x35, 0x1E,0x3D,0x3E,0x1E],
+  DRAGON_HEAD_WALL: [0,0,0,0, 1,1,1,1, 1,1,1,1, 0,1,1,0],
+  GAIZACK_CORE_OPEN:   [0x8A,0x8B, 0x94,0x95, 0x84,0x85],
+  GAIZACK_CORE_CLOSED: [0x9A,0x9B, 0xA4,0xA5, 0x5E,0x5F],
+  GAIZACK_PAT_MAIN: [
+    [0x64,0x65,0x6E,0x6F], [0x66,0x67,0x70,0x71],
+    [0x68,0x69,0x72,0x73], [0x66,0x67,0x70,0x71]
+  ],
+  GAIZACK_PAT_FACE: [
+    [0x7E,0x7F,0x88,0x89], [0x9E,0x9F,0xA8,0xA9],
+    [0x7E,0x7F,0x88,0x89], [0x86,0x87,0x90,0x91]
+  ],
+  GAIZACK_PAT_HIT: [0x86,0x87,0xC2,0xC3],
+  GAIZACK_SHOTS_INIT: [
+    { kindCode: 0x0D, dx: 0, dy: 0 },
+    { kindCode: 0x05, dx: 1, dy: 0 },
+    { kindCode: 0x09, dx: 1, dy: 1 },
+    { kindCode: 0x09, dx: 0, dy: 1 }
+  ],
+
+  data: null,
+  flashUntil: 0,
+
+  getKind(mapId = state.mapId, vIdx = state.variantIdx) {
+    if (mapId === 0x14 && getVariant(mapId, vIdx).id === "boss") return "dragon";
+    if (mapId === 0x21) return "gaizack";
+    return null;
+  },
+
+  isBossRoom(mapId = state.mapId, vIdx = state.variantIdx) {
+    return this.getKind(mapId, vIdx) !== null;
+  },
+
+  isActive() {
+    return !!(state.rom && this.isBossRoom() && state.bossState !== "idle");
+  },
+
+  clear() {
+    this.data = null;
+    this.flashUntil = 0;
+  },
+
+  _setCell(d, col, row, chip, wallVal = null, evVal = null, hitVal = null) {
+    if (col < 0 || col >= 22 || row < 0 || row >= 22) return;
+    const idx = row * 22 + col;
+    if (chip !== null) d.disp[idx] = chip;
+    if (wallVal !== null) d.attr[idx] = wallVal ? (d.attr[idx] | 0x20) : (d.attr[idx] & ~0x20);
+    if (evVal !== null) d.attr[idx] = evVal ? (d.attr[idx] | 0x40) : (d.attr[idx] & ~0x40);
+    if (hitVal !== null) d.hitBits[idx] = hitVal ? 1 : 0;
+  },
+
+  _drawDragonHead4x4(d, col, row, closed) {
+    const pat = closed ? this.DRAGON_HEAD_CLOSED : this.DRAGON_HEAD_OPEN;
+    for (let dr = 0; dr < 4; dr++) {
+      for (let dc = 0; dc < 4; dc++) {
+        const k = dr * 4 + dc;
+        this._setCell(d, col + dc, row + dr, pat[k], this.DRAGON_HEAD_WALL[k]);
+      }
+    }
+  },
+
+  _drawDragonExtend(d, col, row) {
+    const neck = [0x1E, 0xB0, 0xB1, 0x1E];
+    for (let dc = 0; dc < 4; dc++) this._setCell(d, col + dc, row, neck[dc]);
+    this._drawDragonHead4x4(d, col, row + 1, false);
+  },
+
+  _drawDragonRetract(d, col, row) {
+    for (let dc = 1; dc <= 2; dc++) this._setCell(d, col + dc, row + 4, 0x1E, 0, 0, 0);
+    this._drawDragonHead4x4(d, col, row, false);
+  },
+
+  _eraseDragonHead(d, headIdx) {
+    const h = d.heads[headIdx];
+    if (!h) return;
+    const delRow = (headIdx === 1) ? (h.row - 1) : h.row;
+    for (let dr = 0; dr < 4; dr++) {
+      for (let dc = 0; dc < 4; dc++) this._setCell(d, h.col + dc, delRow + dr, 0x1E, 0, 0, 0);
+    }
+    for (let dc = 1; dc <= 2; dc++) this._setCell(d, h.col + dc, delRow + 4, 0x1E, 0, 0, 0);
+    this._setCell(d, h.col + 1, delRow - 1, 0x20);
+    this._setCell(d, h.col + 2, delRow - 1, 0x21);
+  },
+
+  _writeGaizackCore(d, open) {
+    const p = d.coords && d.coords[7];
+    if (!p) return;
+    const tbl = open ? this.GAIZACK_CORE_OPEN : this.GAIZACK_CORE_CLOSED;
+    for (let dr = 0; dr < 3; dr++) {
+      for (let dc = 0; dc < 2; dc++) {
+        this._setCell(d, p.col + dc, p.row + dr, tbl[dr * 2 + dc], dr === 2 ? (open ? 0 : 1) : null);
+      }
+    }
+  },
+
+  _writeGaizack2x2(d, p, tbl) {
+    if (!p) return;
+    this._setCell(d, p.col, p.row, tbl[0]);
+    this._setCell(d, p.col + 1, p.row, tbl[1]);
+    this._setCell(d, p.col, p.row + 1, tbl[2]);
+    this._setCell(d, p.col + 1, p.row + 1, tbl[3]);
+  },
+
+  _writeGaizack2x1(d, p, tbl) {
+    if (!p) return;
+    this._setCell(d, p.col, p.row, tbl[0]);
+    this._setCell(d, p.col + 1, p.row, tbl[1]);
+  },
+
+  ensureSynced(forceReset = false) {
+    const kind = this.getKind();
+    if (!state.rom || !kind || state.bossState === "idle") {
+      this.data = null;
+      return null;
+    }
+    const sig = `${state.fileName}:${state.mapId}:${state.variantIdx}:${state.bossState}`;
+    if (!forceReset && this.data && this.data.sig === sig) return this.data;
+
+    const key = (kind === "dragon") ? 0x0C : 0x00;
+    const scr = loadScreenWithState(state.mapId, key);
+    const d = {
+      sig,
+      kind,
+      key,
+      mode: state.bossState,
+      disp: new Uint8Array(scr.effDisp),
+      attr: new Uint8Array(scr.effAttr),
+      hitBits: new Uint8Array(484),
+      lastHitAtkId: -1
+    };
+
+    if (kind === "dragon") {
+      const heads = [];
+      for (let r = 21; r >= 0 && heads.length < 3; r--) {
+        for (let c = 21; c >= 0 && heads.length < 3; c--) {
+          if (scr.effDisp[r * 22 + c] === 0xA6) heads.push({ col: c, row: r });
+        }
+      }
+      heads.sort((a, b) => a.col - b.col);
+      d.heads = heads;
+      d.headHp = (state.bossState === "defeated") ? [0, 0, 0] : [this.MAX_HP, this.MAX_HP, this.MAX_HP];
+      d.dc57 = 0; d.dc58 = 0; d.dc59 = 0; d.dc5a = 0; d.dc5b = 0;
+      d.backup = [];
+      if (state.bossState === "defeated") {
+        for (let i = 0; i < heads.length; i++) this._eraseDragonHead(d, i);
+      }
+    } else {
+      let c87 = -1, r87 = -1, c64 = -1, r64 = -1;
+      for (let i = 0; i < 484; i++) {
+        if ((scr.effAttr[i] & 0x40) === 0) continue;
+        if (c87 < 0 && scr.effDisp[i] === 0x87) { c87 = i % 22; r87 = Math.floor(i / 22); }
+        if (c64 < 0 && scr.effDisp[i] === 0x64) { c64 = i % 22; r64 = Math.floor(i / 22); }
+      }
+      if (c87 >= 0) {
+        this._setCell(d, c87, r87, null, null, null, 1);
+        this._setCell(d, c87 - 1, r87, null, null, null, 1);
+        this._setCell(d, c87 - 1, r87 + 1, null, 0, null, 1);
+      }
+      d.coords = (c64 >= 0) ? [
+        { col: c64,      row: r64     }, { col: c64 + 12, row: r64     },
+        { col: c64 + 2,  row: r64 + 1 }, { col: c64 + 10, row: r64 + 1 },
+        { col: c64 + 4,  row: r64     }, { col: c64 + 8,  row: r64     },
+        { col: c64 + 6,  row: r64 + 2 }, { col: c64 + 6,  row: r64 + 4 }
+      ] : [];
+      d.hp = (state.bossState === "defeated") ? 0 : this.MAX_HP;
+      d.dc85 = 0; d.dc86 = 0; d.dc87 = 2; d.dc88 = 0; d.dc89 = 0; d.dc8a = 0;
+      d.shots = [];
+      if (state.bossState === "defeated") {
+        this._writeGaizackCore(d, true);
+        this._writeGaizack2x2(d, d.coords[6], this.GAIZACK_PAT_HIT);
+      }
+    }
+
+    this.data = d;
+    return d;
+  },
+
+  getEffectiveScreen(scr) {
+    if (!scr || !this.isActive()) return scr;
+    const d = this.ensureSynced();
+    if (!d || scr.key !== d.key) return scr;
+    return { ...scr, effDisp: d.disp, effAttr: d.attr };
+  },
+
+  getHitOverlap(key, col, row) {
+    if (!this.isActive()) return null;
+    const d = this.ensureSynced();
+    if (!d || d.key !== key) return null;
+    let area = 0;
+    for (let dr = 0; dr < 2; dr++) {
+      const r = row + dr;
+      if (r < 0 || r >= 22) continue;
+      for (let dc = 0; dc < 2; dc++) {
+        const c = col + dc;
+        if (c >= 0 && c < 22 && d.hitBits[r * 22 + c]) area++;
+      }
+    }
+    if (area <= 0) return null;
+    return {
+      id: "boss_weak",
+      actor: (d.kind === "dragon")
+        ? { jp: "マッドドラゴン", en: "MAD DRAGON" }
+        : { jp: "ガイザック", en: "GAIZACK" },
+      area
+    };
+  },
+
+  clearShots() {
+    if (this.data && this.data.shots) this.data.shots = [];
+  },
+
+  _stepDragon(d) {
+    if (d.heads.length === 0) return false;
+    if (d.dc58 === 0) {
+      const r = Math.floor(Math.random() * d.heads.length);
+      if (d.headHp[r] <= 0) return false;
+      d.dc58 = r + 1;
+      d.dc57 = 0; d.dc59 = 0; d.dc5a = 0; d.dc5b = 0;
+      return true;
+    }
+    const idx = d.dc58 - 1;
+    const h = d.heads[idx];
+    if (d.dc5a < 6) {
+      d.dc5a++;
+      this._drawDragonHead4x4(d, h.col, h.row, (d.dc5a & 1) !== 0);
+      return true;
+    }
+    if (d.dc57 === 2) {
+      if (d.dc5b === 0) {
+        d.dc59++;
+        if (d.dc59 === 1) {
+          this._drawDragonExtend(d, h.col, h.row + 1);
+          this._setCell(d, h.col + 1, h.row + 4, 0x3A);
+          this._setCell(d, h.col + 2, h.row + 4, 0x3B);
+          this._setCell(d, h.col + 1, h.row + 5, 0x44, null, 1, 1);
+          this._setCell(d, h.col + 2, h.row + 5, 0x45, null, 1, 1);
+        } else if (d.dc59 >= 7) {
+          d.dc59 = 0;
+          d.dc5b = 1;
+          this._setCell(d, h.col + 1, h.row + 5, 0xB2, null, 1, 0);
+          this._setCell(d, h.col + 2, h.row + 5, 0xB3, null, 1, 0);
+        }
+        return true;
+      }
+      if (d.dc5b === 1) {
+        d.dc59++;
+        if (d.dc59 >= 8) {
+          d.dc5b = 2;
+          return true;
+        }
+        const rTip = h.row + 6 + d.dc59;
+        if (rTip >= 0 && rTip < 22) {
+          d.backup[d.dc59] = [d.disp[rTip * 22 + h.col + 1], d.disp[rTip * 22 + h.col + 2]];
+        }
+        this._setCell(d, h.col + 1, rTip, 0xC6, null, 1);
+        this._setCell(d, h.col + 2, rTip, 0xC7, null, 1);
+        this._setCell(d, h.col + 1, rTip - 1, 0xBC);
+        this._setCell(d, h.col + 2, rTip - 1, 0xBD);
+        return true;
+      }
+      const k = d.dc59;
+      const rCur = h.row + 5 + k;
+      if (k >= 2 && d.backup[k - 1]) {
+        this._setCell(d, h.col + 1, rCur, d.backup[k - 1][0], null, 0);
+        this._setCell(d, h.col + 2, rCur, d.backup[k - 1][1], null, 0);
+      } else {
+        this._setCell(d, h.col + 1, rCur, 0x1E, null, 0);
+        this._setCell(d, h.col + 2, rCur, 0x1E, null, 0);
+      }
+      this._setCell(d, h.col + 1, rCur - 1, 0xC6, null, 0);
+      this._setCell(d, h.col + 2, rCur - 1, 0xC7, null, 0);
+      d.dc59--;
+      if (d.dc59 <= 0) d.dc57++;
+      return true;
+    }
+    if (d.dc57 >= 5) {
+      d.dc58 = 0;
+      if (d.headHp[idx] > 0) {
+        this._drawDragonHead4x4(d, h.col, h.row, true);
+      } else {
+        this._eraseDragonHead(d, idx);
+      }
+      return true;
+    }
+    d.dc57++;
+    if (d.dc57 === 1) this._drawDragonExtend(d, h.col, h.row);
+    else if (d.dc57 === 2) this._drawDragonExtend(d, h.col, h.row + 1);
+    else if (d.dc57 === 4) this._drawDragonRetract(d, h.col, h.row + 1);
+    else if (d.dc57 === 5) this._drawDragonRetract(d, h.col, h.row);
+    return true;
+  },
+
+  _stepGaizackShots(d, nowTs) {
+    if (!d.shots || d.shots.length === 0) return false;
+    const hasPlayer = (state.playerMode !== "none" && state.selectedCell && state.selectedCell.key === d.key);
+    const px = hasPlayer ? state.selectedCell.col : -99;
+    const py = hasPlayer ? state.selectedCell.row : -99;
+    const hitsPlayer = (c, r) => hasPlayer && state.playerCollision &&
+      CollisionUtil.rectsOverlap(c, r, c, r, px, py, px + 1, py + 1);
+
+    const next = [];
+    for (const s of d.shots) {
+      if (hitsPlayer(s.col, s.row)) {
+        hitPlayerByEnemy({ jp: "ガイザック" }, "攻撃弾", nowTs);
+        continue;
+      }
+      s.remain--;
+      if (s.remain <= 0) continue;
+      const subCode = (s.kindCode >> 2) & 7;
+      s.row++;
+      s.halfCnt--;
+      if (s.halfCnt <= 0) {
+        s.halfCnt = 2;
+        if (subCode === 1) s.col--;
+        else if (subCode === 3) s.col++;
+      }
+      if (s.col < 0 || s.col >= 22 || s.row < 0 || s.row >= 22) continue;
+      if (s.row + 1 < 22 && (d.attr[(s.row + 1) * 22 + s.col] & 0x20) !== 0) continue;
+      if (hitsPlayer(s.col, s.row)) {
+        hitPlayerByEnemy({ jp: "ガイザック" }, "攻撃弾", nowTs);
+        continue;
+      }
+      next.push(s);
+    }
+    d.shots = next;
+    return true;
+  },
+
+  _stepGaizack(d, nowTs) {
+    const canAttack = (state.actionMode === "attack");
+    if (!canAttack && d.shots.length > 0) d.shots = [];
+
+    if (d.dc8a === 0) {
+      const noShots = (d.shots.length === 0);
+      const pFootEv = (state.playerMode !== "none" && state.selectedCell && state.selectedCell.key === d.key)
+        ? ((d.attr[Math.min(21, state.selectedCell.row + 1) * 22 + state.selectedCell.col] & 0x40) !== 0)
+        : false;
+      if (noShots && !pFootEv) {
+        d.dc8a = 4;
+        this._writeGaizackCore(d, true);
+        if (canAttack && d.coords[7]) {
+          const core = d.coords[7];
+          d.shots = this.GAIZACK_SHOTS_INIT.map(def => ({
+            col: core.col + def.dx,
+            row: core.row + def.dy,
+            kindCode: def.kindCode,
+            halfCnt: 1,
+            remain: 8
+          }));
+        }
+      }
+    } else {
+      d.dc8a--;
+      if (d.dc8a === 0) {
+        if (d.dc89 > 0) d.dc8a = 1;
+        else this._writeGaizackCore(d, false);
+      }
+    }
+
+    if (canAttack) this._stepGaizackShots(d, nowTs);
+
+    d.dc85 = (d.dc85 + 1) & 0xFF;
+    if ((d.dc85 & 1) !== 0) {
+      const pat = this.GAIZACK_PAT_MAIN[(d.dc85 >> 1) & 3];
+      this._writeGaizack2x1(d, d.coords[4], pat);
+      this._writeGaizack2x1(d, d.coords[5], pat);
+    }
+    d.dc86 = (d.dc86 + 1) & 0xFF;
+    if ((d.dc86 & 4) === 0) {
+      const pat = this.GAIZACK_PAT_MAIN[3 - (d.dc86 & 3)];
+      this._writeGaizack2x2(d, d.coords[0], pat);
+      this._writeGaizack2x2(d, d.coords[1], pat);
+    }
+    d.dc87 = (d.dc87 + 1) & 0xFF;
+    if ((d.dc87 & 9) === 0) {
+      const pat = this.GAIZACK_PAT_MAIN[(d.dc87 >> 1) & 3];
+      this._writeGaizack2x2(d, d.coords[2], pat);
+      this._writeGaizack2x2(d, d.coords[3], pat);
+    }
+    if (d.dc89 > 0) {
+      d.dc89--;
+      if (d.dc89 === 0) d.dc88 = 0;
+      this._writeGaizack2x2(d, d.coords[6], this.GAIZACK_PAT_HIT);
+    } else {
+      d.dc88 = (d.dc88 + 1) & 0xFF;
+      if ((d.dc88 & 0x19) === 0) {
+        this._writeGaizack2x2(d, d.coords[6], this.GAIZACK_PAT_FACE[(d.dc88 >> 1) & 3]);
+      }
+    }
+    return true;
+  },
+
+  checkPlayerHazard(nowTs = performance.now()) {
+    if (!this.isActive() || state.bossState !== "battle" || state.actionMode !== "attack") return false;
+    if (state.playerMode === "none" || !state.playerCollision || !state.selectedCell) return false;
+    const d = this.data;
+    if (!d || state.selectedCell.key !== d.key) return false;
+    const pc = state.selectedCell.col;
+    const pr = state.selectedCell.row;
+    const getAttr = (c, r) => (c >= 0 && c < 22 && r >= 0 && r < 22) ? d.attr[r * 22 + c] : 0;
+
+    if (d.kind === "dragon") {
+      const foot = getAttr(pc, pr + 1) | getAttr(pc + 1, pr + 1);
+      if (foot & 0x20) {
+        hitPlayerByEnemy({ jp: "マッドドラゴン" }, "体当たり", nowTs);
+        return true;
+      }
+      const body = foot | getAttr(pc, pr) | getAttr(pc + 1, pr);
+      if (body & 0x40) {
+        hitPlayerByEnemy({ jp: "マッドドラゴン" }, "炎", nowTs);
+        return true;
+      }
+      return false;
+    }
+
+    if (getAttr(pc, pr + 1) & 0x40) {
+      this._writeGaizackCore(d, false);
+      hitPlayerByEnemy({ jp: "ガイザック" }, "コア接触ダメージ", nowTs);
+      return true;
+    }
+    return false;
+  },
+
+  _rebuildDragonBoard(d, eraseAll = false) {
+    const baseScr = loadScreenWithState(state.mapId, d.key);
+    d.disp.set(baseScr.effDisp);
+    d.attr.set(baseScr.effAttr);
+    d.hitBits.fill(0);
+    d.dc58 = 0;
+    d.backup = [];
+    for (let i = 0; i < d.heads.length; i++) {
+      if (eraseAll || d.headHp[i] <= 0) this._eraseDragonHead(d, i);
+    }
+  },
+
+  triggerDefeat(d, bossName) {
+    state.bossState = "defeated";
+    this.flashUntil = performance.now() + TIMER.bossFlashMs;
+    state.playerShots = [];
+    d.mode = "defeated";
+    d.sig = `${state.fileName}:${state.mapId}:${state.variantIdx}:defeated`;
+    if (d.kind === "dragon") {
+      this._rebuildDragonBoard(d, true);
+    } else {
+      d.shots = [];
+      this._writeGaizackCore(d, true);
+      this._writeGaizack2x2(d, d.coords[6], this.GAIZACK_PAT_HIT);
+    }
+    rebuildSpecialBar();
+    syncControls();
+    UiToast.show(`${bossName}を撃破しました！`, "warp", TIMER.toastEventMs);
+    setStatus(`${bossName}を撃破しました（Rキー / ↻ で戦闘リセット）`, "ok");
+    SimCtrl.sync();
+  },
+
+  _hitDragon(d, col, opts) {
+    let idx = (d.dc58 > 0) ? (d.dc58 - 1) : -1;
+    if (idx < 0 || d.headHp[idx] <= 0) {
+      const px = (opts.isMelee && state.selectedCell) ? state.selectedCell.col : col;
+      for (let i = d.heads.length - 1; i >= 0; i--) {
+        if (px >= d.heads[i].col) { idx = i; break; }
+      }
+    }
+    if (idx < 0 || d.headHp[idx] <= 0) return false;
+    d.headHp[idx] = Math.max(0, d.headHp[idx] - 1);
+    if (d.headHp.every(hp => hp <= 0)) {
+      this.triggerDefeat(d, "マッドドラゴン");
+    } else if (d.headHp[idx] === 0) {
+      if (state.actionMode === "none") this._rebuildDragonBoard(d, false);
+      UiToast.show(`マッドドラゴン 首#${idx + 1} を撃破！`, "event", TIMER.toastDefeatMs);
+    } else {
+      UiToast.show(`マッドドラゴン 首#${idx + 1} に命中 (残 ${d.headHp[idx]}/${this.MAX_HP})`, "event", TIMER.toastShortMs);
+    }
+    return true;
+  },
+
+  _hitGaizack(d) {
+    d.dc89 = 10;
+    this._writeGaizack2x2(d, d.coords[6], this.GAIZACK_PAT_HIT);
+    const pFootEv = (state.selectedCell && state.selectedCell.key === d.key)
+      ? ((d.attr[Math.min(21, state.selectedCell.row + 1) * 22 + state.selectedCell.col] & 0x40) !== 0)
+      : false;
+    if (!pFootEv) {
+      UiToast.show("ガイザック：コア開放時に踏み込んで上向き攻撃でダメージ！", "event", TIMER.toastDefaultMs);
+      return true;
+    }
+    d.hp = Math.max(0, d.hp - 1);
+    if (d.hp <= 0) {
+      this.triggerDefeat(d, "ガイザック");
+    } else {
+      UiToast.show(`ガイザックに命中 (残 ${d.hp}/${this.MAX_HP})`, "event", TIMER.toastShortMs);
+    }
+    return true;
+  },
+
+  tryPlayerHit(geo, gx, gy, opts = {}) {
+    if (!this.isActive() || state.bossState !== "battle" || !geo) return false;
+    const atkDir = opts.isMelee ? state.playerDir : opts.shotDir;
+    if (atkDir !== 0x01) return false;
+    const d = this.ensureSynced();
+    if (!d) return false;
+    const pl = geo.placements.find(p => p.key === d.key);
+    if (!pl) return false;
+    const col = gx - pl.cellX;
+    const row = gy - pl.cellY;
+    if (col < 0 || col >= 22 || row < 0 || row >= 22) return false;
+    if (!d.hitBits[row * 22 + col]) return false;
+    if (opts.isMelee && opts.atkId === d.lastHitAtkId) return false;
+    if (opts.isMelee) d.lastHitAtkId = opts.atkId;
+
+    const now = performance.now();
+    state.hitEffects.push({
+      gx, gy, homeKey: d.key, homeCol: col, homeRow: row, actorRow: row, actorHCells: 2,
+      startAt: now + TIMER.hitFxDelayMs, until: now + TIMER.hitFxEndMs, shown: false
+    });
+    const ok = (d.kind === "dragon") ? this._hitDragon(d, col, opts) : this._hitGaizack(d);
+    if (ok) SimCtrl.sync();
+    return ok;
+  },
+
+  step(nowTs) {
+    if (!this.isActive() || state.bossState !== "battle" || state.actionMode === "none") return false;
+    const d = this.ensureSynced();
+    if (!d) return false;
+    const moved = (d.kind === "dragon") ? this._stepDragon(d) : this._stepGaizack(d, nowTs);
+    this.checkPlayerHazard(nowTs);
+    return moved;
+  },
+
+  drawTilesAndOverlays(rc) {
+    if (!this.isActive()) return;
+    const d = this.ensureSynced();
+    if (!d) return;
+    const { ctx, geo, gfxBank, bgDecoded } = rc;
+    const pl = geo.placements.find(p => p.key === d.key);
+    if (!pl) return;
+    const ox = pl.cellX * 16;
+    const oy = pl.cellY * 16;
+    const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
+    const maskAtlas = state.ovMask ? state.tilesetCache.getMaskAtlas(gfxBank) : null;
+
+    for (let r = 0; r < 22; r++) {
+      const dy = oy + r * 16;
+      const rowOff = r * 22;
+      for (let c = 0; c < 22; c++) {
+        const idx = rowOff + c;
+        const dx = ox + c * 16;
+        const chip = d.disp[idx];
+        const sx = (chip % 32) * 16;
+        const sy = Math.floor(chip / 32) * 16;
+        ctx.drawImage(atlas, sx, sy, 16, 16, dx, dy, 16, 16);
+        if (maskAtlas && bgDecoded.maskMeta[chip].kind !== "none") {
+          ctx.drawImage(maskAtlas, sx, sy, 16, 16, dx, dy, 16, 16);
+        }
+        const ea = d.attr[idx];
+        if (state.ovWall && (ea & 0x20)) {
+          ctx.fillStyle = "rgba(255,48,48,0.28)";
+          ctx.fillRect(dx, dy, 16, 16);
+          ctx.strokeStyle = "rgba(255,96,96,0.85)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(dx + 0.5, dy + 0.5, 15, 15);
+        }
+        if (state.ovEvent && (ea & 0x40)) {
+          ctx.fillStyle = "rgba(255,224,32,0.34)";
+          ctx.fillRect(dx, dy, 16, 16);
+          ctx.strokeStyle = "#ffe020";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(dx + 1, dy + 1, 14, 14);
+        }
+      }
+    }
+    if (state.ovGrid) {
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 16; x < 352; x += 16) { ctx.moveTo(ox + x + 0.5, oy); ctx.lineTo(ox + x + 0.5, oy + 352); }
+      for (let y = 16; y < 352; y += 16) { ctx.moveTo(ox, oy + y + 0.5); ctx.lineTo(ox + 352, oy + y + 0.5); }
+      ctx.stroke();
+    }
+  },
+
+  drawShotsAndFlash(rc) {
+    if (!this.isBossRoom()) return;
+    const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+    const d = this.data;
+    if (d && d.kind === "gaizack" && d.shots && d.shots.length > 0 && state.ovSprite && state.spriteCatalog && state.spriteCache) {
+      const pl = geo.placements.find(p => p.key === d.key);
+      const bulEnt = state.spriteCatalog.getBullet(0x01);
+      if (pl && bulEnt) {
+        for (const s of d.shots) {
+          const fr = s.remain & 3;
+          const offX = (fr === 2) ? -1 : 0;
+          const offY = (fr === 0) ? -1 : 0;
+          drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, fr, pl.cellX + s.col + offX, pl.cellY + s.row + offY, 0xFF);
+        }
+      }
+    }
+    if (this.flashUntil > nowTs) {
+      const phase = Math.floor((this.flashUntil - nowTs) / TIMER.bossFlashToggleMs) & 1;
+      if (phase === 0) {
+        ctx.save();
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.fillRect(0, 0, geo.totalCols * 16, geo.totalRows * 16);
+        ctx.restore();
+      }
+    }
+  }
+};
+
 // 動的シミュレーションループ（アニメ・敵移動・弾・リポップ・ヒット演出）制御モジュール
 const SimCtrl = {
   rafId: null,
   inTick: false,
   lastAnimTick: 0,
   lastActorMoveTick: 0,
+  lastBossTick: 0,
   lastShotTick: 0,
   lastBlinkStepTick: 0,
 
@@ -14480,19 +15192,22 @@ const SimCtrl = {
     this.inTick = false;
     this.lastAnimTick = 0;
     this.lastActorMoveTick = 0;
+    this.lastBossTick = 0;
     this.lastShotTick = 0;
     this.lastBlinkStepTick = 0;
   },
 
   needsLoop() {
+    const now = performance.now();
     return !!(state.rom && (
       state.actionMode !== "none" ||
+      BossCtrl.flashUntil > now ||
       state.playerShots.length > 0 ||
       state.enemyShots.length > 0 ||
       state.enemyMeleeEffects.length > 0 ||
       state.playerBlinkUntil > 0 ||
       state.dyingActors.size > 0 ||
-      state.spawnBlinkMaxUntil > performance.now() ||
+      state.spawnBlinkMaxUntil > now ||
       state.hitEffects.length > 0 ||
       state.playerAtkUntil > 0 ||
       (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld)
@@ -14575,6 +15290,17 @@ const SimCtrl = {
         movedActors = true;
       }
     }
+    if (BossCtrl.flashUntil > 0) {
+      if (now >= BossCtrl.flashUntil) BossCtrl.flashUntil = 0;
+      dirty = true;
+    }
+    if (BossCtrl.isActive() && state.bossState === "battle" && state.actionMode !== "none" && now - this.lastBossTick >= TIMER.bossStepMs) {
+      this.lastBossTick = now;
+      if (BossCtrl.step(now)) {
+        dirty = true;
+        movedActors = true;
+      }
+    }
     if (state.spawnBlinkMaxUntil > 0) {
       if (now >= state.spawnBlinkMaxUntil) {
         state.spawnBlinkMaxUntil = 0;
@@ -14612,6 +15338,7 @@ const SimCtrl = {
         const now = performance.now();
         if (!this.lastAnimTick || now - this.lastAnimTick > TIMER.loopResumeResetMs) this.lastAnimTick = now;
         if (!this.lastActorMoveTick || now - this.lastActorMoveTick > TIMER.loopResumeResetMs) this.lastActorMoveTick = now;
+        if (!this.lastBossTick || now - this.lastBossTick > TIMER.loopResumeResetMs) this.lastBossTick = now;
         if (!this.lastShotTick || now - this.lastShotTick > TIMER.loopResumeResetMs) this.lastShotTick = now;
         this.rafId = requestAnimationFrame(t => this.tick(t));
       }
@@ -14717,6 +15444,8 @@ function resetTransientBattleState() {
   ViewportCtrl.cancelGlide();
   UiToast.hide();
   state.hoverCell = null;
+  state.bossState = "idle";
+  BossCtrl.clear();
   state.playerShots = [];
   state.enemyShots = [];
   state.enemyMeleeEffects = [];
@@ -14846,6 +15575,7 @@ function syncControls() {
   $("selOvNpc").value = charSelVal;
   $("selOvNpc").classList.toggle("active", charSelVal !== "none");
   const canReroll = !!(state.rom && (
+    (BossCtrl.isBossRoom() && state.bossState !== "idle") ||
     state.defeatedActors.size > 0 || state.dyingActors.size > 0 ||
     ScreenEntityPlacer.canRerollMap(
       state.rom, state.profile, state.mapId, getVariant(),
@@ -15058,6 +15788,7 @@ function openRomFile(file) {
       ViewportCtrl.cancelScrollAnim();
       ViewportCtrl.cancelGlide();
       SimCtrl.reset();
+      BossCtrl.clear();
       InputCtrl.resetKeyNav();
       MapCache.clear("all", { keepPersist: wasLoaded });
       if (!wasLoaded) {
@@ -15259,6 +15990,7 @@ function setActionMode(nextMode) {
     state.enemyShots = [];
     state.enemyMeleeEffects = [];
     state.playerBlinkUntil = 0;
+    BossCtrl.clearShots();
     if (state.rom) {
       const { worldActors } = getWorldEntitiesCached();
       for (const wa of worldActors) {
@@ -16839,7 +17571,7 @@ function bindKeyboardInput() {
     }
     if (e.key === "g" || e.key === "G") {
       e.preventDefault();
-      if (!e.repeat) toggleMapGimmick();
+      if (!e.repeat) toggleMapGimmick(e.shiftKey ? -1 : 1);
       return;
     }
     if (e.key === "r" || e.key === "R") {
