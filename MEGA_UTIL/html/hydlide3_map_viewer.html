@@ -3048,7 +3048,9 @@ const TIMER = Object.freeze({
   enemyAtkPoseMaxMs:     calcGameTimerMs(180),  // 敵攻撃ポーズ維持の上限保険
   enemyMeleeFxMs:        calcGameTimerMs(160),  // 敵近接攻撃エフェクト持続
   enemyDieFlashMs:       calcGameTimerMs(150),  // 敵・ランダムNPC消去時の赤表示時間
-  spawnBlinkMs:          calcGameTimerMs(1000), // リポップ出現時の点滅持続時間
+  enemyOutOfAreaDespawnMs: calcGameTimerMs(8000), // 発生エリア外へ出た敵の自動消滅時間
+  spawnBlinkMs:          calcGameTimerMs(1000), // リポップ出現時の点滅持続時間（画面単位）
+  spawnBlinkMultiMs:     calcGameTimerMs(500),  // リポップ出現時の点滅持続時間（全体表示）
   spawnBlinkToggleMs:    90,                    // リポップ点滅の切替間隔 (ms)
   hitFxDelayMs:          calcGameTimerMs(50),   // ヒットエフェクト開始遅延
   hitFxEndMs:            calcGameTimerMs(250),  // ヒットエフェクト終了時刻
@@ -4319,6 +4321,7 @@ const ScreenEntityPlacer = {
               gx: pl.cellX + col,
               gy: pl.cellY + row,
               spawnBlinkUntil: 0,
+              outOfAreaMs: 0,
               uid
             };
             worldActors.push(enemyWa);
@@ -7538,6 +7541,7 @@ function captureEntitiesToPersist() {
         tickCounter: wa.tickCounter || 0, atkState: wa.atkState || 0,
         atkPoseUntil: wa.atkPoseUntil || 0, enteringDir: wa.enteringDir || 0,
         spawnBlinkUntil: wa.spawnBlinkUntil || 0,
+        outOfAreaMs: wa.outOfAreaMs || 0,
         initKey: (wa.initHomePl ? wa.initHomePl.key : sl.key),
         initCol: wa.initCol, initRow: wa.initRow, initDir: wa.initDir,
         initWalkStep: wa.initWalkStep || 0, initStraightLeft: wa.initStraightLeft || 0,
@@ -7577,7 +7581,8 @@ function buildRestoredWa(sw, destPl, initPl, uid, slotIdx, kind) {
     homeKey: destPl.key, homePlGx: destPl.gx, homePlGy: destPl.gy,
     homeCol: sw.homeCol, homeRow: sw.homeRow,
     gx: destPl.cellX + sw.homeCol, gy: destPl.cellY + sw.homeRow,
-    spawnBlinkUntil: sw.spawnBlinkUntil, uid
+    spawnBlinkUntil: sw.spawnBlinkUntil,
+    outOfAreaMs: sw.outOfAreaMs || 0, uid
   };
 }
 
@@ -7638,6 +7643,7 @@ function applyPersistToEntities(entities) {
       wa.dir = sw.dir; wa.walkStep = sw.walkStep; wa.straightLeft = sw.straightLeft;
       wa.tickCounter = sw.tickCounter; wa.atkState = sw.atkState; wa.atkPoseUntil = sw.atkPoseUntil;
       wa.enteringDir = sw.enteringDir; wa.spawnBlinkUntil = sw.spawnBlinkUntil;
+      wa.outOfAreaMs = sw.outOfAreaMs || 0;
       wa.initHomePl = initPl; wa.initCol = sw.initCol; wa.initRow = sw.initRow;
       wa.initGx = initPl.cellX + sw.initCol; wa.initGy = initPl.cellY + sw.initRow;
       wa.initDir = sw.initDir; wa.initWalkStep = sw.initWalkStep; wa.initStraightLeft = sw.initStraightLeft;
@@ -7877,6 +7883,7 @@ function resetWorldActorPositions() {
       wa.walkStep = wa.initWalkStep;
       wa.atkState = 0;
       wa.atkPoseUntil = 0;
+      wa.outOfAreaMs = 0;
       wa.straightLeft = wa.initStraightLeft || 0;
       changed = true;
     }
@@ -8453,7 +8460,7 @@ function stepEnteringActor(wa, idx, ctx) {
 function stepWorldActors(nowTs = performance.now()) {
   if (!state.rom || state.actionMode === "none") return false;
   if (state.npcMode === "none" && !state.ovEnemy) return false;
-  const { worldGeo, worldActors, actorsByKey, screenMap, loopPlsByKey, mainPlsByKey } = getWorldEntitiesCached();
+  const { worldGeo, worldActors, actorsByKey, screenMap, loopPlsByKey, mainPlsByKey, slotsByUid } = getWorldEntitiesCached();
   if (!worldActors.length) return false;
 
   const { W, H, occGrid, paintOcc } = buildWorldActorOccGrid(worldGeo, worldActors, loopPlsByKey);
@@ -8510,6 +8517,32 @@ function stepWorldActors(nowTs = performance.now()) {
     if (wa.spawnBlinkUntil) {
       if (wa.spawnBlinkUntil > nowTs) continue;
       wa.spawnBlinkUntil = 0;
+    }
+
+    // 0. 発生エリア外かつカレントエリア外の敵は一定時間後に自然消滅させ、元エリアでリポップ可能にする
+    //    （自分の発生エリアへ戻るか、カレントエリアにいる間はタイマーをOFF/リセット）
+    if (wa.entityKind === "enemy" && slotsByUid) {
+      const sl = slotsByUid.get(wa.uid);
+      if (sl) {
+        if (wa.homeKey === sl.key || wa.homeKey === state.curKey) {
+          if (wa.outOfAreaMs) wa.outOfAreaMs = 0;
+        } else {
+          wa.outOfAreaMs = (wa.outOfAreaMs || 0) + TIMER.actorStepMs;
+          if (wa.outOfAreaMs >= TIMER.enemyOutOfAreaDespawnMs) {
+            paintOcc(wa, -1);
+            wa.outOfAreaMs = 0;
+            wa.atkState = 0;
+            wa.atkPoseUntil = 0;
+            wa.enteringDir = 0;
+            sl.active = false;
+            sl.waitTicks = 8 + Math.floor(Math.random() * 8);
+            state.defeatedActors.add(wa.uid);
+            state.defeatedVersion++;
+            movedAny = true;
+            continue;
+          }
+        }
+      }
     }
 
     // 1. 攻撃ポーズ硬直維持 (6306H -> 66FBH -> 6750H)
@@ -8646,13 +8679,17 @@ function stepWorldActors(nowTs = performance.now()) {
   return movedAny;
 }
 
-function pickRespawnMonster(pool) {
+function pickRespawnMonster(pool, opts = {}) {
   if (!pool || pool.length === 0) return null;
+  const allowNoRespawn = !!opts.allowNoRespawn;
   const start = Math.floor(Math.random() * pool.length);
   for (let t = 0; t < pool.length; t++) {
     const m = pool[(start + t) % pool.length];
-    if (m.noRespawn) continue;
-    const div = (m.respawnDiv > 0) ? m.respawnDiv : 256;
+    if (!allowNoRespawn && m.noRespawn) continue;
+    const rawDiv = m.respawnDiv;
+    const div = (allowNoRespawn && m.noRespawn && rawDiv <= 1)
+      ? 64
+      : (rawDiv > 0 ? rawDiv : 256);
     if (Math.floor(Math.random() * div) === 0) return m;
   }
   return null;
@@ -8757,6 +8794,22 @@ function findEdgeSpotOnPl(pl, worldPl, scr, hCells, ignoreWall, activeRects, pla
   return null;
 }
 
+function findAnySpotOnPl(pl, worldPl, scr, hCells, ignoreWall, activeRects, playerWorldRects, playerRenderRect, maxTries = 12) {
+  const maxRow = 22 - hCells;
+  for (let tries = 0; tries < maxTries; tries++) {
+    const col = Math.floor(Math.random() * 21);
+    const row = Math.floor(Math.random() * (maxRow + 1));
+    const wx = worldPl.cellX + col;
+    const wy = worldPl.cellY + row;
+    const rx = pl.cellX + col;
+    const ry = pl.cellY + row;
+    if (canRespawnOnPl(scr, pl, col, row, hCells, ignoreWall, wx, wy, activeRects, playerWorldRects, 0, rx, ry, playerRenderRect)) {
+      return { col, row, dir: 0, isEdge: false };
+    }
+  }
+  return null;
+}
+
 function findOutsideEdgeSpotSingle(pl, worldPl, scr, hCells, ignoreWall, activeRects, playerWorldRects, playerRenderRect) {
   const maxRow = 22 - hCells;
   const edges = shuffleArrayInPlace([0, 1, 2, 3]);
@@ -8838,6 +8891,7 @@ function commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, op
     initStraightLeft: m.straightSteps || 0,
     straightLeft,
     enteringDir,
+    outOfAreaMs: 0,
     homeKey: pl.key,
     homePlGx: pl.gx,
     homePlGy: pl.gy,
@@ -9099,13 +9153,15 @@ function stepRespawnsMultiArea(ctx, nowTs) {
       if (!rep) continue;
       if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
       if (!rep.isSelf && Math.random() >= 0.5) continue;
-      const m = pickRespawnMonster(enemyPool);
+      const m = pickRespawnMonster(enemyPool, { allowNoRespawn: !rep.isSelf });
       if (!m) continue;
       const hCells = m.isLarge ? 3 : 2;
       const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
-      const spot = findEdgeSpotOnPl(rep.pl, slot.pl, scr, hCells, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect);
+      const spot = rep.isSelf
+        ? findEdgeSpotOnPl(rep.pl, slot.pl, scr, hCells, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect)
+        : findAnySpotOnPl(rep.pl, slot.pl, scr, hCells, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect);
       if (!spot) continue;
-      const wa = commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMs, nowTs);
+      const wa = commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
       activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
       respawnedAny = true;
     }
@@ -9122,7 +9178,7 @@ function stepRespawnsMultiArea(ctx, nowTs) {
       const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
       const spot = findEdgeSpotOnPl(rep.pl, slot.pl, scr, 2, false, activeRects, playerWorldRects, playerRenderRect);
       if (!spot) continue;
-      const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMs, nowTs);
+      const wa = commitRespawnNpc(slot, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
       if (wa) {
         activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
         respawnedAny = true;
@@ -9139,7 +9195,7 @@ function stepRespawnsMultiArea(ctx, nowTs) {
       if (!rep.isSelf && Math.random() >= 0.5) continue;
       if (!shouldNpcRespawn(slot.wa)) continue;
       if (!canRespawnFixedNpcAt(slot, rep.pl, activeRects, playerWorldRects, playerRenderRect)) continue;
-      const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
+      const wa = commitRespawnFixedNpc(slot, TIMER.spawnBlinkMultiMs, nowTs);
       if (wa) {
         activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
         respawnedAny = true;
@@ -15370,7 +15426,7 @@ function syncPlayerBarControls() {
     btnRsp.classList.toggle("active", rspOn);
     const stopNote = (state.actionMode === "none") ? "（※アクションがなしのため停止中）" : "";
     btnRsp.title = rspOn
-      ? `出現（自動リポップ）: ON（倒された敵・ランダムNPCは外周から、固定NPCは初期位置へ点滅復活 / Oキーで切替）${stopNote}`
+      ? `出現（自動リポップ）: ON（敵・ランダムNPC・固定NPCを自動復活 / 全体表示時は0.5秒点滅・自エリア外の敵は初期配置条件で発生 / Oキーで切替）${stopNote}`
       : "出現（自動リポップ）: OFF（自動リポップ停止 / クリックまたはOキーで切替）";
   }
   $("selPlayerEquip").value = String(state.playerEquipCfg);
