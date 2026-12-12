@@ -7744,6 +7744,11 @@ function defeatActor(actor) {
   state.hitEffects.push({
     gx: actor.gx,
     gy: actor.isLarge ? (actor.gy + 1) : actor.gy,
+    homeKey: actor.homeKey,
+    homeCol: actor.homeCol,
+    homeRow: actor.homeRow + (actor.isLarge ? 1 : 0),
+    actorRow: actor.homeRow,
+    actorHCells: actor.hCells,
     startAt: now + TIMER.hitFxDelayMs,
     until: now + TIMER.hitFxEndMs,
     shown: false
@@ -7988,6 +7993,9 @@ function tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs, loopPlsBy
         ownerKey: wa.homeKey,
         ownerPlGx: wa.homePlGx,
         ownerPlGy: wa.homePlGy,
+        actorCol: wa.homeCol,
+        actorRow: wa.homeRow,
+        actorHCells: wa.hCells,
         relX: wa.homeCol + eox,
         relY: wa.homeRow + eoy,
         bulletId: wa.bulletId,
@@ -8058,8 +8066,22 @@ function stepEnemyShots(nowTs) {
     state.enemyShots = [];
     return true;
   }
-  const pgX = pPlWorld.cellX + state.selectedCell.col;
-  const pgY = pPlWorld.cellY + state.selectedCell.row;
+  const playerRects = [[
+    pPlWorld.cellX + state.selectedCell.col,
+    pPlWorld.cellY + state.selectedCell.row
+  ]];
+  if (state.viewMode !== "single") {
+    const sc = state.selectedCell.col;
+    const sr = state.selectedCell.row;
+    for (const wp of worldGeo.placements) {
+      if (wp === pPlWorld || wp.key !== state.selectedCell.key) continue;
+      if (wp.cellMask && !(wp.cellMask[(sr + 1) * 22 + sc] || wp.cellMask[(sr + 1) * 22 + sc + 1])) continue;
+      playerRects.push([wp.cellX + sc, wp.cellY + sr]);
+    }
+  }
+  const hitsPlayer = (gx, gy) => state.playerCollision && playerRects.some(([px, py]) =>
+    CollisionUtil.rectsOverlap(gx, gy, gx, gy, px, py, px + 1, py + 1)
+  );
   const isSingleView = (state.viewMode === "single" && !state.centerScroll);
 
   const isEnemyOccAt = (gx, gy, ownerUid) => {
@@ -8076,7 +8098,7 @@ function stepEnemyShots(nowTs) {
   const nextShots = [];
   for (const s of state.enemyShots) {
     // 1. 移動前座標のプレイヤー当たり判定 (6CC5H)
-    if (state.playerCollision && s.gx >= pgX && s.gx <= pgX + 1 && s.gy >= pgY && s.gy <= pgY + 1) {
+    if (hitsPlayer(s.gx, s.gy)) {
       hitPlayerByEnemy(s, "遠距離攻撃", nowTs);
       continue;
     }
@@ -8113,14 +8135,38 @@ function stepEnemyShots(nowTs) {
       const ly = ny - s.baseCellY;
       if (lx < 0 || lx >= 22 || ly < 0 || ly >= 22) continue;
     } else if (!resolveGlobalCell(worldGeo, nx, ny)) {
-      continue;
+      let nextGx = null, nextGy = null;
+      for (const curPl of worldGeo.placements) {
+        const col = s.gx - curPl.cellX;
+        const row = s.gy - curPl.cellY;
+        if (col < 0 || col > 21 || row < 0 || row > 21) continue;
+        if (curPl.cellMask && !curPl.cellMask[row * 22 + col]) continue;
+        const nc = col + (nx - s.gx);
+        const nr = row + (ny - s.gy);
+        const altCands = worldGeo.placements
+          .filter(p => p !== curPl && p.key === curPl.key && (!p.cellMask || p.cellMask[row * 22 + col]))
+          .sort((a, b) => (a.isLoop === b.isLoop ? 0 : (a.isLoop ? 1 : -1)));
+        for (const altPl of altCands) {
+          const agx = altPl.cellX + nc;
+          const agy = altPl.cellY + nr;
+          if (resolveGlobalCell(worldGeo, agx, agy, altPl)) {
+            nextGx = agx;
+            nextGy = agy;
+            break;
+          }
+        }
+        if (nextGx !== null) break;
+      }
+      if (nextGx === null) continue;
+      nx = nextGx;
+      ny = nextGy;
     }
 
     // 4. 移動後 (nx, ny+1) の壁判定 (6D59H-6D6AH)
     if (CollisionUtil.isShotWall(worldGeo, nx, ny + 1, screenMap)) continue;
 
     // 5. 移動後のプレイヤー・他敵ヒット判定 (6D6DH-6D76H)
-    if (state.playerCollision && nx >= pgX && nx <= pgX + 1 && ny >= pgY && ny <= pgY + 1) {
+    if (hitsPlayer(nx, ny)) {
       hitPlayerByEnemy(s, "遠距離攻撃", nowTs);
       continue;
     }
@@ -8174,6 +8220,37 @@ function buildWorldActorOccGrid(worldGeo, worldActors, loopPlsByKey) {
   return { W, H, occGrid, paintOcc };
 }
 
+function findLoopBoundaryNeighbor(mapId, key, dx, dy, screenMap = null, variant = getVariant(), validKeySet = null) {
+  if ((dx === 0 && dy === 0) || (dx !== 0 && dy !== 0)) return null;
+  const validSet = validKeySet || new Set(getValidKeys(variant));
+  const isPalace = (mapId === 0x00 && variant.id === "palace");
+  const rawK = (mapId === 0x00 && isPalace && key === 0x3F) ? 0x3E : key;
+  let nk = null;
+  if (dx > 0) nk = UnfoldBuilder.nextKeyHw(mapId, key, variant.cols, validSet, "R", isPalace);
+  else if (dx < 0) {
+    const prevRaw = (mapId === 0x00) ? ((rawK - 1 + 63) % 63) : (rawK - 1);
+    const cand = (mapId === 0x00 && isPalace && prevRaw === 0x3E) ? 0x3F : prevRaw;
+    if (validSet.has(cand)) nk = cand;
+  } else if (dy > 0) nk = UnfoldBuilder.nextKeyHw(mapId, key, variant.cols, validSet, "D", isPalace);
+  else if (dy < 0) {
+    const prevRaw = (mapId === 0x00) ? ((rawK - variant.cols + 63) % 63) : (rawK - variant.cols);
+    const cand = (mapId === 0x00 && isPalace && prevRaw === 0x3E) ? 0x3F : prevRaw;
+    if (validSet.has(cand)) nk = cand;
+  }
+  if (nk === null || nk === key) return null;
+  const ov = variant.overlap || 0;
+  if (ov === 0) return { key: nk, overlap: 0 };
+  if (ov !== 2) return null;
+  const curScr = (screenMap && screenMap.get(key)) || loadScreenWithState(mapId, key);
+  const nextScr = (screenMap && screenMap.get(nk)) || loadScreenWithState(mapId, nk);
+  if (!curScr || !nextScr) return null;
+  const ok = (dx > 0) ? UnfoldBuilder.overlapMatchH(curScr.raw, nextScr.raw) >= 42
+    : (dx < 0) ? UnfoldBuilder.overlapMatchH(nextScr.raw, curScr.raw) >= 42
+    : (dy > 0) ? UnfoldBuilder.overlapMatchV(curScr.raw, nextScr.raw) >= 42
+    : UnfoldBuilder.overlapMatchV(nextScr.raw, curScr.raw) >= 42;
+  return ok ? { key: nk, overlap: ov } : null;
+}
+
 function resolveActorStepSlot(wa, dx, dy, ctx) {
   const curPl = wa.homePl;
   const nx = wa.homeCol + dx;
@@ -8183,7 +8260,7 @@ function resolveActorStepSlot(wa, dx, dy, ctx) {
   }
   if (wa.stayInScreen || !ctx.allowCrossArea) return null;
 
-  const { worldGeo, screenMap, mainPlsByKey, variant, validKeySet, isPalace00 } = ctx;
+  const { worldGeo, screenMap, mainPlsByKey, variant, validKeySet } = ctx;
   const normalizeToMainPl = (candPl, lc, lr) => {
     if (!candPl.isLoop) return { pl: candPl, col: lc, row: lr };
     const mains = mainPlsByKey && mainPlsByKey.get(candPl.key);
@@ -8214,39 +8291,14 @@ function resolveActorStepSlot(wa, dx, dy, ctx) {
 
   // 2. ループ対応マップの反対側端へ抜ける場合：実機隣接キー＋2セル重複一致(>=42/44)で接続先主枠へ
   if ((worldGeo.overlap || 0) === 2 && canUseLoopMap()) {
-    const rawK = (state.mapId === 0x00 && isPalace00 && curPl.key === 0x3F) ? 0x3E : curPl.key;
-    let nk = null;
-    if (dx > 0) {
-      nk = UnfoldBuilder.nextKeyHw(state.mapId, curPl.key, variant.cols, validKeySet, "R", isPalace00);
-    } else if (dx < 0) {
-      const prevRaw = (state.mapId === 0x00) ? ((rawK - 1 + 63) % 63) : (rawK - 1);
-      const candK = (state.mapId === 0x00 && isPalace00 && prevRaw === 0x3E) ? 0x3F : prevRaw;
-      if (validKeySet.has(candK)) nk = candK;
-    } else if (dy > 0) {
-      nk = UnfoldBuilder.nextKeyHw(state.mapId, curPl.key, variant.cols, validKeySet, "D", isPalace00);
-    } else if (dy < 0) {
-      const prevRaw = (state.mapId === 0x00) ? ((rawK - variant.cols + 63) % 63) : (rawK - variant.cols);
-      const candK = (state.mapId === 0x00 && isPalace00 && prevRaw === 0x3E) ? 0x3F : prevRaw;
-      if (validKeySet.has(candK)) nk = candK;
-    }
-    if (nk !== null && nk !== curPl.key) {
-      const curScr = screenMap.get(curPl.key);
-      const nextScr = screenMap.get(nk);
-      if (curScr && nextScr) {
-        let matchOk = false;
-        if (dx > 0) matchOk = UnfoldBuilder.overlapMatchH(curScr.raw, nextScr.raw) >= 42;
-        else if (dx < 0) matchOk = UnfoldBuilder.overlapMatchH(nextScr.raw, curScr.raw) >= 42;
-        else if (dy > 0) matchOk = UnfoldBuilder.overlapMatchV(curScr.raw, nextScr.raw) >= 42;
-        else if (dy < 0) matchOk = UnfoldBuilder.overlapMatchV(nextScr.raw, curScr.raw) >= 42;
-        if (matchOk) {
-          const lc = nx - dx * 20;
-          const lr = ny - dy * 20;
-          const mains = mainPlsByKey && mainPlsByKey.get(nk);
-          if (mains) {
-            for (const mp of mains) {
-              if (CollisionUtil.fitsInPlacement(mp, lc, lr, wa.hCells)) return { pl: mp, col: lc, row: lr };
-            }
-          }
+    const nb = findLoopBoundaryNeighbor(state.mapId, curPl.key, dx, dy, screenMap, variant, validKeySet);
+    if (nb) {
+      const lc = nx - dx * 20;
+      const lr = ny - dy * 20;
+      const mains = mainPlsByKey && mainPlsByKey.get(nb.key);
+      if (mains) {
+        for (const mp of mains) {
+          if (CollisionUtil.fitsInPlacement(mp, lc, lr, wa.hCells)) return { pl: mp, col: lc, row: lr };
         }
       }
     }
@@ -9978,14 +10030,47 @@ function drawDynamicPlayerBody(rc) {
   }
 }
 
+function drawUniqueGlobalSprite(rc, drawn, ent, frameIdx, gx, gy) {
+  const dk = `${ent.uid}:${frameIdx}:${gx}:${gy}`;
+  if (drawn.has(dk)) return;
+  drawn.add(dk);
+  const { ctx, geo, vis, bgDecoded, sprPal, sprPalKey } = rc;
+  if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) return;
+  drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, ent, frameIdx, gx, gy, 0xFF);
+}
+
+function forEachMappedPlacementCell(srcGeo, dstGeo, gx, gy, onCell) {
+  let matched = false;
+  for (const sPl of srcGeo.placements) {
+    if (sPl.hiddenByMask) continue;
+    const col = gx - sPl.cellX;
+    const row = gy - sPl.cellY;
+    if (col < 0 || col > 21 || row < 0 || row > 21) continue;
+    if (sPl.cellMask && !sPl.cellMask[row * 22 + col]) continue;
+    for (const dPl of dstGeo.placements) {
+      if (dPl.key !== sPl.key || dPl.hiddenByMask) continue;
+      if (dPl.cellMask && !dPl.cellMask[row * 22 + col]) continue;
+      onCell(dPl, col, row);
+      matched = true;
+    }
+  }
+  return matched;
+}
+
 function drawDynamicPlayerShots(rc) {
   if (state.playerMode === "none" || state.playerShots.length === 0 || !state.spriteCatalog || !state.spriteCache) return;
-  const { ctx, geo, bgDecoded, sprPal, sprPalKey } = rc;
+  const { geo } = rc;
+  const drawn = new Set();
   for (const shot of state.playerShots) {
     const sEnt = state.spriteCatalog.getWeapon(shot.weaponNum);
     if (!sEnt) continue;
     const sFrame = SpritePoseResolver.resolveFrameIndex(sEnt, { dirBit: shot.dir, pagePartIdx: shot.partIdx || 0 });
-    drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, sEnt, sFrame, shot.gx, shot.gy, 0xFF);
+    drawUniqueGlobalSprite(rc, drawn, sEnt, sFrame, shot.gx, shot.gy);
+    if (geo.mode !== "single") {
+      forEachMappedPlacementCell(geo, geo, shot.gx, shot.gy, (dPl, col, row) => {
+        drawUniqueGlobalSprite(rc, drawn, sEnt, sFrame, dPl.cellX + col, dPl.cellY + row);
+      });
+    }
   }
 }
 
@@ -9993,33 +10078,19 @@ function drawDynamicEnemyAttacks(rc) {
   if (state.playerMode === "none" || !state.ovSprite || !state.spriteCatalog || !state.spriteCache) return;
   if (state.enemyMeleeEffects.length === 0 && state.enemyShots.length === 0) return;
 
-  const { ctx, geo, vis, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
-  const findAnchorPls = (key, plGx, plGy) => {
-    if (geo.mode === "unfold") {
-      return geo.placements.filter(p => p.key === key && p.gx === plGx && p.gy === plGy && !p.hiddenByMask);
-    }
-    if (geo.isInfBuf) {
-      let best = null, bestD = Infinity;
-      for (const p of geo.placements) {
-        if (p.key !== key || p.hiddenByMask) continue;
-        const d = Math.abs(p.gx - geo.midX) + Math.abs(p.gy - geo.midY);
-        if (d < bestD) { bestD = d; best = p; }
-      }
-      return best ? [best] : [];
-    }
-    return geo.placements.filter(p => p.key === key && !p.hiddenByMask);
-  };
+  const { geo, nowTs } = rc;
+  const worldGeo = state.enemyShots.length > 0 ? getWorldEntitiesCached().worldGeo : null;
+  const drawn = new Set();
 
   for (const me of state.enemyMeleeEffects) {
     if (me.until <= nowTs) continue;
     const bulEnt = state.spriteCatalog.getBullet(me.bulletId);
     if (!bulEnt) continue;
     const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: me.dir });
-    for (const pl of findAnchorPls(me.ownerKey, me.ownerPlGx, me.ownerPlGy)) {
-      const gx = pl.cellX + me.relX;
-      const gy = pl.cellY + me.relY;
-      if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
-      drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
+    for (const pl of geo.placements) {
+      if (pl.key !== me.ownerKey || pl.hiddenByMask) continue;
+      if (pl.cellMask && me.actorCol !== undefined && !isActorVisibleInCellMask({ col: me.actorCol, row: me.actorRow, hCells: me.actorHCells || 2 }, pl.cellMask)) continue;
+      drawUniqueGlobalSprite(rc, drawn, bulEnt, frIdx, pl.cellX + me.relX, pl.cellY + me.relY);
     }
   }
 
@@ -10027,17 +10098,21 @@ function drawDynamicEnemyAttacks(rc) {
     const bulEnt = state.spriteCatalog.getBullet(es.bulletId);
     if (!bulEnt) continue;
     const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: es.dir });
-    const relX = es.gx - es.baseCellX;
-    const relY = es.gy - es.baseCellY;
     const mainDir = es.kindCode & 3;
     // 実機 6C81H: 上向き系(0)は Y-1、左向き系(2)は X-1 へずらして描画
     const drawOffX = (mainDir === 2) ? -1 : 0;
     const drawOffY = (mainDir === 0) ? -1 : 0;
-    for (const pl of findAnchorPls(es.ownerKey, es.ownerPlGx, es.ownerPlGy)) {
-      const gx = pl.cellX + relX + drawOffX;
-      const gy = pl.cellY + relY + drawOffY;
-      if (gx * 16 + 32 < vis.x0 || gx * 16 > vis.x1 || gy * 16 + 32 < vis.y0 || gy * 16 > vis.y1) continue;
-      drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, bulEnt, frIdx, gx, gy, 0xFF);
+
+    const projected = !!(worldGeo && forEachMappedPlacementCell(worldGeo, geo, es.gx, es.gy, (pl, col, row) => {
+      drawUniqueGlobalSprite(rc, drawn, bulEnt, frIdx, pl.cellX + col + drawOffX, pl.cellY + row + drawOffY);
+    }));
+    if (!projected) {
+      const relX = es.gx - es.baseCellX;
+      const relY = es.gy - es.baseCellY;
+      for (const pl of geo.placements) {
+        if (pl.key !== es.ownerKey || pl.hiddenByMask) continue;
+        drawUniqueGlobalSprite(rc, drawn, bulEnt, frIdx, pl.cellX + relX + drawOffX, pl.cellY + relY + drawOffY);
+      }
     }
   }
 }
@@ -10069,10 +10144,17 @@ function drawDynamicHitEffects(rc) {
   const hitEnt = state.spriteCatalog.getHitEffect();
   if (!hitEnt) return;
 
-  const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+  const { geo, nowTs } = rc;
+  const drawn = new Set();
   for (const he of state.hitEffects) {
     if (nowTs < he.startAt || he.until <= nowTs) continue;
-    drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, hitEnt, 0, he.gx, he.gy, 0xFF);
+    drawUniqueGlobalSprite(rc, drawn, hitEnt, 0, he.gx, he.gy);
+    if (geo.mode === "single" || he.homeKey === undefined) continue;
+    for (const pl of geo.placements) {
+      if (pl.key !== he.homeKey || pl.hiddenByMask) continue;
+      if (pl.cellMask && !isActorVisibleInCellMask({ col: he.homeCol, row: he.actorRow ?? he.homeRow, hCells: he.actorHCells || 2 }, pl.cellMask)) continue;
+      drawUniqueGlobalSprite(rc, drawn, hitEnt, 0, pl.cellX + he.homeCol, pl.cellY + he.homeRow);
+    }
   }
 }
 
@@ -14213,8 +14295,17 @@ function triggerPlayerAttack() {
     ), 0);
     if (areaShotCount < maxShots) {
       const [ox, oy] = HYD3_SPRITE_DB.attackOffsets.playerShot[state.playerDir] || [0, 2];
-      const sgx = pPl.cellX + state.selectedCell.col + ox;
-      const sgy = pPl.cellY + state.selectedCell.row + oy;
+      const baseGx = pPl.cellX + state.selectedCell.col;
+      const baseGy = pPl.cellY + state.selectedCell.row;
+      let sgx = baseGx + ox;
+      let sgy = baseGy + oy;
+      if (geo.mode !== "single" && !resolveGlobalCell(geo, sgx, sgy)) {
+        const wrapped = resolveWrappedShotCell(geo, baseGx, baseGy, ox, oy);
+        if (wrapped) {
+          sgx = wrapped.gx;
+          sgy = wrapped.gy;
+        }
+      }
       let canSpawn = true;
 
       if (state.playerCollision) {
@@ -14261,6 +14352,50 @@ function triggerPlayerAttack() {
   }
 }
 
+function resolveWrappedShotCell(geo, curGx, curGy, stepDx, stepDy) {
+  if (!geo || geo.mode === "single" || geo.hasRealtimeMask) return null;
+  const h = resolveGlobalCell(geo, curGx, curGy);
+  const curPl = h ? findPlacementForCell(geo, h) : null;
+  if (!curPl) return null;
+
+  const col = curGx - curPl.cellX;
+  const row = curGy - curPl.cellY;
+  if (curPl.cellMask && !curPl.cellMask[row * 22 + col]) return null;
+  const nc = col + stepDx;
+  const nr = row + stepDy;
+
+  if (geo.mode === "unfold") {
+    const cands = geo.placements
+      .filter(p => p !== curPl && p.key === curPl.key && !p.hiddenByMask && (!p.cellMask || p.cellMask[row * 22 + col]))
+      .sort((a, b) => (a.isLoop === b.isLoop ? 0 : (a.isLoop ? 1 : -1)));
+    for (const altPl of cands) {
+      const agx = altPl.cellX + nc;
+      const agy = altPl.cellY + nr;
+      if (resolveGlobalCell(geo, agx, agy, altPl)) return { gx: agx, gy: agy };
+    }
+  }
+
+  if (canUseLoopMap()) {
+    const dx = nc < 0 ? -1 : (nc > 21 ? 1 : 0);
+    const dy = nr < 0 ? -1 : (nr > 21 ? 1 : 0);
+    const nb = findLoopBoundaryNeighbor(state.mapId, curPl.key, dx, dy, geo.screenMap);
+    if (nb) {
+      const stride = 22 - nb.overlap;
+      const lc = nc - dx * stride;
+      const lr = nr - dy * stride;
+      if (lc >= 0 && lc <= 21 && lr >= 0 && lr <= 21) {
+        const dstPl = geo.placements.find(p =>
+          p.key === nb.key && !p.hiddenByMask && !p.isLoop && (!p.cellMask || p.cellMask[lr * 22 + lc])
+        ) || geo.placements.find(p =>
+          p.key === nb.key && !p.hiddenByMask && (!p.cellMask || p.cellMask[lr * 22 + lc])
+        );
+        if (dstPl) return { gx: dstPl.cellX + lc, gy: dstPl.cellY + lr };
+      }
+    }
+  }
+  return null;
+}
+
 function stepPlayerShots() {
   if (!state.rom || state.playerShots.length === 0 || !state.renderGeo) return false;
   const geo = state.renderGeo;
@@ -14277,15 +14412,18 @@ function stepPlayerShots() {
     const d = DIR_INFO[s.dir];
     if (!d) continue;
 
-    const ngX = s.gx + d.dx;
-    const ngY = s.gy + d.dy;
+    let ngX = s.gx + d.dx;
+    let ngY = s.gy + d.dy;
 
     if (geo.mode === "single") {
       if (ngX < 0 || ngX > 21 || ngY < 0 || ngY > 21) {
         continue;
       }
     } else if (!resolveGlobalCell(geo, ngX, ngY)) {
-      continue;
+      const wrapped = resolveWrappedShotCell(geo, s.gx, s.gy, d.dx, d.dy);
+      if (!wrapped) continue;
+      ngX = wrapped.gx;
+      ngY = wrapped.gy;
     }
 
     if (state.playerCollision && CollisionUtil.isShotWall(geo, ngX, ngY + 1)) {
