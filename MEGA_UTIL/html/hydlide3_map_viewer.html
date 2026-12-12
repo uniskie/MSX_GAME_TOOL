@@ -6512,9 +6512,11 @@ function shouldApplyRegionMask(mapId = state.mapId) {
   return false;
 }
 
-function getUnfoldedGeometryCached() {
+function getUnfoldedGeometryCached(opts = {}) {
   const v = getVariant();
-  const applyMask = shouldApplyRegionMask(state.mapId);
+  const applyMask = (opts.applyRegionMask !== undefined)
+    ? !!opts.applyRegionMask
+    : shouldApplyRegionMask(state.mapId);
   const ck = `${state.mapId}:${v.id}:${getGimmickFlagsKey()}:${applyMask ? 1 : 0}`;
   if (MapCache.unfold.has(ck)) return MapCache.unfold.get(ck);
   const geo = UnfoldBuilder.buildUnfoldedGeometry(state.mapId, v, { ...getLoadOpts(), applyRegionMask: applyMask });
@@ -6522,9 +6524,22 @@ function getUnfoldedGeometryCached() {
   return geo;
 }
 
+function getUnfoldedSizeCached() {
+  const v = getVariant();
+  const baseCk = `${state.mapId}:${v.id}:${getGimmickFlagsKey()}:`;
+  const cached = MapCache.unfold.get(baseCk + "0") || MapCache.unfold.get(baseCk + "1");
+  const uGeo = (cached !== undefined) ? cached : getUnfoldedGeometryCached({ applyRegionMask: false });
+  return uGeo ? { refW: uGeo.totalCols * 16, refH: uGeo.totalRows * 16 } : null;
+}
+
+function isFullLoopLayout() {
+  if (!canUseLoopMap()) return false;
+  return state.viewMode === "full" || (state.viewMode === "unfold" && !canUseUnfoldMap());
+}
+
 function isLoopActive() {
   if (!canUseLoopMap()) return false;
-  return state.viewMode === "single" || state.viewMode === "full";
+  return state.viewMode === "single" || isFullLoopLayout();
 }
 
 function getAreaGridPos(key, variant = getVariant()) {
@@ -6685,11 +6700,11 @@ function isSingleCenterWindowMode() {
   return state.viewMode === "single" && state.centerScroll;
 }
 
-// 地上(00H)・洞窟3マップ(14H〜16H)・宇宙空間(17H)は、
+// 地上(00H)・禁断の洞窟B2F(16H)・宇宙空間(17H)は、
 // 中央維持スクロール時はゲームマップ・画面単位・全体RAWを問わず無限ループタイリングバッファを使用する
-// （さらに洞窟3マップのゲームマップ・画面単位では自機区画からのリアルタイム接続検査マスクを適用し、未接続の部屋・別区画を隠蔽する）
+// （さらに禁断の洞窟B2F(16H)のゲームマップ・画面単位では現在エリア起点の4辺接続検査マスクを適用し、未接続エリアを非表示とする）
 function isInfiniteLoopMapForCenter(mapId = state.mapId, vIdx = state.variantIdx) {
-  return (mapId === 0x00 || (mapId >= 0x14 && mapId <= 0x17)) && canUseLoopMap(mapId, vIdx);
+  return (mapId === 0x00 || mapId === 0x16 || mapId === 0x17) && canUseLoopMap(mapId, vIdx);
 }
 
 function useInfiniteLoopBufferInCenter() {
@@ -6698,12 +6713,12 @@ function useInfiniteLoopBufferInCenter() {
   return state.viewMode === "full";
 }
 
-// 洞窟3マップ(14H〜16H)かつ中央ON（全体RAW除く: 画面単位・ゲームマップ）では、
+// 禁断の洞窟B2F(16H)かつ中央ON（全体RAW除く: 画面単位・ゲームマップ）では、
 // 視界マスク設定とは無関係に「今いるエリアを起点としたエリア単位4辺接続」のみを表示する
 function shouldUseRealtimeConnectedMask() {
   if (!useInfiniteLoopBufferInCenter()) return false;
   if (state.viewMode === "full") return false;
-  return state.mapId >= 0x14 && state.mapId <= 0x16;
+  return state.mapId === 0x16;
 }
 
 // エリア（画面）単位での4辺接続テーブルをキャッシュ生成（セル単位の切り抜きマスクは一切作らない）
@@ -6851,10 +6866,8 @@ function getFitReferenceSize() {
     if (state.mapId === 0x00) {
       return { refW: rawW, refH: rawH };
     }
-    const uGeo = getUnfoldedGeometryCached();
-    if (uGeo) {
-      return { refW: uGeo.totalCols * 16, refH: uGeo.totalRows * 16 };
-    }
+    const uSize = getUnfoldedSizeCached();
+    if (uSize) return uSize;
   }
   return { refW: rawW, refH: rawH };
 }
@@ -6868,9 +6881,8 @@ function computeInfBufferLayout(variant) {
   const vpWrap = vp ? vp.parentElement : null;
   const wrapW = (vpWrap && vpWrap.clientWidth > 0) ? vpWrap.clientWidth : 960;
   const wrapH = (vpWrap && vpWrap.clientHeight > 0) ? vpWrap.clientHeight : 720;
-  const allowWindowClip = isSingleWin || !shouldUseRealtimeConnectedMask();
-  const padX = allowWindowClip ? 16 : 20;
-  const padY = allowWindowClip ? 16 : 20;
+  const padX = 16;
+  const padY = 16;
   const availW = Math.max(200, wrapW - padX);
   const availH = Math.max(200, wrapH - padY);
 
@@ -6885,7 +6897,7 @@ function computeInfBufferLayout(variant) {
 
   const rawWinW = Math.max(64, Math.round(refW * scale));
   const rawWinH = Math.max(64, Math.round(refH * scale));
-  const useClipWindow = isSingleWin || (allowWindowClip && (rawWinW < availW || rawWinH < availH));
+  const useClipWindow = isSingleWin || (rawWinW < availW || rawWinH < availH);
   const winW = Math.min(availW, rawWinW);
   const winH = Math.min(availH, rawWinH);
   const viewW = useClipWindow ? winW : wrapW;
@@ -10760,9 +10772,10 @@ function updateHeaderDim(geo) {
     $("canvasTitle").textContent = `${hex2(def.id)}H ${def.name} [ゲームマップ: ${geo.cols}×${geo.rows} (${geo.placements.length}枠)${compTxt}] / 選択: ${hex2(state.curKey)}H${posTxt}`;
     $("canvasDim").textContent = `ゲームマップ ${geo.totalCols}×${geo.totalRows}セル (${geo.totalCols * 16}×${geo.totalRows * 16}px)`;
   } else {
+    const modeName = (state.viewMode === "unfold") ? "ゲームマップ" : "全体RAW";
     const modeTxt = geo.isLoopMode
-      ? (geo.overlap === 2 ? `全体RAW・ループ(${geo.cols}×${geo.rows})` : `全体RAW・疑似ループ(${geo.cols}×${geo.rows})`)
-      : (geo.overlap === 2 ? "全体RAW (2セル重複)" : "全体RAW (独立一覧)");
+      ? (geo.overlap === 2 ? `${modeName}・ループ(${geo.cols}×${geo.rows})` : `${modeName}・疑似ループ(${geo.cols}×${geo.rows})`)
+      : (geo.overlap === 2 ? `${modeName} (2セル重複)` : `${modeName} (独立一覧)`);
     const originTxt = geo.isLoopMode ? ` / 左上: ${hex2(geo.originKey)}H` : "";
     $("canvasTitle").textContent = `${hex2(def.id)}H ${def.name} [${variant.label}]${originTxt} / 選択: ${hex2(state.curKey)}H${posTxt}`;
     $("canvasDim").textContent = `${modeTxt} ${geo.totalCols}×${geo.totalRows}セル (${geo.totalCols * 16}×${geo.totalRows * 16}px)`;
@@ -11371,14 +11384,11 @@ function renderCellAnnotations(target, scr, inspectCell = target) {
     const tgx = plForTarget.cellX + (isPlayerBody ? target.col : inspectCell.col);
     const tgy = plForTarget.cellY + (isPlayerBody ? target.row : inspectCell.row);
     const globalActors = getGeoGlobalActors(geo);
-    hitActors = globalActors.filter(a => {
-      if (isPlayerBody) {
-        return (tgx <= a.gx + 1 && tgx + 1 >= a.gx &&
-                tgy <= a.gy + a.hCells - 1 && tgy + 1 >= a.gy);
-      }
-      return (tgx >= a.gx && tgx <= a.gx + 1 &&
-              tgy >= a.gy && tgy < a.gy + a.hCells);
-    });
+    const span = isPlayerBody ? 1 : 0;
+    hitActors = globalActors.filter(a => CollisionUtil.rectsOverlap(
+      tgx, tgy, tgx + span, tgy + span,
+      a.gx, a.gy, a.gx + 1, a.gy + a.hCells - 1
+    ));
   }
 
   const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
@@ -11561,10 +11571,11 @@ function scrollAnnotListToTarget(box) {
 
 function getAliveRandomNpcsInArea(key) {
   if (!state.rom || state.npcMode !== "all" || (!state.ovSprite && !state.ovAnnot)) return [];
-  const { worldActors } = getWorldEntitiesCached();
-  return worldActors.filter(wa =>
+  const { actorsByKey } = getWorldEntitiesCached();
+  const list = actorsByKey.get(key);
+  if (!list || list.length === 0) return [];
+  return list.filter(wa =>
     wa.entityKind === "npc_random" &&
-    wa.homeKey === key &&
     !state.defeatedActors.has(wa.uid) &&
     !state.dyingActors.has(wa.uid)
   );
@@ -12214,7 +12225,7 @@ function renderMapInfo() {
   setTxt("mi_name", `${hex2(def.id)}H (${def.id}) ${def.name}` + (def.dark ? " [暗闇]" : ""));
   setTxt("mi_area", `${hex2(state.curKey)}H (${state.curKey})${posTxt}`);
   const cnt = getValidKeys(variant).length;
-  const isLoopOn = (canUseLoopMap() && state.viewMode === "full");
+  const isLoopOn = isFullLoopLayout();
   let originKeyHex = "";
   if (isLoopOn) {
     const validKeys = getValidKeys(variant);
@@ -12734,6 +12745,7 @@ function syncSpecialBarActive() {
   const def = getMapDef();
   if (isOddEvenTowerMap(def)) {
     const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
+    state.floor = normalizeTowerFloor(def, curK, state.floor);
     const isSingle = (state.variantIdx !== 0);
     const bBoth = document.querySelector('#specialControls button[data-tower-mode="both"]');
     const bSingle = document.querySelector('#specialControls button[data-tower-mode="single"]');
@@ -12988,7 +13000,7 @@ function moveAdjacentKey(dx, dy, opts = {}) {
   const nextKey = getAdjacentKey(dx, dy);
   if (nextKey === null) return false;
 
-  const isFullLoopMove = useInfiniteLoopBufferInCenter() || (state.viewMode === "full" && canUseLoopMap());
+  const isFullLoopMove = useInfiniteLoopBufferInCenter() || isFullLoopLayout();
   const prevGeo = state.renderGeo || computeRenderGeometry();
 
   if (state.centerScroll && (state.viewMode === "single" || isFullLoopMove)) {
@@ -14778,8 +14790,7 @@ function selectMap(mapId, opts = {}) {
 function toggleSingleViewMode() {
   if (!state.rom) return;
   if (state.viewMode === "single") {
-    const want = (state.prevMultiMode === "full") ? "full" : "unfold";
-    state.viewMode = (want === "unfold" && canUseUnfoldMap()) ? "unfold" : "full";
+    state.viewMode = (state.prevMultiMode === "full") ? "full" : "unfold";
     if (state.prevMultiZoom && state.zoom === "fit") {
       state.zoom = state.prevMultiZoom;
     }
@@ -14816,7 +14827,7 @@ function syncControls() {
   $("btnModeSingle").classList.toggle("active", state.viewMode === "single");
   $("btnModeFull").classList.toggle("active", state.viewMode === "full");
   $("btnModeUnfold").classList.toggle("active", state.viewMode === "unfold");
-  $("btnModeUnfold").disabled = !canUseUnfoldMap();
+  $("btnModeUnfold").disabled = false;
   $("btnScrollAnim").classList.toggle("active", state.useScroll);
   $("btnScrollAnim").disabled = false;
   $("btnCenterScroll").classList.toggle("active", state.centerScroll);
@@ -14992,7 +15003,7 @@ function savePng() {
   const canvas = $("mapCanvas");
   const geo = state.renderGeo;
   const ver = state.profile.version.toLowerCase();
-  const loopSuffix = (state.viewMode === "full" && canUseLoopMap() && geo && geo.originKey !== undefined)
+  const loopSuffix = (isFullLoopLayout() && geo && geo.originKey !== undefined)
     ? `_loop${hex2(geo.originKey)}`
     : "";
   const modeStr = state.viewMode === "single"
@@ -15125,7 +15136,6 @@ function openRomFile(file) {
 
 function switchToMultiMode(targetMode) {
   if (state.viewMode === targetMode) return;
-  if (targetMode === "unfold" && !canUseUnfoldMap()) return;
   const fromSingle = (state.viewMode === "single");
   state.viewMode = targetMode;
   state.prevMultiMode = targetMode;
@@ -15144,17 +15154,9 @@ function toggleMultiViewMode() {
   if (state.viewMode === "unfold") {
     switchToMultiMode("full");
   } else if (state.viewMode === "full") {
-    if (!canUseUnfoldMap()) {
-      setStatus("このマップはゲームマップ展開に非対応のため、全体RAWのまま維持します。", "");
-      return;
-    }
     switchToMultiMode("unfold");
   } else {
-    if (state.prevMultiMode === "unfold" || !canUseUnfoldMap()) {
-      switchToMultiMode("full");
-    } else {
-      switchToMultiMode("unfold");
-    }
+    switchToMultiMode(state.prevMultiMode === "unfold" ? "full" : "unfold");
   }
 }
 
@@ -15382,10 +15384,6 @@ function initUI() {
   // エリア選択・隣接移動
   $("selKey").addEventListener("change", e => {
     state.curKey = Number(e.target.value);
-    const def = getMapDef();
-    if (isOddEvenTowerMap(def)) {
-      state.floor = normalizeTowerFloor(def, state.curKey, state.floor);
-    }
     state.selectedCell = {
       key: state.curKey,
       col: state.selectedCell ? state.selectedCell.col : 10,
@@ -15828,7 +15826,7 @@ function bindMapCanvasDragInput() {
   };
 
   const getOutDragInfo = (clientX, clientY) => {
-    const allowOutDrag = (state.viewMode === "single" && !state.centerScroll) || (state.viewMode === "full" && canUseLoopMap());
+    const allowOutDrag = (state.viewMode === "single" && !state.centerScroll) || isFullLoopLayout();
     if (!allowOutDrag) return null;
     const cRect = mapCanvas.getBoundingClientRect();
     const vr = getViewportInnerRect();
