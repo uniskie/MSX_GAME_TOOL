@@ -8989,12 +8989,15 @@ function commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, op
   const dirChoices = [0x01, 0x02, 0x04, 0x08];
   const canMove = !(m.flg & 0x04);
   const eDir = dir || (canMove ? dirChoices[Math.floor(Math.random() * 4)] : 0x02);
-  const eStep = Math.floor(Math.random() * 2);
+  const eStep = (opts.walkStep !== undefined) ? opts.walkStep : Math.floor(Math.random() * 2);
   const gx = pl.cellX + col;
   const gy = pl.cellY + row;
   const enteringDir = opts.enteringDir || 0;
   const straightBase = m.animParam || 0;
   const straightLeft = (opts.straightSteps !== undefined) ? opts.straightSteps : (m.straightSteps || 0);
+  const tickCounter = (opts.tickCounter !== undefined) ? opts.tickCounter : ((5 - slot.slotIdx) & 0xFF);
+  const atkState = (opts.atkState !== undefined) ? opts.atkState : 0;
+  const atkPoseUntil = (opts.atkPoseUntil !== undefined) ? opts.atkPoseUntil : 0;
   const props = {
     ...m,
     slot: slot.slotIdx,
@@ -9018,9 +9021,9 @@ function commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, op
     homePl: pl,
     attackMask: m.aux ?? 0xFF,
     straightBase,
-    atkState: 0,
-    atkPoseUntil: 0,
-    tickCounter: (5 - slot.slotIdx) & 0xFF,
+    atkState,
+    atkPoseUntil,
+    tickCounter,
     initStraightLeft: m.straightSteps || 0,
     straightLeft,
     enteringDir,
@@ -9725,18 +9728,19 @@ function resetSingleAreaOnEnter(prevKey, key, moveDir, isReturnToPrev) {
         const overlapAny = activeRects.some(ar => CollisionUtil.rectsOverlap(wx0, wy0, wx1, wy1, ar.x0, ar.y0, ar.x1, ar.y1)) ||
           (inScreen && playerWorldRects.some(pr => CollisionUtil.rectsOverlap(wx0, wy0, wx1, wy1, pr.x0, pr.y0, pr.x1, pr.y1)));
 
+        const carryState = {
+          dir: swa.dir,
+          walkStep: swa.walkStep || 0,
+          straightSteps: swa.straightLeft || 0,
+          tickCounter: swa.tickCounter || 0,
+          atkState: swa.atkState || 0,
+          atkPoseUntil: swa.atkPoseUntil || 0,
+          enteringDir: 0
+        };
         clearSlot(srcSlot, false);
         if (!overlapAny) {
-          let entDir = 0;
-          if (!inScreen && !(m.flg & 0x04)) {
-            if (nc < 0) entDir = 0x08;
-            else if (nc > 20) entDir = 0x04;
-            else if (nr < 0) entDir = 0x02;
-            else if (nr + hCells > 22) entDir = 0x01;
-          }
-          const wa = commitRespawnEnemy(entities, emptyDst, m, nc, nr, swa.dir, 0, nowTs, { enteringDir: entDir });
+          const wa = commitRespawnEnemy(entities, emptyDst, m, nc, nr, carryState.dir, 0, nowTs, carryState);
           if (wa) {
-            wa.walkStep = swa.walkStep || 0;
             activeRects.push({ x0: wx0, y0: wy0, x1: wx1, y1: wy1 });
           }
         } else {
