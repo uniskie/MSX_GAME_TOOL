@@ -3873,6 +3873,21 @@ function hashSeed(mapId, key, spawnSeed, salt = 0) {
   return h >>> 0;
 }
 
+function nextRandomSpawnSeed(prevSeed = 0) {
+  let next = 0;
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    next = buf[0] >>> 0;
+  } else {
+    next = ((Math.random() * 0x100000000) ^ Date.now()) >>> 0;
+  }
+  if (next === (prevSeed >>> 0)) {
+    next = (next + 1) >>> 0;
+  }
+  return next;
+}
+
 const CollisionUtil = {
   // 閉区間 [x0..x1] × [y0..y1] の AABB 交差判定
   rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1) {
@@ -6289,7 +6304,7 @@ const state = {
   ovSprite: true,
   npcMode: "fixed", // "none" | "fixed" | "all"
   ovEnemy: false,
-  spawnSeed: 0,
+  spawnSeed: nextRandomSpawnSeed(),
 
   // Phase 3: プレイヤー仮置き・歩行・装備・攻撃・キャラアニメ
   playerMode: "none",     // "none" | "show" | "attack"
@@ -9813,7 +9828,7 @@ function rerollSpawns() {
     state.timeKey, state.npcMode, state.ovEnemy, getLoadOpts(), state.actionMode
   );
   if (!can) return;
-  state.spawnSeed++;
+  state.spawnSeed = nextRandomSpawnSeed(state.spawnSeed);
   state.lastFocusedRandomNpcUid = "";
   MapCache.clear("entities");
   state.defeatedActors.clear();
@@ -15913,7 +15928,7 @@ function resetTransientBattleState() {
   state.playerAtkHeld = false;
   state.playerAtkUntil = 0;
   state.playerRapidNextAt = 0;
-  state.spawnSeed = (state.spawnSeed + 1) >>> 0;
+  state.spawnSeed = nextRandomSpawnSeed(state.spawnSeed);
   MapCache.clear("entities");
 }
 
@@ -16258,6 +16273,7 @@ function openRomFile(file) {
         state.dyingActors.clear();
         state.defeatedVersion++;
         state.hitEffects = [];
+        state.spawnSeed = nextRandomSpawnSeed(state.spawnSeed);
       } else {
         state.defeatedVersion++;
         state.actorMoveVersion++;
