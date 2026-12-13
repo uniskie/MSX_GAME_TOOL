@@ -1318,7 +1318,7 @@
               </div>
               <div class="cell-head-txt">
                 <div class="cell-head-line" style="font-weight:700; color:var(--accent)" id="ci_chipMain">---</div>
-                <div id="ci_attrBadge"><span class="bdg">---</span></div>
+                <div class="cell-head-line" id="ci_attrBadge"><span class="bdg">---</span></div>
                 <div class="cell-head-line" style="font-size:10.5px; color:var(--muted)" id="ci_convNote">クリックでセル固定 / 再クリックで更新</div>
               </div>
             </div>
@@ -4011,30 +4011,6 @@ const ScreenEntityPlacer = {
     return false;
   },
 
-  _markOcc(occ, col, row, hCells) {
-    for (let dr = 0; dr < hCells; dr++) {
-      const r = row + dr;
-      if (r < 0 || r >= 22) continue;
-      for (let dc = 0; dc < 2; dc++) {
-        const c = col + dc;
-        if (c >= 0 && c < 22) occ[r * 22 + c] = 1;
-      }
-    }
-  },
-
-  _canPlaceAt(scr, occ, col, row, hCells, ignoreWall) {
-    if (col < 0 || col > 20 || row < 0 || row + hCells > 22) return false;
-    for (let dr = 0; dr < hCells; dr++) {
-      const base = (row + dr) * 22 + col;
-      for (let dc = 0; dc < 2; dc++) {
-        const idx = base + dc;
-        if (occ[idx]) return false;
-        if (!ignoreWall && scr.effAttr[idx] !== 0x00) return false;
-      }
-    }
-    return true;
-  },
-
   // ワールド全体（連結空間）のグローバル座標系でNPC・敵を一括配置（2セル重複・ループ境界の重複を完全排除）
   buildWorldEntities(rom, profile, mapId, worldGeo, timeKey, opts = {}) {
     const npcMode = opts.npcMode || "fixed";
@@ -4370,101 +4346,6 @@ const ScreenEntityPlacer = {
       npcFixedSlots,
       slotsByUid
     };
-  },
-
-  getScreenEntities(rom, profile, mapId, key, scr, timeKey, opts = {}) {
-    const npcMode = opts.npcMode || "fixed";
-    const ovEnemy = !!opts.ovEnemy;
-    const spawnSeed = opts.spawnSeed || 0;
-    const loadOpts = opts.loadOpts || {};
-    const occ = new Uint8Array(484);
-    const actors = [];
-
-    // 1. 街・城・天空の街の固定＆ランダムNPC
-    const npcInfo = EncounterResolver.getScreenNpcs(rom, profile, mapId, key, timeKey, loadOpts);
-    if (npcInfo.isFixedMap) {
-      for (const npc of npcInfo.fixed) {
-        this._markOcc(occ, npc.col, npc.row, 2);
-        if (npcMode !== "none") {
-          actors.push({
-            ...npc,
-            entityKind: "npc_fixed",
-            hCells: 2,
-            walkStep: 0
-          });
-        }
-      }
-      // 実機 4FEAH-5029H 準拠: 最大10回乱数座標を試し、重なったら登場させない
-      if (npcMode === "all" && npcInfo.random.length > 0) {
-        const rng = makeSeededRng(hashSeed(mapId, key, spawnSeed, 1));
-        const dirChoices = [0x01, 0x02, 0x04, 0x08];
-        for (const rNpc of npcInfo.random) {
-          let placed = null;
-          for (let tries = 0; tries < 10; tries++) {
-            const col = Math.floor(rng() * 21);
-            const row = Math.floor(rng() * 21);
-            if (this._canPlaceAt(scr, occ, col, row, 2, false)) {
-              placed = [col, row];
-              break;
-            }
-          }
-          if (!placed) continue;
-          const [col, row] = placed;
-          this._markOcc(occ, col, row, 2);
-          actors.push({
-            ...rNpc,
-            entityKind: "npc_random",
-            x: col + 3,
-            y: row + 3,
-            col,
-            row,
-            hCells: 2,
-            dir: dirChoices[Math.floor(rng() * 4)],
-            walkStep: Math.floor(rng() * 2),
-            stationary: false,
-            hostile: false,
-            note: "ランダム歩行NPC（実機準拠10回抽選・攻撃で消去可 / Rキー・↻で再配置）"
-          });
-        }
-      }
-      return { npcInfo, actors };
-    }
-
-    // 2. フィールド・ダンジョンの出現敵（実機 4EC3H/7360H 準拠: 5スロット各1回乱数抽選・重なり時は消去）
-    if (ovEnemy && this.canSpawnEnemies(mapId, key)) {
-      const { entries } = EncounterResolver.getMapEnemySlots(rom, profile, mapId);
-      const pool = entries.filter(e => !e.isNpc);
-      if (pool.length > 0) {
-        const rng = makeSeededRng(hashSeed(mapId, key, spawnSeed, 2));
-        const dirChoices = [0x01, 0x02, 0x04, 0x08];
-        const spaceSuitOnly = (mapId === 0x17 || mapId === 0x18);
-        for (let slotIdx = 0; slotIdx < 5; slotIdx++) {
-          const m = pool[Math.floor(rng() * pool.length)];
-          const hCells = m.isLarge ? 3 : 2;
-          const col = Math.floor(rng() * 21);
-          const row = Math.floor(rng() * 21);
-          if (!this._canPlaceAt(scr, occ, col, row, hCells, m.ignoreWall)) {
-            continue;
-          }
-          this._markOcc(occ, col, row, hCells);
-          actors.push({
-            ...m,
-            slot: slotIdx,
-            entityKind: "enemy",
-            x: col + 3,
-            y: row + 3,
-            col,
-            row,
-            hCells,
-            dir: dirChoices[Math.floor(rng() * 4)],
-            walkStep: Math.floor(rng() * 2),
-            spaceSuitOnly
-          });
-        }
-      }
-    }
-
-    return { npcInfo, actors };
   }
 };
 
@@ -6456,7 +6337,6 @@ const state = {
   annotTab: "all",       // "all" | "item" | "event" | "npc" | "trap"
 
   tilesetCols: 0,
-  tilesetRows: 0,
   palCols: 8,
 
   pinnedChips: new Set(),  // Ctrl/Shiftによる固定複数強調チップ集合
@@ -8569,8 +8449,7 @@ function stepWorldActors(nowTs = performance.now()) {
     playerRects,
     isSingleView,
     variant,
-    validKeySet: new Set(getValidKeys(variant)),
-    isPalace00: (state.mapId === 0x00 && variant.id === "palace")
+    validKeySet: new Set(getValidKeys(variant))
   };
 
   const oppositeDir = d => (d === 0x01 ? 0x02 : (d === 0x02 ? 0x01 : (d === 0x04 ? 0x08 : 0x04)));
@@ -10208,7 +10087,7 @@ function renderMap(opts = {}) {
           if (cm && !cm[idx]) continue;
           const dx = ox + c * 16;
           const ea = scr.effAttr[idx];
-          if (state.ovWall && ea === 0x20) {
+          if (state.ovWall && (ea & 0x20)) {
             ctx.fillStyle = "rgba(255,48,48,0.28)";
             ctx.fillRect(dx, dy, 16, 16);
             ctx.strokeStyle = "rgba(255,96,96,0.85)";
@@ -11057,11 +10936,9 @@ function updateTilesetLayout() {
   const next = computeTilesetGrid();
   const changed = (
     state.tilesetCols !== next.cols ||
-    state.tilesetRows !== next.rows ||
     state.palCols !== next.palCols
   );
   state.tilesetCols = next.cols;
-  state.tilesetRows = next.rows;
   state.palCols = next.palCols;
   const pg = $("palGrid");
   if (pg) pg.classList.toggle("pal-16", next.palCols === 16);
@@ -11558,33 +11435,45 @@ function renderCellInfo() {
       : `表示チップ ${hex2(disp)}H (${disp})`
   );
   const ab = $("ci_attrBadge");
+  const hasWall = (effAttr & 0x20) !== 0;
+  const hasEv = (effAttr & 0x40) !== 0;
   let convTxt = "通常地形 (変換なし)";
-  if (effAttr === 0x20) {
-    ab.innerHTML = (attr === 0x20)
-      ? `<span class="bdg bad">壁・障害物 (20H)</span>`
-      : `<span class="bdg bad">動的壁・障害物 (20H)</span>`;
-    convTxt = (attr === 0x20)
-      ? `壁変換表[${raw - 0xC8}] (生 ${hex2(raw)}H → 表示 ${hex2(staticDisp)}H)`
-      : `動的変化により壁・障害物 (20H) が設定（元チップ ${hex2(staticDisp)}H）`;
-  } else if (effAttr & 0x40) {
-    if (attr === 0x40) {
-      ab.innerHTML = `<span class="bdg warn">接触イベント (40H)</span>`;
-      convTxt = (disp !== staticDisp)
-        ? `イベント変換表[${raw - 0xF8}] (開通後 ${hex2(disp)}H / 元 ${hex2(staticDisp)}H)`
-        : `イベント変換表[${raw - 0xF8}] (生 ${hex2(raw)}H → 表示 ${hex2(staticDisp)}H)`;
-    } else {
-      ab.innerHTML = `<span class="bdg warn">動的接触イベント (40H)</span>`;
-      const dk = scr.dynKind ? scr.dynKind[idx] : "";
-      convTxt = (dk === "forest_cave_open")
-        ? `聖水使用 (5DA9H) により木の柵(${hex2(staticDisp)}H)から入口(${hex2(disp)}H)へ変化`
-        : (dk === "tower_ev_inside")
-          ? `エレベータ扉開放 (518EH) により壁(${hex2(staticDisp)}H)から内部(${hex2(disp)}H)へ変化`
-          : (dk === "palace_pod_warp")
-            ? `ポッド扉開放 (5CECH) により宇宙船への転送判定 (40H) が設定`
-            : (dk === "spaceship_pod_warp")
-              ? `ポッド扉開放 (5CECH) により失われた宮殿 3F への転送判定 (40H) が設定`
-              : "実機処理 (4E53H) により実行時に接触イベント (40H) が設定される";
+  if (hasWall || hasEv) {
+    const badges = [];
+    const notes = [];
+    if (hasWall) {
+      const staticWall = (attr & 0x20) !== 0;
+      badges.push(staticWall
+        ? `<span class="bdg bad">壁 (20H)</span>`
+        : `<span class="bdg bad">動的壁 (20H)</span>`);
+      notes.push(staticWall
+        ? `壁変換表[${raw - 0xC8}] (生 ${hex2(raw)}H → 表示 ${hex2(staticDisp)}H)`
+        : `動的変化により壁 (20H) が設定（元チップ ${hex2(staticDisp)}H）`);
     }
+    if (hasEv) {
+      const staticEv = (attr & 0x40) !== 0;
+      badges.push(staticEv
+        ? `<span class="bdg warn">EV (40H)</span>`
+        : `<span class="bdg warn">動的EV (40H)</span>`);
+      if (staticEv) {
+        notes.push((disp !== staticDisp)
+          ? `イベント変換表[${raw - 0xF8}] (開通後 ${hex2(disp)}H / 元 ${hex2(staticDisp)}H)`
+          : `イベント変換表[${raw - 0xF8}] (生 ${hex2(raw)}H → 表示 ${hex2(staticDisp)}H)`);
+      } else {
+        const dk = scr.dynKind ? scr.dynKind[idx] : "";
+        notes.push((dk === "forest_cave_open")
+          ? `聖水使用 (5DA9H) により木の柵(${hex2(staticDisp)}H)から入口(${hex2(disp)}H)へ変化`
+          : (dk === "tower_ev_inside")
+            ? `エレベータ扉開放 (518EH) により壁(${hex2(staticDisp)}H)から内部(${hex2(disp)}H)へ変化`
+            : (dk === "palace_pod_warp")
+              ? `ポッド扉開放 (5CECH) により宇宙船への転送判定 (40H) が設定`
+              : (dk === "spaceship_pod_warp")
+                ? `ポッド扉開放 (5CECH) により失われた宮殿 3F への転送判定 (40H) が設定`
+                : "実機処理 (4E53H) により実行時に接触イベント (40H) が設定される");
+      }
+    }
+    ab.innerHTML = badges.join(" ");
+    convTxt = notes.join(" / ");
   } else {
     ab.innerHTML = `<span class="bdg good">通常通行可 (00H)</span>`;
     if (attr !== effAttr || disp !== staticDisp) {
@@ -16024,6 +15913,7 @@ function resetTransientBattleState() {
   state.playerAtkHeld = false;
   state.playerAtkUntil = 0;
   state.playerRapidNextAt = 0;
+  state.spawnSeed = (state.spawnSeed + 1) >>> 0;
   MapCache.clear("entities");
 }
 
