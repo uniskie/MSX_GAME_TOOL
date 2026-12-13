@@ -5596,6 +5596,7 @@ const MapCache = {
   entityPersist: { sig: "", slots: new Map() },
   singleAreaSig: "",
   singlePrevKey: null,
+  singleForceWarp: false,
 
   screenData: new Map(),
   screenTile: new Map(),
@@ -5667,6 +5668,7 @@ const MapCache = {
       if (!opts.keepPersist) this.clearEntityPersist();
       this.singleAreaSig = "";
       this.singlePrevKey = null;
+      this.singleForceWarp = false;
       state.spawnBlinkMaxUntil = 0;
       this.uiSig.annotRender = "";
       return;
@@ -5680,6 +5682,7 @@ const MapCache = {
     }
     this.singleAreaSig = "";
     this.singlePrevKey = null;
+    this.singleForceWarp = false;
     state.spawnBlinkMaxUntil = 0;
     this.annot.clear();
     this.unfold.clear();
@@ -9801,13 +9804,14 @@ function resetSingleAreaOnEnter(prevKey, key, moveDir, isReturnToPrev) {
       moveDir && prevKey !== null && prevKey !== key &&
       state.mapId !== 0x17 && (getVariant().overlap || 0) === 2
     );
+    const blockedByPullOverlap = new Set();
     if (canCarryEdge) {
       const srcSlots = enemySlots.filter(s =>
         s.key === prevKey && s.active && s.wa &&
         !state.defeatedActors.has(s.uid) && !state.dyingActors.has(s.uid)
       );
       for (const srcSlot of srcSlots) {
-        const emptyDst = dstSlots.find(s => !s.active);
+        const emptyDst = dstSlots.find(s => !s.active && !blockedByPullOverlap.has(s));
         if (!emptyDst) break;
         const swa = srcSlot.wa;
         let nc = swa.homeCol, nr = swa.homeRow, carry = false;
@@ -9843,6 +9847,7 @@ function resetSingleAreaOnEnter(prevKey, key, moveDir, isReturnToPrev) {
           }
         } else {
           emptyDst.waitTicks = 8 + Math.floor(Math.random() * 8);
+          blockedByPullOverlap.add(emptyDst);
         }
         changed = true;
       }
@@ -9850,7 +9855,7 @@ function resetSingleAreaOnEnter(prevKey, key, moveDir, isReturnToPrev) {
 
     // (c) 空き枠 (FFH) のみ新規初期配置 (4EC3H / 7360H)
     for (const slot of dstSlots) {
-      if (slot.active) continue;
+      if (slot.active || blockedByPullOverlap.has(slot)) continue;
       const m = enemyPool[Math.floor(Math.random() * enemyPool.length)];
       const hCells = m.isLarge ? 3 : 2;
       const col = Math.floor(Math.random() * 21);
@@ -9877,12 +9882,15 @@ function syncSingleAreaOnRender(explicitMoveDir = null) {
   if (!state.rom || state.viewMode !== "single" || state.centerScroll) {
     MapCache.singleAreaSig = "";
     MapCache.singlePrevKey = null;
+    MapCache.singleForceWarp = false;
     return;
   }
+  const forceWarp = !!MapCache.singleForceWarp;
+  MapCache.singleForceWarp = false;
   const curSig = `${state.mapId}:${state.variantIdx}:${state.curKey}`;
   const prevSig = MapCache.singleAreaSig;
   MapCache.singleAreaSig = curSig;
-  if (!prevSig || prevSig === curSig) return;
+  if (!prevSig || (!forceWarp && prevSig === curSig)) return;
 
   const [prevMapStr, prevVarStr, prevKeyStr] = prevSig.split(":");
   if (Number(prevMapStr) !== state.mapId || Number(prevVarStr) !== state.variantIdx) {
@@ -9891,7 +9899,7 @@ function syncSingleAreaOnRender(explicitMoveDir = null) {
   }
 
   const prevKey = Number(prevKeyStr);
-  const moveDir = explicitMoveDir || inferAdjacentSingleDir(prevKey, state.curKey);
+  const moveDir = forceWarp ? null : (explicitMoveDir || inferAdjacentSingleDir(prevKey, state.curKey));
   const canKeepPrev = !!(moveDir && state.mapId !== 0x17 && (getVariant().overlap || 0) === 2);
   const isReturnToPrev = canKeepPrev && (MapCache.singlePrevKey === state.curKey);
   MapCache.singlePrevKey = canKeepPrev ? prevKey : null;
@@ -11756,6 +11764,7 @@ function focusCellOnMap(key, col, row, plMeta = null, opts = {}) {
     return;
   }
 
+  if (prevKey !== key) MapCache.singleForceWarp = true;
   syncAndRender();
   if (state.viewMode !== "single") {
     scrollToSelectedScreen();
@@ -13149,6 +13158,7 @@ function applyGimmickRenderAndFocus(shouldFocus) {
         }
       }
       if (found) {
+        if (state.curKey !== spot.key) MapCache.singleForceWarp = true;
         state.curKey = spot.key;
         if (state.playerMode !== "none") {
           col = Math.max(0, Math.min(20, col));
@@ -16057,6 +16067,8 @@ function selectMap(mapId, opts = {}) {
     state.hitEffects = [];
     if (prevVariantIdx !== state.variantIdx) {
       MapCache.clear("entities", { keepPersist: true });
+    } else {
+      MapCache.singleForceWarp = true;
     }
   } else {
     resetTransientBattleState();
@@ -16672,6 +16684,7 @@ function initUI() {
   // エリア選択・隣接移動
   $("selKey").addEventListener("change", e => {
     state.curKey = Number(e.target.value);
+    MapCache.singleForceWarp = true;
     state.selectedCell = {
       key: state.curKey,
       col: state.selectedCell ? state.selectedCell.col : 10,
