@@ -493,8 +493,8 @@
   }
   #mapCanvas{
     display:block;
-    image-rendering:pixelated;
     image-rendering:crisp-edges;
+    image-rendering:pixelated;
     cursor:crosshair;
     flex-shrink:0;
   }
@@ -623,8 +623,8 @@
     height:48px;
     border:2px solid var(--border);
     background:#000;
-    image-rendering:pixelated;
     image-rendering:crisp-edges;
+    image-rendering:pixelated;
     flex-shrink:0;
   }
   .cell-head-txt{
@@ -674,8 +674,8 @@
   }
   #tilesetCanvas{
     display:block;
-    image-rendering:pixelated;
     image-rendering:crisp-edges;
+    image-rendering:pixelated;
     cursor:pointer;
   }
   #winTileset .win-title{
@@ -961,8 +961,8 @@
     flex-shrink:0;
     background:#05050a;
     border:1px solid var(--border-row);
-    image-rendering:pixelated;
     image-rendering:crisp-edges;
+    image-rendering:pixelated;
   }
   .enemy-name{
     font-weight:700;
@@ -1014,8 +1014,8 @@
   .spawn-bul-box canvas,
   .cell-actor-cvs{
     display:block;
-    image-rendering:pixelated;
     image-rendering:crisp-edges;
+    image-rendering:pixelated;
   }
   .spawn-bul-wrap{
     display:flex;
@@ -6353,6 +6353,7 @@ const state = {
 
   tilesetCols: 0,
   palCols: 8,
+  lastDpr: 1,
 
   pinnedChips: new Set(),  // Ctrl/Shiftによる固定複数強調チップ集合
   dragHighlightChip: null, // 左ドラッグ中のみの一時強調チップ (0..199 or null)
@@ -6783,6 +6784,47 @@ function getFitReferenceSize() {
   return { refW: rawW, refH: rawH };
 }
 
+function getDevicePixelRatio() {
+  const d = window.devicePixelRatio || 1;
+  return (d > 0 && Number.isFinite(d)) ? d : 1;
+}
+
+function isFractionalDpr(dpr = getDevicePixelRatio()) {
+  return Math.abs(dpr - Math.round(dpr)) > 1e-4;
+}
+
+function resolveZoomScale(zoomVal, dpr = getDevicePixelRatio()) {
+  const raw = Number(zoomVal) || 1;
+  if (raw >= 1 && Number.isInteger(raw)) {
+    const basePhys = Math.max(1, Math.floor(dpr + 1e-4));
+    const physScale = raw * basePhys;
+    return { cssScale: physScale / dpr, physScale, isPixelPerfect: true };
+  }
+  return { cssScale: raw, physScale: raw * dpr, isPixelPerfect: Math.abs(raw * dpr - Math.round(raw * dpr)) < 1e-4 };
+}
+
+function calcPixelPerfectCssDim(srcPx, physScale, dpr = getDevicePixelRatio()) {
+  if (!isFractionalDpr(dpr)) {
+    return Math.round(srcPx * (physScale / dpr));
+  }
+  const physPx = srcPx * physScale;
+  const rawCss = physPx / dpr;
+  const snapped64 = Math.ceil(rawCss * 64 - 1e-6) / 64;
+  return (Math.round(snapped64 * dpr) === physPx) ? snapped64 : rawCss;
+}
+
+function alignStageToDevicePixels(stage, canvas, isPixelPerfect, dpr) {
+  if (!stage) return;
+  stage.style.left = "";
+  stage.style.top = "";
+  if (!canvas || !isPixelPerfect || !isFractionalDpr(dpr)) return;
+  const cr = canvas.getBoundingClientRect();
+  const dxCss = (Math.round(cr.left * dpr) / dpr) - cr.left;
+  const dyCss = (Math.round(cr.top * dpr) / dpr) - cr.top;
+  if (Math.abs(dxCss) > 1e-4) stage.style.left = dxCss.toFixed(4) + "px";
+  if (Math.abs(dyCss) > 1e-4) stage.style.top = dyCss.toFixed(4) + "px";
+}
+
 function computeInfBufferLayout(variant) {
   const overlap = variant.overlap || 0;
   const stride = 22 - overlap;
@@ -6797,17 +6839,24 @@ function computeInfBufferLayout(variant) {
   const availW = Math.max(200, wrapW - padX);
   const availH = Math.max(200, wrapH - padY);
 
+  const dpr = getDevicePixelRatio();
   let scale = 1;
+  let zoomMeta = null;
   if (state.zoom === "fit") {
     scale = Math.min(availW / refW, availH / refH);
   } else if (state.zoom === "fit-w") {
     scale = availW / refW;
   } else {
-    scale = Number(state.zoom) || 1;
+    zoomMeta = resolveZoomScale(state.zoom, dpr);
+    scale = zoomMeta.cssScale;
   }
 
-  const rawWinW = Math.max(64, Math.round(refW * scale));
-  const rawWinH = Math.max(64, Math.round(refH * scale));
+  const rawWinW = Math.max(64, (zoomMeta && zoomMeta.isPixelPerfect)
+    ? calcPixelPerfectCssDim(refW, zoomMeta.physScale, dpr)
+    : Math.round(refW * scale));
+  const rawWinH = Math.max(64, (zoomMeta && zoomMeta.isPixelPerfect)
+    ? calcPixelPerfectCssDim(refH, zoomMeta.physScale, dpr)
+    : Math.round(refH * scale));
   const useClipWindow = isSingleWin || (rawWinW < availW || rawWinH < availH);
   const winW = Math.min(availW, rawWinW);
   const winH = Math.min(availH, rawWinH);
@@ -10975,7 +11024,7 @@ function updateResponsiveLayout() {
   const gridW = Math.max(0, window.innerWidth - 34);
   if (gridW <= 0) return false;
   // fitは等倍1画面(352px)、他の倍率は倍率を掛けた1画面幅を2ペイン維持の閾値とする
-  const baseScale = (state.zoom === "fit" || state.zoom === "fit-w") ? 1 : (Number(state.zoom) || 1);
+  const baseScale = (state.zoom === "fit" || state.zoom === "fit-w") ? 1 : resolveZoomScale(state.zoom).cssScale;
   const reqMapW = Math.round(352 * baseScale);
   const singleSideW = 336;
   const wideSideW = 636;
@@ -11178,7 +11227,15 @@ function applyCanvasZoom() {
   if (layoutChanged) syncViewportHeight();
   if (!hasCanvas) return;
 
+  const stage = $("mapStage");
+  if (stage) {
+    stage.style.left = "";
+    stage.style.top = "";
+  }
+  const dpr = getDevicePixelRatio();
+  state.lastDpr = dpr;
   let scale = 1;
+  let zoomMeta = null;
   if (isSingleWin) {
     // 画面単位＋中央スクロールON時: 表示窓を常に1画面(22×22セル=352×352px)基準でスケーリング
     const wrapW = Math.max(200, (vpWrap ? vpWrap.clientWidth : vp.clientWidth) - 16);
@@ -11188,9 +11245,12 @@ function applyCanvasZoom() {
     } else if (state.zoom === "fit-w") {
       scale = wrapW / 352;
     } else {
-      scale = Number(state.zoom) || 1;
+      zoomMeta = resolveZoomScale(state.zoom, dpr);
+      scale = zoomMeta.cssScale;
     }
-    const winPx = Math.max(64, Math.round(352 * scale));
+    const winPx = Math.max(64, (zoomMeta && zoomMeta.isPixelPerfect)
+      ? calcPixelPerfectCssDim(352, zoomMeta.physScale, dpr)
+      : Math.round(352 * scale));
     vp.style.width = Math.min(wrapW, winPx) + "px";
     vp.style.height = Math.min(wrapH, winPx) + "px";
   } else if (isInfBuf) {
@@ -11200,6 +11260,9 @@ function applyCanvasZoom() {
       return;
     }
     scale = infLay.scale;
+    if (state.zoom !== "fit" && state.zoom !== "fit-w") {
+      zoomMeta = resolveZoomScale(state.zoom, dpr);
+    }
     geo.clipWindow = infLay.useClipWindow;
     if (vpWrap) vpWrap.classList.toggle("single-window", infLay.useClipWindow);
     if (vp) {
@@ -11220,12 +11283,18 @@ function applyCanvasZoom() {
     const availW = Math.max(200, vp.clientWidth - 24);
     scale = availW / canvas.width;
   } else {
-    scale = Number(state.zoom) || 1;
+    zoomMeta = resolveZoomScale(state.zoom, dpr);
+    scale = zoomMeta.cssScale;
   }
-  const nextDispW = Math.max(1, Math.round(canvas.width * scale));
-  const nextDispH = Math.max(1, Math.round(canvas.height * scale));
+  const nextDispW = (zoomMeta && zoomMeta.isPixelPerfect)
+    ? Math.max(1, calcPixelPerfectCssDim(canvas.width, zoomMeta.physScale, dpr))
+    : Math.max(1, Math.round(canvas.width * scale));
+  const nextDispH = (zoomMeta && zoomMeta.isPixelPerfect)
+    ? Math.max(1, calcPixelPerfectCssDim(canvas.height, zoomMeta.physScale, dpr))
+    : Math.max(1, Math.round(canvas.height * scale));
   canvas.style.width = nextDispW + "px";
   canvas.style.height = nextDispH + "px";
+  alignStageToDevicePixels(stage, canvas, !!(zoomMeta && zoomMeta.isPixelPerfect), dpr);
 
   if (vp) {
     if (state.centerScroll || isSingleWin) {
@@ -11417,6 +11486,14 @@ function renderCellInfo() {
   const effAttr = scr.effAttr[idx];
 
   // チップ拡大プレビュー＆背景マスクプレビュー
+  const dpr = getDevicePixelRatio();
+  const prevCssDim = isFractionalDpr(dpr)
+    ? (calcPixelPerfectCssDim(16, 3 * Math.max(1, Math.floor(dpr + 1e-4)), dpr) + "px")
+    : "";
+  $("chipPreview").style.width = prevCssDim;
+  $("chipPreview").style.height = prevCssDim;
+  $("maskPreview").style.width = prevCssDim;
+  $("maskPreview").style.height = prevCssDim;
   const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
   const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
   const pCtx = $("chipPreview").getContext("2d");
@@ -12866,6 +12943,15 @@ function renderPaletteAndTileset() {
   const cvs = $("tilesetCanvas");
   cvs.width = cols * 16;
   cvs.height = rows * 16;
+  const dpr = getDevicePixelRatio();
+  if (isFractionalDpr(dpr)) {
+    const basePhys = Math.max(1, Math.floor(dpr + 1e-4));
+    cvs.style.width = calcPixelPerfectCssDim(cvs.width, basePhys, dpr) + "px";
+    cvs.style.height = calcPixelPerfectCssDim(cvs.height, basePhys, dpr) + "px";
+  } else {
+    cvs.style.width = "";
+    cvs.style.height = "";
+  }
   const ctx = cvs.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = "#080812";
@@ -16414,14 +16500,15 @@ function stepCanvasZoom(dir) {
   const availH = Math.max(200, (vpWrap ? vpWrap.clientHeight : vp.clientHeight) - 20);
   const fitScale = Math.min(availW / refW, availH / refH);
 
+  const dpr = getDevicePixelRatio();
   const candidates = [
     { zoom: "fit",  scale: fitScale },
     { zoom: "0.25", scale: 0.25 },
     { zoom: "0.5",  scale: 0.5 },
-    { zoom: "1",    scale: 1 },
-    { zoom: "2",    scale: 2 },
-    { zoom: "3",    scale: 3 },
-    { zoom: "4",    scale: 4 }
+    { zoom: "1",    scale: resolveZoomScale("1", dpr).cssScale },
+    { zoom: "2",    scale: resolveZoomScale("2", dpr).cssScale },
+    { zoom: "3",    scale: resolveZoomScale("3", dpr).cssScale },
+    { zoom: "4",    scale: resolveZoomScale("4", dpr).cssScale }
   ].sort((a, b) => (a.scale - b.scale) || (a.zoom === "fit" ? -1 : 1));
 
   const curIdx = candidates.findIndex(c => c.zoom === state.zoom);
@@ -17862,12 +17949,17 @@ function bindAnnotAndResizeControls() {
 
   window.addEventListener("resize", () => {
     if (!state.rom) return;
+    const dprChanged = (getDevicePixelRatio() !== state.lastDpr);
     const tsChanged = updateResponsiveLayout();
     const hChanged = syncViewportHeight();
+    if (dprChanged) {
+      renderPaletteAndTileset();
+      renderCellInfo();
+    }
     if (useInfiniteLoopBufferInCenter()) {
       renderMap();
       ensureSelectedCellVisible({ instant: true });
-    } else if (tsChanged || hChanged || state.zoom === "fit" || state.zoom === "fit-w") {
+    } else if (dprChanged || tsChanged || hChanged || state.zoom === "fit" || state.zoom === "fit-w") {
       applyCanvasZoom();
     }
   });
