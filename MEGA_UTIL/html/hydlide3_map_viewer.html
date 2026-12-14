@@ -4239,6 +4239,15 @@ const ScreenEntityPlacer = {
       }
     }
 
+    if (opts.playerCell) {
+      const pPl = findPlacementForCell(worldGeo, opts.playerCell);
+      if (pPl) {
+        const pc = Math.max(0, Math.min(20, opts.playerCell.col));
+        const pr = Math.max(0, Math.min(20, opts.playerCell.row));
+        markAt(pPl, pc, pr, 2);
+      }
+    }
+
     // 2. ランダム歩行NPC（最大10回抽選・他枠重複時は登場させない）
     if (npcMode === "all") {
       for (let pi = 0; pi < mainPls.length; pi++) {
@@ -7530,9 +7539,10 @@ function getWorldEntitiesCached() {
     return cached;
   }
   const worldGeo = getWorldGeometryCached();
+  const playerCell = (state.playerMode !== "none" && state.selectedCell) ? state.selectedCell : null;
   const res = ScreenEntityPlacer.buildWorldEntities(
     state.rom, state.profile, state.mapId, worldGeo, effTime,
-    { npcMode: state.npcMode, ovEnemy: state.ovEnemy, spawnSeed: state.spawnSeed, loadOpts: getLoadOpts() }
+    { npcMode: state.npcMode, ovEnemy: state.ovEnemy, spawnSeed: state.spawnSeed, loadOpts: getLoadOpts(), playerCell }
   );
   res._gimmickKey = gk;
   res._castleVaultOpen = state.gimmicks.castleVaultOpen;
@@ -9612,7 +9622,7 @@ function inferAdjacentSingleDir(prevKey, nextKey) {
 function resetSingleAreaOnEnter(prevKey, key, moveDir, isReturnToPrev) {
   if (!state.rom || (state.npcMode === "none" && !state.ovEnemy)) return;
   const entities = getWorldEntitiesCached();
-  const { actorsByKey, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots, slotsByUid } = entities;
+  const { worldGeo, worldActors, actorsByKey, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots, slotsByUid } = entities;
   const worldPl = mainPls.find(p => p.key === key);
   if (!worldPl) return;
   const scr = screenMap.get(key) || loadScreenWithState(state.mapId, key);
@@ -9768,6 +9778,23 @@ function resetSingleAreaOnEnter(prevKey, key, moveDir, isReturnToPrev) {
           emptyDst.waitTicks = 8 + Math.floor(Math.random() * 8);
           blockedByPullOverlap.add(emptyDst);
         }
+        changed = true;
+      }
+    }
+
+    // (b') 新画面(22×22)へ端に入り込んでいる他エリア所属の敵を消去
+    const curRefPls = worldGeo.placements.filter(p => p.key === key);
+    if (curRefPls.length > 0) {
+      for (const wa of worldActors) {
+        if (wa.entityKind !== "enemy" || wa.homeKey === key) continue;
+        if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
+        const hitsCurScreen = curRefPls.some(rp =>
+          CollisionUtil.rectsOverlap(wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1, rp.cellX, rp.cellY, rp.cellX + 21, rp.cellY + 21)
+        );
+        if (!hitsCurScreen) continue;
+        const sl = slotsByUid && slotsByUid.get(wa.uid);
+        if (sl) clearSlot(sl, true);
+        else state.defeatedActors.add(wa.uid);
         changed = true;
       }
     }
@@ -11671,7 +11698,7 @@ function executeJump(jump) {
     // 水のお城 (04H/07H) 出口から地上 (00H/33H) へ脱出した際、実機 56AAH 同様に水のお城前の橋を自動架設
     enableGimmick: jump.autoWaterBridge ? "waterCastleBridge" : null
   });
-  if (state.viewMode !== "single" || isSingleCenterWindowMode()) scrollToSelectedScreen();
+  if (!isKeepPos && (state.viewMode !== "single" || isSingleCenterWindowMode())) scrollToSelectedScreen();
   const destDef = getMapDef(land.mapId);
   setStatus(`移動先へジャンプしました: ${hex2(land.mapId)}H ${destDef.name} / エリア ${hex2(land.key)}H (X=${land.col + 3}, Y=${land.row + 3})`, "ok");
 }
@@ -13051,6 +13078,10 @@ function rebuildKeySelect() {
   sel.value = String(state.curKey);
 }
 
+function shouldKeepGroundPalaceScroll(mapId = state.mapId) {
+  return mapId === 0x00 && state.viewMode !== "single" && !state.centerScroll;
+}
+
 function setMapVariant(idx) {
   const def = getMapDef();
   if (!def || def.variants.length <= 1) return false;
@@ -13096,7 +13127,7 @@ function setMapVariant(idx) {
   }
   MapCache.clear("entities", { keepPersist: true });
   syncAndRender();
-  scrollToSelectedScreen(true);
+  if (!shouldKeepGroundPalaceScroll(def.id)) scrollToSelectedScreen(true);
   return true;
 }
 
@@ -15903,10 +15934,14 @@ function selectMap(mapId, opts = {}) {
     const sp = GIMMICK_SPECS.find(g => g.key === opts.enableGimmick);
     if (sp) setGimmickOpen(sp, true, getGimmickTargetAreaKey(sp, state.mapId));
   }
+  const keepScrollPos = !!(
+    isSameMap && shouldKeepGroundPalaceScroll(nextMapId) &&
+    opts.keepScrollPos !== false && opts.variantIdx !== undefined
+  );
   const def = getMapDef();
   const prevVariantIdx = state.variantIdx;
   state.variantIdx = opts.variantIdx ?? 0;
-  state.loopOrigin = 0;
+  if (!keepScrollPos) state.loopOrigin = 0;
   const valid = getValidKeys(getVariant());
   const stPos = getMapStartPosition(state.mapId, state.variantIdx, opts.key ?? null);
   state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : stPos.key;
@@ -15943,7 +15978,7 @@ function selectMap(mapId, opts = {}) {
   syncMapSelectUI();
 
   syncAndRender();
-  scrollToSelectedScreen(true);
+  if (!keepScrollPos) scrollToSelectedScreen(true);
   InputCtrl.syncHoverWithPointer();
 }
 
@@ -15976,7 +16011,8 @@ function goDefaultStart() {
     key: DEFAULT_START.key,
     col: DEFAULT_START.x - 3,
     row: DEFAULT_START.y - 3,
-    floor: DEFAULT_START.floor
+    floor: DEFAULT_START.floor,
+    keepScrollPos: false
   });
   if (state.viewMode !== "single") scrollToSelectedScreen();
   setStatus(`開始地点へ移動しました (地上 00H / エリア 09H / X=${DEFAULT_START.x}, Y=${DEFAULT_START.y} / 階数=${DEFAULT_START.floor})`, "ok");
@@ -16900,7 +16936,7 @@ const MapDragCtrl = {
       ? { key: hit.key, col: Math.max(0, Math.min(20, hit.col)), row: Math.max(0, Math.min(20, hit.row - 1)), gx: hit.gx, gy: hit.gy, isLoop: hit.isLoop }
       : { key: hit.key, col: isPlayer ? Math.max(0, Math.min(20, hit.col)) : hit.col, row: isPlayer ? Math.max(0, Math.min(20, hit.row)) : hit.row, gx: hit.gx, gy: hit.gy, isLoop: hit.isLoop };
     if (this.isSameHit(state.selectedCell, targetCell)) return;
-    if (InputCtrl.isDragging() && !opts.fromScrollSync) this.hasMoved = true;
+    if (InputCtrl.isDragging() && !opts.fromScrollSync && !opts.fromMouseDown) this.hasMoved = true;
 
     const prevCell = state.selectedCell;
     const prevKey = state.curKey;
@@ -17130,7 +17166,7 @@ const MapDragCtrl = {
     e.preventDefault();
     if (!isSameMousePosDbl) {
       state.hoverCell = activeHit;
-      this.selectCellFromHit(activeHit);
+      this.selectCellFromHit(activeHit, { fromMouseDown: true });
     }
     this.lastClickMeta = {
       hit: { ...activeHit },
