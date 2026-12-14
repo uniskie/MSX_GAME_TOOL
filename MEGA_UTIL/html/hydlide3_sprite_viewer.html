@@ -950,7 +950,7 @@
 
 /* === HYD3_SPRITE_CORE:START === */
 /* ============================================================================
- * 共通スプライトコア (DOM 非依存・データ駆動 6 モジュール)
+ * 共通スプライトコア (データ駆動 8 モジュール)
  *   1. HYD3_SPRITE_DB     : 静的スキーマ・向き/アニメ規則・関連性DB・ROM配置定義
  *   2. RomDetector        : MSX1/MSX2・前期/後期ロット判別
  *   3. EncounterResolver  : バンク8 登場リスト・マスタ42種・固定/ランダムNPC直読み
@@ -958,6 +958,7 @@
  *   5. SpriteCodec / Cache: MSX1/MSX2統一デコード・パレット取得・フレームキャッシュ
  *   6. SpriteMaskComposer : 実機 B364H/B3A5H/B782H 準拠 2.5D背景マスク合成エンジン
  *   7. SpritePoseResolver : 実機方向ビット・歩行/攻撃ポーズ・アニメ進行の統一解決
+ *   8. BgBankDecoder      : MSX1 SCREEN2 / MSX2 SCREEN7 共通BGタイル・マスク・パレット展開
  * ============================================================================ */
 
 const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
@@ -1598,7 +1599,7 @@ const EncounterResolver = {
           isFixedMap: true,
           isNightClosed: false,
           fixed: [{
-            slot, posId, ...info,
+            k: 0, slot, posId, ...info,
             x, y, col: x - 3, row: y - 3, dir, flg,
             ignoreWall: (flg & 0x01) !== 0,
             noMask: (flg & 0x01) !== 0,
@@ -2197,8 +2198,8 @@ const SpriteRomResolver = {
 /* ---------- 5. SpriteCodec & SpriteCache ---------- */
 
 const SpriteCodec = {
-  getRawMsx1Palette(msx1PalMode = "tms9918") {
-    const prof = MSX1_PALETTE_PROFILES[msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
+  getRawMsx1Palette(msx1PalMode = "v9938") {
+    const prof = MSX1_PALETTE_PROFILES[msx1PalMode] || MSX1_PALETTE_PROFILES.v9938;
     return prof.rgb.map(([r, g, b], idx) => ({ r, g, b, rawLabel: `${hex2(idx)}H` }));
   },
 
@@ -2541,21 +2542,25 @@ const SpritePoseResolver = {
     return currentFrameIdx;
   }
 };
-/* === HYD3_SPRITE_CORE:END === */
 
-const $ = id => document.getElementById(id);
+/* ---------- 8. BgBankDecoder (MSX1 SCREEN2 / MSX2 SCREEN7 共通BGタイル・マスク・パレット展開) ---------- */
 
-/* ============================================================================
- * 8. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
- * ============================================================================ */
-
-class BgAndMaskCache {
-  constructor(rom, profile, msx1PalMode = "tms9918") {
+class BgBankDecoder {
+  constructor(rom, profile, msx1PalMode = "v9938") {
     this.rom = rom;
     this.profile = profile;
     this.msx1PalMode = msx1PalMode;
     this.decodedBanks = new Map();
-    this.pickerAtlases = new Map();
+    this.tilesetCanvases = new Map();
+  }
+
+  setMsx1PaletteMode(mode) {
+    if (this.msx1PalMode === mode) return;
+    this.msx1PalMode = mode;
+  }
+
+  getGfxBank(mapId) {
+    return this.profile.gfxBaseBank + this.rom[this.profile.gfxAddTable + mapId];
   }
 
   getGfxBankByGroup(groupIdx) {
@@ -2563,22 +2568,36 @@ class BgAndMaskCache {
     return this.profile.gfxBaseBank + groupIdx * step;
   }
 
-  getPalette(groupIdx, timeKey) {
-    const gfxBank = this.getGfxBankByGroup(groupIdx);
+  getPaletteByBank(gfxBank, timeKey) {
     const decoded = this.decodeBank(gfxBank);
     if (this.profile.version === "MSX1") {
-      const m = decoded.palettesByMode[this.msx1PalMode] || decoded.palettesByMode.tms9918;
-      return m[timeKey];
+      const modeMap = decoded.palettesByMode[this.msx1PalMode] || decoded.palettesByMode.v9938;
+      return modeMap[timeKey];
     }
     return decoded.palettes[timeKey];
   }
 
-  // スプライト用パレット統一口（MSX1: 昼夕夜変換なしの固定16色 / MSX2: VDP 16色パレット連動）
-  getSpritePalette(groupIdx, timeKey) {
+  // スプライト用パレット（MSX1: 昼夕夜の色置換を通さない固定16色 / MSX2: VDP 16色パレット連動）
+  getSpritePaletteByBank(gfxBank, timeKey) {
     if (this.profile.version === "MSX1") {
       return SpriteCodec.getRawMsx1Palette(this.msx1PalMode);
     }
-    return this.getPalette(groupIdx, timeKey);
+    return this.getPaletteByBank(gfxBank, timeKey);
+  }
+
+  getSpritePalKey(gfxBank, timeKey) {
+    return (this.profile.version === "MSX1")
+      ? `msx1:${this.msx1PalMode}`
+      : `msx2:${gfxBank}:${timeKey}`;
+  }
+
+  decodeBank(gfxBank) {
+    if (this.decodedBanks.has(gfxBank)) return this.decodedBanks.get(gfxBank);
+    const data = (this.profile.version === "MSX1")
+      ? this._decodeMsx1(gfxBank)
+      : this._decodeMsx2(gfxBank);
+    this.decodedBanks.set(gfxBank, data);
+    return data;
   }
 
   _buildMaskMeta(maskIndex, maskRaw) {
@@ -2592,18 +2611,10 @@ class BgAndMaskCache {
         while (inv) { zeroBits += inv & 1; inv >>= 1; }
       }
       const kind = (zeroBits === 0) ? "none" : (m < 0x78 ? "foot" : "full");
-      maskMeta[chip] = { m, bytes, zeroBits, kind };
+      const coverage = (zeroBits === 0) ? "none" : (zeroBits === 64 ? "solid" : "partial");
+      maskMeta[chip] = { m, bytes, zeroBits, kind, coverage };
     }
     return maskMeta;
-  }
-
-  decodeBank(gfxBank) {
-    if (this.decodedBanks.has(gfxBank)) return this.decodedBanks.get(gfxBank);
-    const data = (this.profile.version === "MSX1")
-      ? this._decodeMsx1(gfxBank)
-      : this._decodeMsx2(gfxBank);
-    this.decodedBanks.set(gfxBank, data);
-    return data;
   }
 
   _decodeMsx1(gfxBank) {
@@ -2611,12 +2622,13 @@ class BgAndMaskCache {
     const patBase = base + 0x0000;
     const colBase = base + 0x0640;
     const maskIndex = this.rom.subarray(base + 0x0F00, base + 0x0FC8);
+    const conv56 = this.rom.subarray(base + 0x0FC8, base + 0x1000);
     const maskRaw = this.rom.subarray(base + 0x1000, base + 0x1648);
     const maskMeta = this._buildMaskMeta(maskIndex, maskRaw);
     const tiles = new Array(200);
 
     for (let chip = 0; chip < 200; chip++) {
-      const idxArr = new Uint8Array(256);
+      const idxArr = new Uint8Array(256); // 16×16 カラーインデックス (0..15)
       for (let sy = 0; sy < 8; sy++) {
         const pat = this.rom[patBase + chip * 8 + sy];
         const col = this.rom[colBase + chip * 8 + sy];
@@ -2651,18 +2663,20 @@ class BgAndMaskCache {
       }
       palettesByMode[modeKey] = palettes;
     }
-    return { gfxBank, tiles, maskMeta, palettesByMode };
+
+    return { gfxBank, bankSpan: 1, tiles, conv56, maskMeta, palettesByMode };
   }
 
   _decodeMsx2(gfxBank) {
     const base = gfxBank * 0x2000;
     const maskRaw = this.rom.subarray(base + 0x3800, base + 0x3E48);
     const maskIndex = this.rom.subarray(base + 0x3F00, base + 0x3FC8);
+    const conv56 = this.rom.subarray(base + 0x3FC8, base + 0x4000);
     const maskMeta = this._buildMaskMeta(maskIndex, maskRaw);
     const tiles = new Array(200);
 
     for (let chip = 0; chip < 200; chip++) {
-      const idxArr = new Uint8Array(256);
+      const idxArr = new Uint8Array(256); // 16×16 (元16×8を縦2倍)
       const bandBase = base + Math.floor(chip / 32) * 0x0800 + (chip % 32) * 8;
       for (let sy = 0; sy < 8; sy++) {
         const lineOff = bandBase + sy * 0x0100;
@@ -2702,16 +2716,16 @@ class BgAndMaskCache {
       }
       palettes[timeKey] = pal;
     }
-    return { gfxBank, tiles, maskMeta, palettes };
+
+    return { gfxBank, bankSpan: 2, tiles, conv56, maskMeta, palettes };
   }
 
-  getPickerAtlas(groupIdx, timeKey, cols = 20) {
-    const gfxBank = this.getGfxBankByGroup(groupIdx);
+  getTilesetCanvas(gfxBank, timeKey, cols = 32) {
     const modeTag = (this.profile.version === "MSX1") ? this.msx1PalMode : "msx2";
-    const key = `${gfxBank}:${timeKey}:${modeTag}:${cols}`;
-    if (this.pickerAtlases.has(key)) return this.pickerAtlases.get(key);
+    const cacheKey = `${gfxBank}:${timeKey}:${modeTag}:${cols}`;
+    if (this.tilesetCanvases.has(cacheKey)) return this.tilesetCanvases.get(cacheKey);
     const decoded = this.decodeBank(gfxBank);
-    const pal = this.getPalette(groupIdx, timeKey);
+    const pal = this.getPaletteByBank(gfxBank, timeKey);
     const rows = Math.ceil(200 / cols);
     const cvs = document.createElement("canvas");
     cvs.width = cols * 16;
@@ -2719,6 +2733,7 @@ class BgAndMaskCache {
     const ctx = cvs.getContext("2d");
     const img = ctx.createImageData(cvs.width, cvs.height);
     const d = img.data;
+
     for (let chip = 0; chip < 200; chip++) {
       const tile = decoded.tiles[chip];
       const tx = (chip % cols) * 16;
@@ -2737,8 +2752,33 @@ class BgAndMaskCache {
       }
     }
     ctx.putImageData(img, 0, 0);
-    this.pickerAtlases.set(key, cvs);
+    this.tilesetCanvases.set(cacheKey, cvs);
     return cvs;
+  }
+}
+/* === HYD3_SPRITE_CORE:END === */
+
+const $ = id => document.getElementById(id);
+
+/* ============================================================================
+ * 8. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
+ * ============================================================================ */
+
+class BgAndMaskCache extends BgBankDecoder {
+  constructor(rom, profile, msx1PalMode = "tms9918") {
+    super(rom, profile, msx1PalMode);
+  }
+
+  getPalette(groupIdx, timeKey) {
+    return this.getPaletteByBank(this.getGfxBankByGroup(groupIdx), timeKey);
+  }
+
+  getSpritePalette(groupIdx, timeKey) {
+    return this.getSpritePaletteByBank(this.getGfxBankByGroup(groupIdx), timeKey);
+  }
+
+  getPickerAtlas(groupIdx, timeKey, cols = 20) {
+    return this.getTilesetCanvas(this.getGfxBankByGroup(groupIdx), timeKey, cols);
   }
 }
 
