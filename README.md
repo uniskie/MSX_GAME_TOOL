@@ -1,20 +1,31 @@
 # MSXゲーム用ツール集
 
-## ブラウザから実行可能なツール
+### ハイドライド3 向け
 
-<https://uniskie.github.io/MSX_GAME_TOOL/>
+- [**MSX1/2版 ハイドライド3 PACセーブデータエディタ**](./MEGA_UTIL/html/hydlide3_pac_editor.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_pac_editor.md)
 
-- [MSX1/2版 ハイドライドⅢ PACセーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_pac_editor.html) [ [src](MEGA_UTIL/html/hydlide3_pac_editor.html) / [ReadMe](MEGA_UTIL/ReadMe_hydlide3_pac_editor.md) ]
-- [MSX1/2版 ハイドライドⅢ マップビューアー](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_map_viewer.html) [ [src](MEGA_UTIL/html/hydlide3_map_viewer.html) / [ReadMe](MEGA_UTIL/ReadMe_hydlide3_map_viewer.md) ]
-- [FC版/MSX2版 ファイナルファンタジー セーブデータエディタ](https://uniskie.github.io/MSX_GAME_TOOL/FF1SaveEditor/ReadMe.html) [ [src](FF1SaveEditor/ReadMe.html) ]
-- [MSX2版 ファイナルファンタジー スプライト表示ツール](https://uniskie.github.io/MSX_GAME_TOOL/FF1SaveEditor/FFSprPreview.html) [ [src](FF1SaveEditor/FFSprPreview.html) ]
+- [**MSX1/2版 ハイドライド3 リアルタイム パラメーターモニタ&エディタ**](./MEGA_UTIL/ReadMe_hydlide3_live_editor.md)  
+  **※ openMSXで実行中のハイドライド3をスクリプトを経由してブラウザ上でリアルタイムにパラメーター表示＆編集が可能**
 
-## openMSX 用スクリプト
+- [**MSX1/2版 ハイドライド3 マップビューアー**](./MEGA_UTIL/html/hydlide3_map_viewer.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_map_viewer.md)
 
-- [MSX1/2版 ハイドライドⅢ ライブエディタ](MEGA_UTIL/ReadMe_hydlide3_live_editor.md) [ [src](MEGA_UTIL/for_openMSX/scripts/) ]
-  - openMSX 上で動作中のハイドライドⅢの RAM をローカル HTTP サーバ経由でブラウザからリアルタイム編集
-- [MSX2版 ファイナルファンタジー 戦闘OSDオーバーレイ](FF1SaveEditor/ReadMe_ff1_battle_overlay.md) [ [src](FF1SaveEditor/for_openMSX/scripts/) ]
-  - 戦闘中の味方 4 人・敵最大 9 体のステータスを openMSX の OSD でリアルタイム表示
+- [**MSX2版 ハイドライド3 ビットマップビューアー**](./MEGA_UTIL/html/hydlide3_bitmap_viewer.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_bitmap_viewer.md)
+
+- [**MSX1/2版 ハイドライド3 スプライトビューアー**](./MEGA_UTIL/html/hydlide3_sprite_viewer.html)  
+  [説明書](./MEGA_UTIL/ReadMe_hydlide3_sprite_viewer.md)
+
+### ファイナルファンタジー 向け
+
+- [**FC版/MSX2版 ファイナルファンタジー セーブデータエディタ**](./FF1SaveEditor/ff1_editor.html)
+
+- [**MSX2版 ファイナルファンタジー スプライト表示ツール**](./FF1SaveEditor/FFSprPreview.html)
+
+## openMSX用スクリプト
+
+- [**MSX2版 ファイナルファンタジー 戦闘OSDオーバーレイ**](./FF1SaveEditor/FF1ReadMe_ff1_battle_overlay.md)
 
 ## ツール一覧
 

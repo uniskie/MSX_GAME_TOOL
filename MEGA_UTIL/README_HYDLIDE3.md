@@ -41,6 +41,10 @@
 > WEBブラウザ単体で動作（512KB `.rom` 対応）
 > ... [[説明書](ReadMe_hydlide3_sprite_viewer.md)]
 >
+> [**MSX2版 ハイドライド3 ビットマップビューアー**](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_bitmap_viewer.html)  
+> WEBブラウザ単体で動作（512KB MSX2版 `.rom` 対応）
+> ... [[説明書](ReadMe_hydlide3_bitmap_viewer.md)]
+>
 > **後期ロットPLUSパッチ**
 >
 > [ハイドライド3 後期ロット解析 & パッチツール](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/HYDLIDE3_Rev2_Patch/)  
@@ -539,4 +543,5 @@ MSX2版のパレット仕様や中断・再開の制約など技術的な詳細�
   - [ライブエディタ説明書（for openMSX）](ReadMe_hydlide3_live_editor.md)
   - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
   - [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_sprite_viewer.md)
+  - [ビットマップビューアー説明書（MSX2 `.rom` 対応）](ReadMe_hydlide3_bitmap_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書（MSX1/MSX2 前期→後期ROM変換・テキスト抽出）](../HYDLIDE3_Rev2_Patch/ReadMe.md)

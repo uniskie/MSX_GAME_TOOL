@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ハイドライド3 ビットマップビューアー (MSX2版)</title>
+<style>
+  :root {
+    --bg: #14171d;
+    --panel: #1d222b;
+    --panel-alt: #252b36;
+    --border: #323a48;
+    --text: #e6ebf2;
+    --muted: #98a3b5;
+    --accent: #4ea1ff;
+    --accent-hover: #72b5ff;
+    --warn: #f0b44c;
+    --err: #f26d6d;
+    --ok: #5cd08d;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+    font-size: 13px;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .drop-zone {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border: 1px dashed var(--border);
+    border-radius: 5px;
+    background: var(--panel-alt);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop-zone.dragover {
+    border-color: var(--accent);
+    background: #233349;
+  }
+  .drop-zone input[type="file"] { display: none; }
+  .rom-status {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .rom-status.ok { color: var(--ok); }
+  .rom-status.err { color: var(--err); }
+  .header-actions {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  button, select {
+    background: var(--panel-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled), select:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  a.btn-link {
+    display: inline-flex;
+    align-items: center;
+    background: var(--panel-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 9px;
+    font-size: 12px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  a.btn-link:hover {
+    border-color: var(--accent);
+  }
+  button.primary {
+    background: #214a7a;
+    border-color: var(--accent);
+  }
+  button.primary:hover:not(:disabled) {
+    background: #2a5d98;
+  }
+  button:disabled, select:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 280px 1fr 270px;
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar.right {
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    flex: 1;
+    border: none;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    padding: 8px 6px;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .tab-btn.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    background: var(--panel-alt);
+  }
+  .list-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .item-card {
+    padding: 7px 9px;
+    margin-bottom: 5px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel-alt);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .item-card:hover {
+    border-color: #55647c;
+  }
+  .item-card.active {
+    border-color: var(--accent);
+    background: #22344d;
+  }
+  .item-title {
+    font-weight: 600;
+    font-size: 12.5px;
+    margin-bottom: 3px;
+  }
+  .item-sub {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    background: #303949;
+    color: #c9d5e8;
+  }
+
+  .main-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .toolbar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--text);
+    user-select: none;
+  }
+  .canvas-area {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: #0d1015;
+  }
+  .canvas-frame {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+    border: 1px solid var(--border);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  }
+  .canvas-frame.checker {
+    background-image:
+      linear-gradient(45deg, #2a2f3a 25%, transparent 25%),
+      linear-gradient(-45deg, #2a2f3a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a2f3a 75%),
+      linear-gradient(-45deg, transparent 75%, #2a2f3a 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: #1c2028;
+  }
+  .canvas-frame.black {
+    background: #000;
+  }
+  canvas {
+    display: block;
+    image-rendering: pixelated;
+  }
+  #overlayCanvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: auto;
+    cursor: default;
+  }
+  .empty-guide {
+    text-align: center;
+    color: var(--muted);
+    line-height: 1.8;
+  }
+  .meta-bar {
+    padding: 8px 12px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+  .meta-bar strong { color: var(--text); font-weight: 600; }
+
+  .panel-section {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-section h2 {
+    margin: 0 0 8px 0;
+    font-size: 12.5px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .pal-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pal-controls select {
+    width: 100%;
+  }
+  .pal-row-btns {
+    display: flex;
+    gap: 6px;
+  }
+  .pal-row-btns button {
+    flex: 1;
+  }
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    padding: 8px 10px;
+    overflow-y: auto;
+  }
+  .swatch-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 5px;
+    border-radius: 4px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .swatch-item.unused {
+    opacity: 0.38;
+  }
+  .swatch-box {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    flex-shrink: 0;
+  }
+  .swatch-label {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .desc-box {
+    padding: 10px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+    overflow-y: auto;
+  }
+  .desc-box p { margin: 0 0 6px 0; }
+  .toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    padding: 8px 14px;
+    border-radius: 5px;
+    background: #22354e;
+    border: 1px solid var(--accent);
+    color: var(--text);
+    font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 1020px) {
+    .workspace {
+      grid-template-columns: 230px 1fr 220px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ハイドライド3 ビットマップビューアー (MSX2版)</h1>
+  <a class="btn-link" href="../ReadMe_hydlide3_bitmap_viewer.md" target="_blank" rel="noopener noreferrer" title="ハイドライド3 ビットマップビューアーの説明書を別タブで開く">説明書</a>
+  <label class="drop-zone" id="dropZone">
+    <input type="file" id="romInput" accept=".rom,.ROM,.bin">
+    <span>HYD3MSX2.ROM を選択 / ドロップ</span>
+  </label>
+  <span class="rom-status" id="romStatus">ROM 未読み込み</span>
+  <div class="header-actions">
+    <button id="btnZipSheets" disabled>全シート ZIP 保存 (8件)</button>
+    <button id="btnZipCuts" disabled>ED 全カット ZIP 保存 (14件)</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="tabs">
+      <button class="tab-btn active" id="tabSheets" type="button">シート一覧 (8)</button>
+      <button class="tab-btn" id="tabCuts" type="button">カット・パーツ (17)</button>
+    </div>
+    <div class="list-scroll" id="itemList"></div>
+  </aside>
+
+  <main class="main-pane">
+    <div class="toolbar">
+      <label>拡大率:
+        <select id="zoomSelect">
+          <option value="1">1x</option>
+          <option value="2" selected>2x</option>
+          <option value="3">3x</option>
+          <option value="4">4x</option>
+        </select>
+      </label>
+      <label id="lblAspect">
+        <input type="checkbox" id="chkAspect" checked>
+        SC7 実機比率 (縦2倍)
+      </label>
+      <label id="lblBg2x" style="display:none;">
+        <input type="checkbox" id="chkBg2x" checked>
+        横2倍展開 (128×192)
+      </label>
+      <label id="lblOverlay">
+        <input type="checkbox" id="chkOverlay" checked>
+        切り出し枠を表示
+      </label>
+      <label>
+        <input type="checkbox" id="chkChecker">
+        色0を透過チェック表示
+      </label>
+      <label>
+        <input type="checkbox" id="chkPngAspect">
+        PNG に縦横比補正を反映
+      </label>
+      <button class="primary" id="btnSavePng" disabled>表示中を PNG 保存</button>
+    </div>
+
+    <div class="canvas-area" id="canvasArea">
+      <div class="empty-guide" id="emptyGuide">
+        MSX2 版 <code>HYD3MSX2.ROM</code> (512KB) を画面へドロップするか、<br>
+        左上の「HYD3MSX2.ROM を選択」から読み込んでください。<br>
+        読み込み・展開・PNG / ZIP 生成はすべてブラウザ内で完結します。
+      </div>
+      <div class="canvas-frame black" id="canvasFrame" style="display:none;">
+        <canvas id="mainCanvas"></canvas>
+        <canvas id="overlayCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="meta-bar" id="metaBar">
+      <span>ROM を読み込むと詳細情報が表示されます。</span>
+    </div>
+  </main>
+
+  <aside class="sidebar right">
+    <div class="panel-section">
+      <h2>パレット選択</h2>
+      <div class="pal-controls">
+        <select id="paletteSelect" disabled></select>
+        <div class="pal-row-btns">
+          <button id="btnResetPal" type="button" disabled>既定パレットへ戻す</button>
+        </div>
+      </div>
+    </div>
+    <div class="swatch-grid" id="swatchGrid"></div>
+    <div class="desc-box" id="descBox"></div>
+  </aside>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/* ============================================================================
+ * 1. カタログ定義 (ハイドライド3_ビットマップ仕様.md 準拠)
+ * ========================================================================== */
+
+const BITMAP_CATALOG = [
+  {
+    id: "sheet01",
+    index: 1,
+    name: "#1 共用シート (フォント/ロゴ/枠)",
+    fileSlug: "sheet01_shared",
+    screen: "SC5/SC7",
+    isSc7Native: false,
+    mode: "v_xor",
+    bankLabel: "Bank 2–3",
+    cpuAddr: "8000H",
+    romOffset: 0x004000,
+    vramDest: "Page 1 (0, 0)",
+    defaultPalette: "b0_52F4",
+    description: "ランチャー用8×8フォント(Y=0..71)、T&E SOFTロゴ(Y=72..87)、ロゴ付属パーツおよびゲーム開始時の画面外枠パーツ(Y=88..95)をまとめた共用シートです。SCREEN 5 / SCREEN 7 の双方で展開されます。"
+  },
+  {
+    id: "sheet02",
+    index: 2,
+    name: "#2 OPデモ風景 (スクロール背景)",
+    fileSlug: "sheet02_op_scenery",
+    screen: "SC7",
+    isSc7Native: true,
+    mode: "h_xor",
+    bankLabel: "Bank 2–3",
+    cpuAddr: "9AB7H",
+    romOffset: 0x005AB7,
+    vramDest: "Page 1 (0, 100)",
+    defaultPalette: "b0_4CCA",
+    description: "OPタイトルデモ後半のラスター分割下段(Y>=136)で左右スクロール表示される風景画像です。昼パレット(4CCAH)と夜パレット(4CE8H)の間でフェード演出が行われます。"
+  },
+  {
+    id: "sheet03",
+    index: 3,
+    name: "#3 OPタイトル副題 / パーツ",
+    fileSlug: "sheet03_op_subtitle",
+    screen: "SC7",
+    isSc7Native: true,
+    mode: "v_xor",
+    bankLabel: "Bank 2–3",
+    cpuAddr: "BD12H",
+    romOffset: 0x007D12,
+    vramDest: "Page 1 (0, 0)",
+    defaultPalette: "b0_4CAC",
+    description: "OPタイトル画面の副題表示および白フラッシュ演出で使用される2色(色0・色1)の画像データです。画面(248, 57)へ転送されます。"
+  },
+  {
+    id: "sheet04",
+    index: 4,
+    name: "#4 OPタイトルロゴ / パーツ",
+    fileSlug: "sheet04_op_logo",
+    screen: "SC7",
+    isSc7Native: true,
+    mode: "h_xor",
+    bankLabel: "Bank 4–5",
+    cpuAddr: "8000H",
+    romOffset: 0x008000,
+    vramDest: "Page 1 (0, 0)",
+    defaultPalette: "b0_4CAC",
+    description: "OPタイトル画面で透過コピー(LMMM)により重ね描きされるロゴおよび演出パーツ群です。下端(Y=116..133)はデモ後半でも再利用されます。"
+  },
+  {
+    id: "sheet05",
+    index: 5,
+    name: "#5 EDシート 1 (Page 2)",
+    fileSlug: "sheet05_ed_page2",
+    screen: "SC5",
+    isSc7Native: false,
+    mode: "v_xor",
+    bankLabel: "Bank 4–5",
+    cpuAddr: "85F8H",
+    romOffset: 0x0085F8,
+    vramDest: "Page 2 (0, 0)",
+    defaultPalette: "b0_42EC",
+    description: "エンディングの各カット(カット1・3・4・5・6・7)およびカット8・ラストの差分アニメーションパーツを1画面(256×212)へ収めたシートです。各カットはそれぞれ異なるパレットで表示されます。"
+  },
+  {
+    id: "sheet06",
+    index: 6,
+    name: "#6 OP導入・タイトル背景",
+    fileSlug: "sheet06_op_bg",
+    screen: "SC7",
+    isSc7Native: true,
+    mode: "v_xor",
+    bankLabel: "Bank 6–7",
+    cpuAddr: "8000H",
+    romOffset: 0x00C000,
+    vramDest: "Page 1 (0, 0)",
+    defaultPalette: "b0_4CAC",
+    description: "OPタイトル画面の上段背景(366×136)です。画面(72, 0)へ縦136ライン分を順次描画します。"
+  },
+  {
+    id: "sheet07",
+    index: 7,
+    name: "#7 EDシート 2 (Page 3)",
+    fileSlug: "sheet07_ed_page3",
+    screen: "SC5",
+    isSc7Native: false,
+    mode: "v_xor",
+    bankLabel: "Bank 6–7",
+    cpuAddr: "9804H",
+    romOffset: 0x00D804,
+    vramDest: "Page 3 (0, 0)",
+    defaultPalette: "b0_485A",
+    description: "エンディングの残り2カット(左半分: カット8、右半分: カット2)を収めたシートです。直後の0x00E860からスタッフロール文字列が始まります。"
+  },
+  {
+    id: "sheet08",
+    index: 8,
+    name: "#8 ゲーム画面固定BG (ステータス枠)",
+    fileSlug: "sheet08_game_bg",
+    screen: "SC7 (横2倍)",
+    isSc7Native: true,
+    mode: "v_xor_2x",
+    bankLabel: "Bank 8",
+    cpuAddr: "93D9H",
+    romOffset: 0x0113D9,
+    vramDest: "Page 1 (384, 0)",
+    defaultPalette: "map_0_day",
+    description: "ゲーム本編画面右側のステータス枠・背景です。元データは64×192pxですが、バンク15のA2CFHにより横2倍(128×192px)で展開されます。既定表示は地上昼パレットですが、初期パレット(83D9H)や各マップパレットへ切替可能です。"
+  }
+];
+
+const SCENE_CUTS = [
+  { id: "cut_te_logo", sheetId: "sheet01", isEd: false, name: "T&E SOFT ロゴ本体", fileSlug: "shared_te_logo", x: 0, y: 72, w: 170, h: 16, palette: "b0_52F4", note: "Bank 0 48A4H / 転送先 DX=43, DY=113 (SC5)" },
+  { id: "cut_te_sub", sheetId: "sheet01", isEd: false, name: "T&E SOFT ロゴ付属パーツ", fileSlug: "shared_te_sub", x: 160, y: 88, w: 32, h: 8, palette: "b0_52F4", note: "Bank 0 48CAH / 転送先 DX=112, DY=118 (SC5)" },
+  { id: "cut_font", sheetId: "sheet01", isEd: false, name: "ランチャー用 8×8 フォント", fileSlug: "shared_font", x: 0, y: 0, w: 256, h: 72, palette: "b0_52F4", note: "Bank 0 5657H / 32文字×9行" },
+
+  { id: "ed_cut01", sheetId: "sheet05", isEd: true, name: "ED カット 1", fileSlug: "ed_cut01", x: 0, y: 0, w: 128, h: 70, palette: "b0_42EC", note: "Bank 0 41B0H / 転送先 (64, 61) / 色10点滅フックあり" },
+  { id: "ed_cut02", sheetId: "sheet07", isEd: true, name: "ED カット 2", fileSlug: "ed_cut02", x: 128, y: 0, w: 128, h: 70, palette: "b0_42EC", note: "Bank 0 41EAH / 転送先 (64, 61)" },
+  { id: "ed_cut03", sheetId: "sheet05", isEd: true, name: "ED カット 3", fileSlug: "ed_cut03", x: 128, y: 0, w: 128, h: 70, palette: "b0_430A", note: "Bank 0 421FH / 転送先 (64, 61)" },
+  { id: "ed_cut04", sheetId: "sheet05", isEd: true, name: "ED カット 4", fileSlug: "ed_cut04", x: 0, y: 70, w: 128, h: 70, palette: "b0_47E2", note: "Bank 0 4347H / 転送先 (64, 61)" },
+  { id: "ed_cut05", sheetId: "sheet05", isEd: true, name: "ED カット 5", fileSlug: "ed_cut05", x: 0, y: 140, w: 128, h: 70, palette: "b0_4800", note: "Bank 0 43B5H / 転送先 (64, 61) (後半は色13補正版 4800H改)" },
+  { id: "ed_cut06", sheetId: "sheet05", isEd: true, name: "ED カット 6 (モノクロ)", fileSlug: "ed_cut06_mono", x: 128, y: 104, w: 128, h: 69, palette: "b0_481E", note: "Bank 0 43E8H / 転送先 (64, 61)" },
+  { id: "ed_cut07", sheetId: "sheet05", isEd: true, name: "ED カット 7 (カラー)", fileSlug: "ed_cut07_color", x: 128, y: 104, w: 128, h: 69, palette: "b0_483C", note: "Bank 0 442BH / 転送先 (64, 61) (背景スクロール演出)" },
+  { id: "ed_cut08", sheetId: "sheet07", isEd: true, name: "ED カット 8", fileSlug: "ed_cut08", x: 0, y: 0, w: 128, h: 70, palette: "b0_485A", note: "Bank 0 4516H / 転送先 (64, 61)" },
+
+  { id: "ed_part8a", sheetId: "sheet05", isEd: true, name: "ED カット 8 差分パーツ A", fileSlug: "ed_cut08_partA", x: 164, y: 173, w: 40, h: 39, palette: "b0_485A", note: "Bank 0 4604H / 転送先 DX=98, DY=79" },
+  { id: "ed_part8b", sheetId: "sheet05", isEd: true, name: "ED カット 8 差分パーツ B", fileSlug: "ed_cut08_partB", x: 204, y: 173, w: 40, h: 39, palette: "b0_485A", note: "Bank 0 4614H / 転送先 DX=98, DY=79" },
+  { id: "ed_part_last1", sheetId: "sheet05", isEd: true, name: "ED ラスト差分パーツ 1", fileSlug: "ed_last_part1", x: 128, y: 174, w: 18, h: 14, palette: "b0_4800_c13", note: "Bank 0 466CH / 転送先 DX=116, DY=102" },
+  { id: "ed_part_last2", sheetId: "sheet05", isEd: true, name: "ED ラスト差分パーツ 2", fileSlug: "ed_last_part2", x: 146, y: 174, w: 18, h: 14, palette: "b0_4800_c13", note: "Bank 0 467BH / 転送先 DX=116, DY=102" },
+  { id: "ed_part_last3", sheetId: "sheet05", isEd: true, name: "ED ラスト差分パーツ 3", fileSlug: "ed_last_part3", x: 128, y: 188, w: 18, h: 14, palette: "b0_4800_c13", note: "Bank 0 4684H / 転送先 DX=96, DY=80" },
+  { id: "ed_part_last4", sheetId: "sheet05", isEd: true, name: "ED ラスト差分パーツ 4", fileSlug: "ed_last_part4", x: 146, y: 188, w: 18, h: 14, palette: "b0_4800_c13", note: "Bank 0 468DH / 転送先 DX=126, DY=69" }
+];
+
+const PALETTE_CATALOG = (() => {
+  const list = [
+    { id: "b0_4CAC", group: "バンク 0 (OP / ED / ロゴ)", name: "4CACH: OP タイトル上段", kind: "b0_30", offset: 0x000CAC },
+    { id: "b0_4CCA", group: "バンク 0 (OP / ED / ロゴ)", name: "4CCAH: OP デモ風景 (昼)", kind: "b0_30", offset: 0x000CCA },
+    { id: "b0_4CE8", group: "バンク 0 (OP / ED / ロゴ)", name: "4CE8H: OP デモ風景 (夜)", kind: "b0_30", offset: 0x000CE8 },
+    { id: "b0_52F4", group: "バンク 0 (OP / ED / ロゴ)", name: "52F4H: T&E ロゴ・スタッフロール", kind: "b0_30", offset: 0x0012F4 },
+    { id: "b0_42EC", group: "バンク 0 (OP / ED / ロゴ)", name: "42ECH: ED カット 1・2", kind: "b0_30", offset: 0x0002EC },
+    { id: "b0_430A", group: "バンク 0 (OP / ED / ロゴ)", name: "430AH: ED カット 3", kind: "b0_30", offset: 0x00030A },
+    { id: "b0_47E2", group: "バンク 0 (OP / ED / ロゴ)", name: "47E2H: ED カット 4", kind: "b0_30", offset: 0x0007E2 },
+    { id: "b0_4800", group: "バンク 0 (OP / ED / ロゴ)", name: "4800H: ED カット 5", kind: "b0_30", offset: 0x000800 },
+    { id: "b0_4800_c13", group: "バンク 0 (OP / ED / ロゴ)", name: "4800H改: ED カット 5 後半 (色13補正)", kind: "b0_30_c13", offset: 0x000800 },
+    { id: "b0_481E", group: "バンク 0 (OP / ED / ロゴ)", name: "481EH: ED カット 6 (モノクロ)", kind: "b0_30", offset: 0x00081E },
+    { id: "b0_483C", group: "バンク 0 (OP / ED / ロゴ)", name: "483CH: ED カット 7 (カラー)", kind: "b0_30", offset: 0x00083C },
+    { id: "b0_485A", group: "バンク 0 (OP / ED / ロゴ)", name: "485AH: ED カット 8・差分パーツ", kind: "b0_30", offset: 0x00085A },
+    { id: "b8_83D9", group: "バンク 8 (ゲーム初期)", name: "83D9H: ゲーム初期パレット", kind: "full_32", offset: 8 * 0x2000 + 0x03D9 }
+  ];
+  const mapGroupNames = [
+    "組0 (Bank 24–25: 地上等)",
+    "組1 (Bank 26–27: 街・城等)",
+    "組2 (Bank 28–29: 塔・洞窟等)",
+    "組3 (Bank 30–31: 天空等)",
+    "組4 (Bank 32–33: 宇宙・宮殿等)",
+    "組5 (Bank 34–35: 時のとびら等)",
+    "組6 (Bank 36–37: ボス戦等)"
+  ];
+  const times = [
+    { key: "day", label: "昼", rel: 0x1EA0 },
+    { key: "dusk", label: "朝夕", rel: 0x1EC0 },
+    { key: "night", label: "夜", rel: 0x1EE0 }
+  ];
+  for (let g = 0; g < 7; g++) {
+    const secondBank = 24 + g * 2 + 1;
+    for (const t of times) {
+      list.push({
+        id: `map_${g}_${t.key}`,
+        group: "マップグラフィック (本編BG用)",
+        name: `${mapGroupNames[g]} - ${t.label}`,
+        kind: "full_32",
+        offset: secondBank * 0x2000 + t.rel
+      });
+    }
+  }
+  return list;
+})();
+
+const MSX2_LEVELS = [0, 36, 73, 109, 146, 182, 219, 255];
+
+/* ============================================================================
+ * 2. デコーダ / パレットローダ / 無圧縮 ZIP ライタ
+ * ========================================================================== */
+
+const PaletteLoader = {
+  load(rom, palDef) {
+    const colors = new Array(16);
+    if (palDef.kind === "b0_30" || palDef.kind === "b0_30_c13") {
+      colors[0] = { r3: 0, g3: 0, b3: 0, r: 0, g: 0, b: 0 };
+      for (let i = 0; i < 15; i++) {
+        const b0 = rom[palDef.offset + i * 2];
+        const b1 = rom[palDef.offset + i * 2 + 1];
+        const r3 = (b0 >> 4) & 7;
+        const b3 = b0 & 7;
+        const g3 = b1 & 7;
+        colors[i + 1] = {
+          r3, g3, b3,
+          r: MSX2_LEVELS[r3],
+          g: MSX2_LEVELS[g3],
+          b: MSX2_LEVELS[b3]
+        };
+      }
+      if (palDef.kind === "b0_30_c13") {
+        // Bank 0 463EH: LD HL, 0533H; LD (D97AH), HL -> 色13 = R3,G5,B3
+        colors[13] = {
+          r3: 3, g3: 5, b3: 3,
+          r: MSX2_LEVELS[3],
+          g: MSX2_LEVELS[5],
+          b: MSX2_LEVELS[3]
+        };
+      }
+    } else {
+      // ゲーム本編パレット (バンク8 83D9H / マップバンク +3EA0H 等、バンク15 A1DBH 形式):
+      // byte0 = 0xGB (上位ニブルがG、下位ニブルがB), byte1 = 0x0R (下位ニブルがR)
+      for (let i = 0; i < 16; i++) {
+        const b0 = rom[palDef.offset + i * 2];
+        const b1 = rom[palDef.offset + i * 2 + 1];
+        const g3 = (b0 >> 4) & 7;
+        const b3 = b0 & 7;
+        const r3 = b1 & 7;
+        colors[i] = {
+          r3, g3, b3,
+          r: MSX2_LEVELS[r3],
+          g: MSX2_LEVELS[g3],
+          b: MSX2_LEVELS[b3]
+        };
+      }
+    }
+    return colors;
+  }
+};
+
+const BitmapDecoder = {
+  decodeSheet(rom, entry) {
+    let pos = entry.romOffset;
+    const wRaw = rom[pos];
+    const hRaw = rom[pos + 1];
+    pos += 2;
+    const widthBytes = wRaw === 0 ? 256 : wRaw;
+    const height = hRaw === 0 ? 256 : hRaw;
+
+    const isVertical = entry.mode === "v_xor" || entry.mode === "v_xor_2x";
+    let nRaw = null;
+    let rawLines = 0;
+    if (isVertical) {
+      nRaw = rom[pos];
+      pos += 1;
+      rawLines = nRaw === 0 ? 256 : nRaw;
+    }
+
+    const refillFlags = () => {
+      const top = pos < rom.length ? rom[pos++] : 0;
+      const buf = new Uint8Array(8);
+      for (let i = 0; i < 8; i++) {
+        if (top & (0x80 >> i)) {
+          buf[i] = pos < rom.length ? rom[pos++] : 0;
+        }
+      }
+      return buf;
+    };
+
+    let flagBuf = refillFlags();
+    let bReg = flagBuf[0];
+    let deIdx = 1;
+    let cReg = 8;
+
+    const total = widthBytes * height;
+    const stream = new Uint8Array(total);
+    let lastUsedEnd = pos;
+
+    for (let idx = 0; idx < total; idx++) {
+      const bit = (bReg & 0x80) !== 0;
+      bReg = (bReg << 1) & 0xFF;
+      if (bit) {
+        stream[idx] = pos < rom.length ? rom[pos++] : 0;
+      } else {
+        stream[idx] = 0;
+      }
+      lastUsedEnd = pos;
+
+      cReg -= 1;
+      if (cReg === 0) {
+        if (deIdx === 8) {
+          flagBuf = refillFlags();
+          bReg = flagBuf[0];
+          deIdx = 1;
+          cReg = 8;
+        } else {
+          bReg = flagBuf[deIdx++];
+          cReg = 8;
+        }
+      }
+    }
+
+    const decoded = new Uint8Array(total);
+    if (!isVertical) {
+      let prev = 0;
+      for (let i = 0; i < total; i++) {
+        prev ^= stream[i];
+        decoded[i] = prev;
+      }
+    } else {
+      const lineBuf = new Uint8Array(widthBytes);
+      for (let y = 0; y < height; y++) {
+        const base = y * widthBytes;
+        if (y < rawLines) {
+          for (let x = 0; x < widthBytes; x++) {
+            const v = stream[base + x];
+            lineBuf[x] = v;
+            decoded[base + x] = v;
+          }
+        } else {
+          for (let x = 0; x < widthBytes; x++) {
+            const v = stream[base + x] ^ lineBuf[x];
+            lineBuf[x] = v;
+            decoded[base + x] = v;
+          }
+        }
+      }
+    }
+
+    const widthPx = widthBytes * 2;
+    const pixels = new Uint8Array(widthPx * height);
+    const usedMask = new Uint8Array(16);
+    for (let i = 0, p = 0; i < total; i++) {
+      const v = decoded[i];
+      const hi = (v >> 4) & 0x0F;
+      const lo = v & 0x0F;
+      pixels[p++] = hi;
+      pixels[p++] = lo;
+      usedMask[hi] = 1;
+      usedMask[lo] = 1;
+    }
+
+    return {
+      entry,
+      widthBytes,
+      widthPx,
+      height,
+      nRaw,
+      startOffset: entry.romOffset,
+      endOffset: lastUsedEnd,
+      compSize: lastUsedEnd - entry.romOffset,
+      pixels,
+      usedMask
+    };
+  },
+
+  extractCut(sheetData, cut) {
+    const out = new Uint8Array(cut.w * cut.h);
+    const usedMask = new Uint8Array(16);
+    for (let dy = 0; dy < cut.h; dy++) {
+      const sy = cut.y + dy;
+      const srcRow = sy * sheetData.widthPx;
+      const dstRow = dy * cut.w;
+      for (let dx = 0; dx < cut.w; dx++) {
+        const c = sheetData.pixels[srcRow + cut.x + dx];
+        out[dstRow + dx] = c;
+        usedMask[c] = 1;
+      }
+    }
+    return {
+      widthPx: cut.w,
+      height: cut.h,
+      pixels: out,
+      usedMask
+    };
+  },
+
+  expandWidth2x(pixels, w, h) {
+    const out = new Uint8Array(w * 2 * h);
+    for (let y = 0; y < h; y++) {
+      const srcRow = y * w;
+      const dstRow = y * w * 2;
+      for (let x = 0; x < w; x++) {
+        const c = pixels[srcRow + x];
+        out[dstRow + x * 2] = c;
+        out[dstRow + x * 2 + 1] = c;
+      }
+    }
+    return out;
+  },
+
+  renderToCanvas(canvas, pixels, w, h, palette, scaleX, scaleY, transparentZero) {
+    const outW = w * scaleX;
+    const outH = h * scaleY;
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(outW, outH);
+    const data = img.data;
+
+    for (let y = 0; y < h; y++) {
+      const srcRow = y * w;
+      for (let x = 0; x < w; x++) {
+        const idx = pixels[srcRow + x];
+        const col = palette[idx];
+        const a = (transparentZero && idx === 0) ? 0 : 255;
+        for (let sy = 0; sy < scaleY; sy++) {
+          const py = (y * scaleY + sy) * outW;
+          for (let sx = 0; sx < scaleX; sx++) {
+            const off = (py + x * scaleX + sx) * 4;
+            data[off] = col.r;
+            data[off + 1] = col.g;
+            data[off + 2] = col.b;
+            data[off + 3] = a;
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+};
+
+const ZipBuilder = (() => {
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    crcTable[i] = c >>> 0;
+  }
+
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function build(files) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() & 0x1F) << 11) | ((now.getMinutes() & 0x3F) << 5) | ((now.getSeconds() >> 1) & 0x1F);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7F) << 9) | (((now.getMonth() + 1) & 0x0F) << 5) | (now.getDate() & 0x1F);
+
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const file of files) {
+      const nameBytes = enc.encode(file.name);
+      const data = file.data;
+      const crc = crc32(data);
+      const size = data.length;
+
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034B50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      localParts.push(lh, data);
+
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014B50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + size;
+    }
+
+    const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054B50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+  }
+
+  return { build };
+})();
+
+/* ============================================================================
+ * 3. UI アプリケーション (ViewerApp)
+ * ========================================================================== */
+
+const ViewerApp = (() => {
+  const state = {
+    rom: null,
+    romName: "",
+    lotLabel: "",
+    decodedSheets: new Map(),
+    palettes: new Map(),
+    activeTab: "sheets", // "sheets" | "cuts"
+    selectedSheetId: "sheet01",
+    selectedCutId: "ed_cut01",
+    selectedPaletteId: "b0_52F4",
+    zoom: 2,
+    aspectFix: true,
+    bgDoubleWidth: true,
+    showOverlay: true,
+    checkerBg: false,
+    pngAspect: false,
+    overlayHitRects: []
+  };
+
+  const el = {
+    dropZone: document.getElementById("dropZone"),
+    romInput: document.getElementById("romInput"),
+    romStatus: document.getElementById("romStatus"),
+    btnZipSheets: document.getElementById("btnZipSheets"),
+    btnZipCuts: document.getElementById("btnZipCuts"),
+    tabSheets: document.getElementById("tabSheets"),
+    tabCuts: document.getElementById("tabCuts"),
+    itemList: document.getElementById("itemList"),
+    zoomSelect: document.getElementById("zoomSelect"),
+    lblAspect: document.getElementById("lblAspect"),
+    chkAspect: document.getElementById("chkAspect"),
+    lblBg2x: document.getElementById("lblBg2x"),
+    chkBg2x: document.getElementById("chkBg2x"),
+    lblOverlay: document.getElementById("lblOverlay"),
+    chkOverlay: document.getElementById("chkOverlay"),
+    chkChecker: document.getElementById("chkChecker"),
+    chkPngAspect: document.getElementById("chkPngAspect"),
+    btnSavePng: document.getElementById("btnSavePng"),
+    emptyGuide: document.getElementById("emptyGuide"),
+    canvasFrame: document.getElementById("canvasFrame"),
+    mainCanvas: document.getElementById("mainCanvas"),
+    overlayCanvas: document.getElementById("overlayCanvas"),
+    metaBar: document.getElementById("metaBar"),
+    paletteSelect: document.getElementById("paletteSelect"),
+    btnResetPal: document.getElementById("btnResetPal"),
+    swatchGrid: document.getElementById("swatchGrid"),
+    descBox: document.getElementById("descBox"),
+    toast: document.getElementById("toast")
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2600);
+  }
+
+  function hex(n, width) {
+    return "0x" + n.toString(16).toUpperCase().padStart(width, "0");
+  }
+
+  function detectAscii(bytes, offset, len) {
+    let s = "";
+    for (let i = 0; i < len && offset + i < bytes.length; i++) {
+      s += String.fromCharCode(bytes[offset + i]);
+    }
+    return s;
+  }
+
+  function findAscii(bytes, start, end, needle) {
+    const nBytes = Array.from(needle, ch => ch.charCodeAt(0));
+    const limit = Math.min(end, bytes.length) - nBytes.length;
+    for (let i = start; i <= limit; i++) {
+      let ok = true;
+      for (let j = 0; j < nBytes.length; j++) {
+        if (bytes[i + j] !== nBytes[j]) { ok = false; break; }
+      }
+      if (ok) return i;
+    }
+    return -1;
+  }
+
+  function populatePaletteSelect() {
+    el.paletteSelect.innerHTML = "";
+    const groups = new Map();
+    for (const p of PALETTE_CATALOG) {
+      if (!groups.has(p.group)) {
+        const og = document.createElement("optgroup");
+        og.label = p.group;
+        el.paletteSelect.appendChild(og);
+        groups.set(p.group, og);
+      }
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.name;
+      groups.get(p.group).appendChild(opt);
+    }
+  }
+
+  function loadRomBuffer(buf, fileName) {
+    const rom = new Uint8Array(buf);
+    if (rom.length !== 524288) {
+      el.romStatus.textContent = `サイズ不一致 (${rom.length} B / 期待値 524,288 B)`;
+      el.romStatus.className = "rom-status err";
+      showToast("512KB の MSX2 版 ROM を指定してください。");
+      return;
+    }
+    const sig = detectAscii(rom, 4, 12);
+    if (sig !== "HYDLIDE3MSX2") {
+      el.romStatus.textContent = `ヘッダ不一致 ("${sig}")`;
+      el.romStatus.className = "rom-status err";
+      showToast("MSX2 版ハイドライド3の ROM ではありません。");
+      return;
+    }
+
+    let lot = "ロット不明";
+    if (findAscii(rom, 0x00E000, 0x010000, "The Space Memories") >= 0) {
+      lot = "後期ロット (Rev.2)";
+    } else if (findAscii(rom, 0x00E000, 0x010000, "The Space Memoris") >= 0) {
+      lot = "前期ロット (Rev.1)";
+    }
+
+    state.rom = rom;
+    state.romName = fileName;
+    state.lotLabel = lot;
+    state.decodedSheets.clear();
+    state.palettes.clear();
+
+    for (const entry of BITMAP_CATALOG) {
+      state.decodedSheets.set(entry.id, BitmapDecoder.decodeSheet(rom, entry));
+    }
+    for (const palDef of PALETTE_CATALOG) {
+      state.palettes.set(palDef.id, PaletteLoader.load(rom, palDef));
+    }
+
+    el.romStatus.textContent = `${fileName} — ${lot} (全 8 シート展開済み)`;
+    el.romStatus.className = "rom-status ok";
+    el.btnZipSheets.disabled = false;
+    el.btnZipCuts.disabled = false;
+    el.btnSavePng.disabled = false;
+    el.paletteSelect.disabled = false;
+    el.btnResetPal.disabled = false;
+    el.emptyGuide.style.display = "none";
+    el.canvasFrame.style.display = "inline-block";
+
+    syncDefaultPalette();
+    renderItemList();
+    renderPreview();
+    showToast(`${fileName} を読み込みました。`);
+  }
+
+  function getDefaultPaletteId() {
+    if (state.activeTab === "sheets") {
+      const entry = BITMAP_CATALOG.find(e => e.id === state.selectedSheetId);
+      return entry ? entry.defaultPalette : "b0_52F4";
+    }
+    const cut = SCENE_CUTS.find(c => c.id === state.selectedCutId);
+    return cut ? cut.palette : "b0_42EC";
+  }
+
+  function syncDefaultPalette() {
+    state.selectedPaletteId = getDefaultPaletteId();
+    el.paletteSelect.value = state.selectedPaletteId;
+  }
+
+  function renderItemList() {
+    el.itemList.innerHTML = "";
+    if (state.activeTab === "sheets") {
+      for (const entry of BITMAP_CATALOG) {
+        const card = document.createElement("div");
+        card.className = "item-card" + (state.selectedSheetId === entry.id ? " active" : "");
+        const decoded = state.decodedSheets.get(entry.id);
+        const sizeText = decoded
+          ? (entry.mode === "v_xor_2x"
+            ? `${decoded.widthPx}×${decoded.height} (2倍:${decoded.widthPx * 2}×${decoded.height})`
+            : `${decoded.widthPx}×${decoded.height}`)
+          : "未展開";
+
+        const title = document.createElement("div");
+        title.className = "item-title";
+        title.textContent = entry.name;
+
+        const sub = document.createElement("div");
+        sub.className = "item-sub";
+        const leftSpan = document.createElement("span");
+        leftSpan.textContent = `${sizeText} / ${hex(entry.romOffset, 6)}`;
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = entry.screen;
+        sub.appendChild(leftSpan);
+        sub.appendChild(badge);
+
+        card.appendChild(title);
+        card.appendChild(sub);
+        card.addEventListener("click", () => {
+          state.selectedSheetId = entry.id;
+          syncDefaultPalette();
+          renderItemList();
+          renderPreview();
+        });
+        el.itemList.appendChild(card);
+      }
+    } else {
+      for (const cut of SCENE_CUTS) {
+        const card = document.createElement("div");
+        card.className = "item-card" + (state.selectedCutId === cut.id ? " active" : "");
+
+        const title = document.createElement("div");
+        title.className = "item-title";
+        title.textContent = cut.name;
+
+        const sub = document.createElement("div");
+        sub.className = "item-sub";
+        const leftSpan = document.createElement("span");
+        leftSpan.textContent = `(${cut.x}, ${cut.y}) ${cut.w}×${cut.h}`;
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = cut.sheetId.replace("sheet0", "#");
+        sub.appendChild(leftSpan);
+        sub.appendChild(badge);
+
+        card.appendChild(title);
+        card.appendChild(sub);
+        card.addEventListener("click", () => {
+          state.selectedCutId = cut.id;
+          syncDefaultPalette();
+          renderItemList();
+          renderPreview();
+        });
+        el.itemList.appendChild(card);
+      }
+    }
+  }
+
+  function getActiveRenderData() {
+    if (!state.rom) return null;
+    if (state.activeTab === "sheets") {
+      const sheetData = state.decodedSheets.get(state.selectedSheetId);
+      const entry = sheetData.entry;
+      let pixels = sheetData.pixels;
+      let w = sheetData.widthPx;
+      const h = sheetData.height;
+      if (entry.mode === "v_xor_2x" && state.bgDoubleWidth) {
+        pixels = BitmapDecoder.expandWidth2x(pixels, w, h);
+        w = w * 2;
+      }
+      const cuts = SCENE_CUTS.filter(c => c.sheetId === entry.id);
+      return {
+        kind: "sheet",
+        entry,
+        sheetData,
+        pixels,
+        w,
+        h,
+        usedMask: sheetData.usedMask,
+        isSc7: entry.isSc7Native,
+        cuts,
+        fileNameBase: `hyd3msx2_${entry.fileSlug}_${w}x${h}`
+      };
+    }
+    const cut = SCENE_CUTS.find(c => c.id === state.selectedCutId);
+    const sheetData = state.decodedSheets.get(cut.sheetId);
+    const extracted = BitmapDecoder.extractCut(sheetData, cut);
+    return {
+      kind: "cut",
+      cut,
+      entry: sheetData.entry,
+      sheetData,
+      pixels: extracted.pixels,
+      w: extracted.widthPx,
+      h: extracted.height,
+      usedMask: extracted.usedMask,
+      isSc7: false,
+      cuts: [],
+      fileNameBase: `hyd3msx2_${cut.fileSlug}_${extracted.widthPx}x${extracted.height}`
+    };
+  }
+
+  function renderPreview() {
+    const info = getActiveRenderData();
+    if (!info) return;
+
+    const palette = state.palettes.get(state.selectedPaletteId);
+    const scaleX = state.zoom;
+    const scaleY = (info.isSc7 && state.aspectFix) ? state.zoom * 2 : state.zoom;
+
+    el.lblBg2x.style.display = (info.kind === "sheet" && info.entry.mode === "v_xor_2x") ? "inline-flex" : "none";
+    el.lblOverlay.style.display = (info.kind === "sheet" && info.cuts.length > 0) ? "inline-flex" : "none";
+    el.lblAspect.style.opacity = info.isSc7 ? "1" : "0.45";
+    el.chkAspect.disabled = !info.isSc7;
+
+    el.canvasFrame.className = "canvas-frame " + (state.checkerBg ? "checker" : "black");
+    BitmapDecoder.renderToCanvas(
+      el.mainCanvas, info.pixels, info.w, info.h, palette, scaleX, scaleY, state.checkerBg
+    );
+
+    // オーバーレイ枠描画
+    el.overlayCanvas.width = el.mainCanvas.width;
+    el.overlayCanvas.height = el.mainCanvas.height;
+    const octx = el.overlayCanvas.getContext("2d");
+    octx.clearRect(0, 0, el.overlayCanvas.width, el.overlayCanvas.height);
+    state.overlayHitRects = [];
+
+    if (info.kind === "sheet" && info.cuts.length > 0 && state.showOverlay) {
+      // 重複矩形(カット6/7)は片方のみ枠表示して見やすさを維持
+      const seenRect = new Set();
+      octx.font = "bold 11px Consolas, sans-serif";
+      octx.textBaseline = "top";
+      for (const cut of info.cuts) {
+        const key = `${cut.x},${cut.y},${cut.w},${cut.h}`;
+        if (seenRect.has(key)) continue;
+        seenRect.add(key);
+
+        const rx = cut.x * scaleX;
+        const ry = cut.y * scaleY;
+        const rw = cut.w * scaleX;
+        const rh = cut.h * scaleY;
+        state.overlayHitRects.push({ cut, rx, ry, rw, rh });
+
+        octx.strokeStyle = "rgba(78, 161, 255, 0.9)";
+        octx.lineWidth = 1.5;
+        octx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+
+        const label = cut.name.replace("ED ", "").replace(" (モノクロ)", "/7");
+        const tw = octx.measureText(label).width + 6;
+        octx.fillStyle = "rgba(16, 24, 38, 0.78)";
+        octx.fillRect(rx + 1, ry + 1, Math.min(tw, rw - 2), 15);
+        octx.fillStyle = "#e6f2ff";
+        octx.fillText(label, rx + 4, ry + 3);
+      }
+      el.overlayCanvas.style.cursor = "pointer";
+    } else {
+      el.overlayCanvas.style.cursor = "default";
+    }
+
+    renderMetaAndPalette(info, palette);
+  }
+
+  function renderMetaAndPalette(info, palette) {
+    const usedList = [];
+    for (let i = 0; i < 16; i++) {
+      if (info.usedMask[i]) usedList.push(i);
+    }
+
+    el.metaBar.innerHTML = "";
+    const addMeta = (label, val) => {
+      const span = document.createElement("span");
+      const st = document.createElement("strong");
+      st.textContent = label + ": ";
+      span.appendChild(st);
+      span.appendChild(document.createTextNode(val));
+      el.metaBar.appendChild(span);
+    };
+
+    if (info.kind === "sheet") {
+      const sd = info.sheetData;
+      const modeName = info.entry.mode === "h_xor"
+        ? "水平連続 XOR"
+        : (info.entry.mode === "v_xor_2x" ? `垂直 XOR (N=${sd.nRaw}) + 横2倍` : `垂直 XOR (N=${sd.nRaw})`);
+      addMeta("ROM範囲", `${hex(sd.startOffset, 6)}..${hex(sd.endOffset, 6)} (${sd.compSize.toLocaleString()} B)`);
+      addMeta("位置", `${info.entry.bankLabel} ${info.entry.cpuAddr} → ${info.entry.vramDest}`);
+      addMeta("サイズ", `${info.w}×${info.h} px (${sd.widthBytes} B × ${sd.height} 行)`);
+      addMeta("方式", modeName);
+      addMeta("使用色", usedList.join(", "));
+    } else {
+      const cut = info.cut;
+      addMeta("元シート", info.entry.name);
+      addMeta("切り出し矩形", `X=${cut.x}, Y=${cut.y}, W=${cut.w}, H=${cut.h}`);
+      addMeta("使用色", usedList.join(", "));
+    }
+
+    el.swatchGrid.innerHTML = "";
+    for (let i = 0; i < 16; i++) {
+      const c = palette[i];
+      const item = document.createElement("div");
+      item.className = "swatch-item" + (info.usedMask[i] ? "" : " unused");
+      item.title = `色 ${i}: MSX2 RGB(${c.r3}, ${c.g3}, ${c.b3}) / 24bit rgb(${c.r}, ${c.g}, ${c.b})`;
+
+      const box = document.createElement("div");
+      box.className = "swatch-box";
+      box.style.background = `rgb(${c.r}, ${c.g}, ${c.b})`;
+
+      const lbl = document.createElement("div");
+      lbl.className = "swatch-label";
+      lbl.textContent = `${String(i).padStart(2, "0")}: ${c.r3},${c.g3},${c.b3}`;
+
+      item.appendChild(box);
+      item.appendChild(lbl);
+      el.swatchGrid.appendChild(item);
+    }
+
+    el.descBox.innerHTML = "";
+    const p1 = document.createElement("p");
+    p1.textContent = info.kind === "sheet" ? info.entry.description : info.cut.note;
+    el.descBox.appendChild(p1);
+    if (info.kind === "sheet" && info.cuts.length > 0) {
+      const p2 = document.createElement("p");
+      p2.textContent = "青い切り出し枠をクリックすると、該当カットを正規パレットで個別表示できます。";
+      el.descBox.appendChild(p2);
+    }
+  }
+
+  function canvasToPngBytes(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(async blob => {
+        if (!blob) { reject(new Error("PNG 生成に失敗しました")); return; }
+        const ab = await blob.arrayBuffer();
+        resolve(new Uint8Array(ab));
+      }, "image/png");
+    });
+  }
+
+  function triggerDownload(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function saveCurrentPng() {
+    const info = getActiveRenderData();
+    if (!info) return;
+    const palette = state.palettes.get(state.selectedPaletteId);
+    const scaleY = (info.isSc7 && state.pngAspect) ? 2 : 1;
+    const offCanvas = document.createElement("canvas");
+    BitmapDecoder.renderToCanvas(offCanvas, info.pixels, info.w, info.h, palette, 1, scaleY, false);
+    const bytes = await canvasToPngBytes(offCanvas);
+    const suffix = scaleY === 2 ? "_aspect" : "";
+    const fileName = `${info.fileNameBase}${suffix}.png`;
+    triggerDownload(new Blob([bytes], { type: "image/png" }), fileName);
+    showToast(`PNG を保存しました: ${fileName}`);
+  }
+
+  async function saveAllSheetsZip() {
+    if (!state.rom) return;
+    const files = [];
+    const offCanvas = document.createElement("canvas");
+    for (const entry of BITMAP_CATALOG) {
+      const sd = state.decodedSheets.get(entry.id);
+      const pal = state.palettes.get(entry.defaultPalette);
+      let pixels = sd.pixels;
+      let w = sd.widthPx;
+      const h = sd.height;
+      if (entry.mode === "v_xor_2x") {
+        pixels = BitmapDecoder.expandWidth2x(pixels, w, h);
+        w = w * 2;
+      }
+      const scaleY = (entry.isSc7Native && state.pngAspect) ? 2 : 1;
+      BitmapDecoder.renderToCanvas(offCanvas, pixels, w, h, pal, 1, scaleY, false);
+      const data = await canvasToPngBytes(offCanvas);
+      const suffix = scaleY === 2 ? "_aspect" : "";
+      files.push({ name: `hyd3msx2_${entry.fileSlug}_${w}x${h}${suffix}.png`, data });
+    }
+    const zipBlob = ZipBuilder.build(files);
+    triggerDownload(zipBlob, "hyd3msx2_bitmaps_sheets.zip");
+    showToast(`全シート (${files.length}件) を ZIP 保存しました。`);
+  }
+
+  async function saveEdCutsZip() {
+    if (!state.rom) return;
+    const files = [];
+    const offCanvas = document.createElement("canvas");
+    for (const cut of SCENE_CUTS) {
+      if (!cut.isEd) continue;
+      const sd = state.decodedSheets.get(cut.sheetId);
+      const pal = state.palettes.get(cut.palette);
+      const ext = BitmapDecoder.extractCut(sd, cut);
+      BitmapDecoder.renderToCanvas(offCanvas, ext.pixels, ext.widthPx, ext.height, pal, 1, 1, false);
+      const data = await canvasToPngBytes(offCanvas);
+      files.push({ name: `hyd3msx2_${cut.fileSlug}_${ext.widthPx}x${ext.height}.png`, data });
+    }
+    const zipBlob = ZipBuilder.build(files);
+    triggerDownload(zipBlob, "hyd3msx2_bitmaps_ed_cuts.zip");
+    showToast(`ED 全カット・パーツ (${files.length}件) を ZIP 保存しました。`);
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => loadRomBuffer(reader.result, file.name);
+    reader.onerror = () => showToast("ファイルの読み込みに失敗しました。");
+    reader.readAsArrayBuffer(file);
+  }
+
+  function bindEvents() {
+    el.romInput.addEventListener("change", e => {
+      handleFile(e.target.files[0]);
+      e.target.value = "";
+    });
+
+    window.addEventListener("dragover", e => {
+      e.preventDefault();
+      el.dropZone.classList.add("dragover");
+    });
+    window.addEventListener("dragleave", e => {
+      if (e.relatedTarget === null) el.dropZone.classList.remove("dragover");
+    });
+    window.addEventListener("drop", e => {
+      e.preventDefault();
+      el.dropZone.classList.remove("dragover");
+      if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+        handleFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    el.tabSheets.addEventListener("click", () => {
+      state.activeTab = "sheets";
+      el.tabSheets.classList.add("active");
+      el.tabCuts.classList.remove("active");
+      if (state.rom) syncDefaultPalette();
+      renderItemList();
+      renderPreview();
+    });
+
+    el.tabCuts.addEventListener("click", () => {
+      state.activeTab = "cuts";
+      el.tabCuts.classList.add("active");
+      el.tabSheets.classList.remove("active");
+      if (state.rom) syncDefaultPalette();
+      renderItemList();
+      renderPreview();
+    });
+
+    el.zoomSelect.addEventListener("change", () => {
+      state.zoom = Number(el.zoomSelect.value);
+      renderPreview();
+    });
+    el.chkAspect.addEventListener("change", () => {
+      state.aspectFix = el.chkAspect.checked;
+      renderPreview();
+    });
+    el.chkBg2x.addEventListener("change", () => {
+      state.bgDoubleWidth = el.chkBg2x.checked;
+      renderPreview();
+    });
+    el.chkOverlay.addEventListener("change", () => {
+      state.showOverlay = el.chkOverlay.checked;
+      renderPreview();
+    });
+    el.chkChecker.addEventListener("change", () => {
+      state.checkerBg = el.chkChecker.checked;
+      renderPreview();
+    });
+    el.chkPngAspect.addEventListener("change", () => {
+      state.pngAspect = el.chkPngAspect.checked;
+    });
+
+    el.paletteSelect.addEventListener("change", () => {
+      state.selectedPaletteId = el.paletteSelect.value;
+      renderPreview();
+    });
+    el.btnResetPal.addEventListener("click", () => {
+      syncDefaultPalette();
+      renderPreview();
+    });
+
+    el.overlayCanvas.addEventListener("click", e => {
+      if (!state.showOverlay || state.overlayHitRects.length === 0) return;
+      const rect = el.overlayCanvas.getBoundingClientRect();
+      const cx = (e.clientX - rect.left) * (el.overlayCanvas.width / rect.width);
+      const cy = (e.clientY - rect.top) * (el.overlayCanvas.height / rect.height);
+      for (const hit of state.overlayHitRects) {
+        if (cx >= hit.rx && cx <= hit.rx + hit.rw && cy >= hit.ry && cy <= hit.ry + hit.rh) {
+          state.activeTab = "cuts";
+          state.selectedCutId = hit.cut.id;
+          el.tabCuts.classList.add("active");
+          el.tabSheets.classList.remove("active");
+          syncDefaultPalette();
+          renderItemList();
+          renderPreview();
+          return;
+        }
+      }
+    });
+
+    el.btnSavePng.addEventListener("click", saveCurrentPng);
+    el.btnZipSheets.addEventListener("click", saveAllSheetsZip);
+    el.btnZipCuts.addEventListener("click", saveEdCutsZip);
+  }
+
+  function init() {
+    populatePaletteSelect();
+    renderItemList();
+    bindEvents();
+  }
+
+  return { init };
+})();
+
+ViewerApp.init();
+</script>
+</body>
+</html>
