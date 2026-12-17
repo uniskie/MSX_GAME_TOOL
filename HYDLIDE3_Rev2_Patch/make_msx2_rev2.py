@@ -60,6 +60,25 @@
   - バンク13: 直前のバイトが「16bit値をオペランドに取るZ80命令」のオペコードである
               箇所のみを対象とする。
 
+画面切り替えの変更について:
+  後期ロットへの変換とは別に、ディザフェードの変更とエリア移動時の
+  疑似スクロール表示を有効にするオプションがある。既定ではどちらも
+  変更しない (出力は後期ROMと一致する)。
+  --fade-line を指定すると、MSX1版と同じ8ライン単位のラインフェードへ
+  置き換える (オフセット0〜7の8ループ、各ループごとに垂直帰線待ち)。
+  --fade-cut を指定すると、ディザフェードを省略し、フェードアウトは
+  一括塗りつぶし、フェードインは通常の一括転送へ置き換える。
+  --scroll (および --scroll4) を指定すると、エリア移動時に暗転せず
+  4段階 (横80・縦40ピクセル) の疑似スクロール表示になる。
+  --scroll3 / --scroll5 / --scroll10 / --scroll20 ではそれぞれ
+  3段階 (横112・112・96 / 縦56・56・48)、5段階 (横64・縦32)、
+  10段階 (横32・縦16)、20段階 (横16・縦8) となる。
+  各段階では MSX1版 (20フレーム) の75% (15フレーム) を目安に最小限の
+  垂直帰線ウェイトを入れる (20段階は各段階1フレーム同期で20フレーム)。
+  --rev3 は --fade-line / --fix-window-bug / --scroll をまとめて有効にする
+  (他の --scroll* オプションを併用するとスクロール段階数を上書きする)。
+  フェードと疑似スクロールは独立に指定でき、後期ロット変換後の配置に対して適用する。
+
 任意のバグ修正について:
   --fix-window-bug を指定すると、後期ロットへの変換とは別に、前期・後期の
   両ロットにあるバグを1件修正する。既定では適用しない。
@@ -71,8 +90,12 @@
 
 使い方:
   python3 make_msx2_rev2.py 前期.ROM [出力.ROM]
+  python3 make_msx2_rev2.py 前期.ROM 出力.ROM --fade-line
+  python3 make_msx2_rev2.py 前期.ROM 出力.ROM --fade-cut
   python3 make_msx2_rev2.py 前期.ROM 出力.ROM --verify 後期.ROM
   python3 make_msx2_rev2.py 前期.ROM 出力.ROM --fix-window-bug
+  python3 make_msx2_rev2.py 前期.ROM 出力.ROM --rev3
+  python3 make_msx2_rev2.py --help
 """
 
 import struct
@@ -702,6 +725,265 @@ def fix_window_bug(rom):
 
 
 # ================================================================
+# 画面切り替えフェードの変更 (後期ロットへの変換後の配置に対して行う)
+# ================================================================
+# ディザフェードアウトはバンク15の AA1AH から始まる処理が、
+# ディザフェードインは AF3DH から始まる処理が行う。どちらも
+# 8x8のドットパターンの順序表 (AAA2H) に従って、プレイエリア全体を
+# 64段階で1バイトずつ書き換えるため、時間がかかる。
+# フェードアウト側はキー入力ルーチン (AC7EH) より前にあるため、
+# アドレスは前期ロットと同じである。フェードイン側はキー入力ルーチンより
+# 後ろにあるため、アドレスは前期ロットより 26H 前にある。
+
+# ライン単位のフェード処理 (142バイト)。使わなくなるディザフェードアウトの
+# 処理と順序表の場所 (AA4BH〜) に置く。
+#   AA4BH: フェードアウト入口 (mode=0)
+#   AA4EH: フェードイン入口 (mode=1)
+# プレイエリア (X=16〜367、Y=8〜183) について、8ラインごとに1ラインずつ
+# 処理し、オフセットを0から7まで増やして合計8ループで完了する。
+# 1ループでは22ラインを処理し、ループの終わりに垂直帰線割り込みを待つ
+# (A775H)。フェードアウトはVDPコマンドHMMVで色FFHに塗りつぶし
+# (A17AH)、フェードインは裏画面からVDPコマンドHMMMで転送する (A166H)。
+# VDPコマンドのパラメータ (SX=0、SY=256+(Y-8)、DX=16、DY=Y、NX=352、
+# NY=1、CLR=FFH、ARG=0) は、処理の末尾に置いた15バイトを
+# DEA9H〜DEB7H へ複写して設定する。
+FADE_LINE_CODE = bytes.fromhex(
+    "af18023e01dde5fde5fd6fdd21000021aeaa11a9de010f00edb0"
+    "dd7cc60857dd2e167acd92aa7ac60857dd2d20f4cd75a7"
+    "dd24dd7cfe0820e1cdb8a1fd7db7fde1dde1c8c36ba0"
+    "f532afdeaf32b0def1d60832abde3e0132acdefd7db7ca7aa1c366a1"
+    "000000011000080060010100ff0000"
+    # AABDH: メニュー等から戻るときの入口 (AF33H) の代わりの処理。
+    # フェードインする場合 (Bの最上位ビットが立っている場合) は、
+    # 裏画面へマップを描く前に、黒ラインで消すフェードアウトを行う。
+    # PUSH BC / RL B / CALL C,AA4BH / POP BC / PUSH BC / CALL AF2FH / JP AF37H
+    "c5cb10dc4baac1c5cd2fafc337af"
+    # AACBH: お店などから戻るときの入口 (AE1BH) の代わりの処理。
+    # フェードインする場合 (Bの最上位ビットが立っている場合) は、
+    # 黒ラインで消すフェードアウトを行ってから元の処理へ進む。
+    # PUSH BC / RL B / CALL C,AA4BH / POP BC / LD A,B / LD (DC9FH),A / JP AE1FH
+    "c5cb10dc4baac178329fdcc31fae"
+)
+# AA4BH〜にある元のディザフェードアウトの処理と順序表の先頭 (142バイト)
+FADE_LINE_ORIGINAL = bytes.fromhex(
+    "f33a07004f0cafed793eaded79fb21a2aa0640c57e23e56fe60767ad"
+    "0f0f0f6f110808190616c50616f37ce6c00707ed793e8eed79ed697c"
+    "e63ff640ed790d3effed79fb0c1108001910de11500719c110d4e1c1"
+    "10bdc9000420241216323602062226101430340b0f2b2f191d393d1b1f3b3f090d29"
+    "2d1a1e3a3e080c282c18"
+    "1c383c0a0e2a2e1115313503072327"
+)
+
+
+def patch_fade_line(rom):
+    """ディザフェードを、MSX1版と同じ8ラインごとのフェードに置き換える。"""
+    base = 15 * BANK
+    off = base + (0xAA4B - 0xA000)
+    assert bytes(rom[off:off + len(FADE_LINE_ORIGINAL)]) == FADE_LINE_ORIGINAL, \
+        "ディザフェードアウトの処理 (AA4BH) が想定と一致しません"
+    rom[off:off + len(FADE_LINE_CODE)] = FADE_LINE_CODE
+    # フェードイン側は、裏画面への描画が終わった直後 (AF4DH) から
+    # フェードイン入口 (AA4EH) へ跳ぶ。元の64段階の転送は行わない。
+    off = base + (0xAF4D - 0xA000)
+    assert bytes(rom[off:off + 3]) == bytes.fromhex("d9e5d5"), \
+        "ディザフェードインの転送入口 (AF4DH) が想定と一致しません"
+    rom[off:off + 3] = bytes.fromhex("c34eaa")   # JP AA4EH
+    # メニュー等から戻るときの入口 (AF33H) から、黒ラインで消す
+    # フェードアウトを挟む処理 (AABDH) へ跳ぶ。
+    off = base + (0xAF33 - 0xA000)
+    assert bytes(rom[off:off + 4]) == bytes.fromhex("c5cd2faf"), \
+        "マップ再描画の入口 (AF33H) が想定と一致しません"
+    rom[off:off + 4] = bytes.fromhex("c3bdaa00")   # JP AABDH / NOP
+    # お店などから戻るときの入口 (AE1BH) から、黒ラインで消す
+    # フェードアウトを挟む処理 (AACBH) へ跳ぶ。
+    off = base + (0xAE1B - 0xA000)
+    assert bytes(rom[off:off + 4]) == bytes.fromhex("78329fdc"), \
+        "お店などから戻る入口 (AE1BH) が想定と一致しません"
+    rom[off:off + 4] = bytes.fromhex("c3cbaa00")   # JP AACBH / NOP
+    print("\n  [フェード変更: 8ラインごとのフェード]\n"
+          "    - ディザフェードを、8ラインごとに1ラインずつ塗りつぶし・転送し、\n"
+          "      オフセットを0から7まで増やす8ループのフェードに置き換える\n"
+          "    - 1ループごとに垂直帰線割り込みを待つ")
+
+
+# エリア移動時の疑似スクロール表示の処理 (778バイト)。
+# バンク14の空き領域 (7600H〜、6000Hのページに配置される) に置く。
+# エリア移動時の画面転送呼び出し (AE4BH: CALL AFDAH) から呼び出し、移動方向
+# (DC9FH: 下01H、上02H、右04H、左08H) の場合に、画面を消さずに
+# 表示画面をずらして裏画面から新しいエリアの帯を転送する。
+# 横方向はSCREEN7に合わせて112ピクセル×2回と96ピクセル×1回、
+# 縦方向は56ピクセル×2回と48ピクセル×1回。隣接画面の2セル重複を考慮し、
+# スクロール量は20セル分である。転送方向を逆にする
+# 引数 (DIX、DIY) は使わず、重なる転送は安全な順序の分割転送で行う。
+# VDPコマンドのパラメータとコマンドの書き込みは割り込み禁止で行い、
+# 描画完了待ちの間は割り込みを許可する (本体 A1BDH と同様)。
+# 1回ごとに垂直帰線割り込みを待つ。主人公のスプライトは開始時点で
+# プレイエリアの端に接した位置にあるため、開始時点の補正は行わず、
+# 段階ごとの移動量の合計 (スプライト座標で160ピクセル) だけで
+# 新しい画面での位置に合う。各段階では、表示画面の転送より先に
+# 主人公のスプライトを移動させる。スクロールの間は主人公の
+# スプライトだけを表示してスクロールに合わせて移動させ、ほかの
+# スプライトは隠したままにする。ほかのスプライトの属性は移動前の
+# 画面での位置であるため、終了時に元の位置へ戻すと、新しい画面の
+# 上に移動前のスプライトが1フレーム表示される。新しい画面の
+# スプライトは、ゲーム側が次の描画で書き直す。
+# 裏画面への描画前に主人公を隠す呼び出し (AE45H) も、エリア移動の
+# ときは飛ばす。
+# 移動方向でない場合は、元の処理 (表示画面への一括転送) へ進む。
+SCROLL_CODE = bytes.fromhex(
+    "0000003a9fdcfe09d26178fe01da6178473da0c26178cd4400f32108f306"
+    "1e36c87dc6046f10f8fb3a9fdc47e655874f78e6aa0fb14f590638cdca77"
+    "0603cb512004cb59280206031600c5d559216478790f3806011c000918f7"
+    "e5f3d511a9de010e00edb0d17afe02202b7bfe082818fe04281cfe022808"
+    "21800022abde181621380022abde180e21700022a9de180621000122a9de"
+    "7be603280821080022b3de180621100022b1de7afe023e0f20023e1032b7"
+    "decd4378cd28783ab7de3d32b7de28457bfe082816fe042820fe02282a21"
+    "abdecd137821afdecd137818d921a9decdf87721addecdf87718cb21a9de"
+    "cd017821addecd017818bd21abdecd0a7821afdecd0a7818afe1f3d5110e"
+    "001911a9de010e00edb0d126006a444d292929b7ed422929297be6032001"
+    "297bfe082816fe04281efe022828d5eb2aabdeb7ed5222abded11824d5ed"
+    "5ba9de1922a9ded11818d5eb2aa9deb7ed5222a9ded1180ad5ed5babde19"
+    "22abded17afe0220397be603281b21300022b3de7bfe02200821880022af"
+    "de182121000122abde181921600022b1de7bfe08200821100122adde1806"
+    "21000022a9decd287800000000000000000000000000fbcd75a7d1c11405"
+    "c2f878af329fdcc92100f37bfe08281efe04281dfe02281c7e80777dc604"
+    "6f7e8077c97e90777dc6046f7e9077c92c18f22c18e418edd5111000cd1c"
+    "78d1c9d511f0ffcd1c78d1c9d5110800cd1c78d1c9d511f8ffcd1c78d1c9"
+    "e57e23666f19ebe1732372c9cd437821a9de3e20ed793e91ed790c0c060e"
+    "edb33ed0ed79c34378ed4b06000c3e02068ff3ed79ed41ed40afed793e8f"
+    "ed79cb40c8fb18e800c3daaf100078001000b00060017800000000006801"
+    "100008006001380000001000400010000800600178000000000010011000"
+    "8000600138000000f000080060010800f000b0000000d000000110000800"
+    "7000b00000008000080010000800f000b000000020000001000108007000"
+    "b00000003a9fdcfe093008fe013804473da0c8c341003a9fdcfe093008fe"
+    "013804473da0c8c358b9"    "c57afe023e3820023e3047cdca77c1c34a76"
+)
+
+SCROLL_TARGET_FRAMES = 15  # MSX1版 (20フレーム) の 75%
+
+# 均一段階 (4, 5, 10, 20) の 771EH (6バイト): HL = stage * (20 // stages)
+_MUL_STAGE_CODE = {
+    4: bytes.fromhex("292900b70900"),   # ×5
+    5: bytes.fromhex("292900000000"),   # ×4
+    10: bytes.fromhex("290000000000"),  # ×2
+    20: bytes.fromhex("000000000000"),  # ×1
+}
+
+# 790AH〜7936H (45バイト): 開始時 VSYNC 値 (DC96H) 保存と、段階ごとの目標経過フレーム待ち
+_VSYNC_WAIT_CODE = bytes.fromhex(
+    "cd4400dde53a96dcdd6fc31976"
+    "dde1af329fdcc9"
+    "2137795a16001946cd75a73a96dcdd95f23379ed44b838f0c9"
+)
+
+
+def _build_scroll_code(base_code, stages):
+    """3段階ベースの疑似スクロール処理から、指定段階数 (3/4/5/10/20) ＋ VSYNC ウェイト版を作る。"""
+    if stages not in (3, 4, 5, 10, 20):
+        raise ValueError(f"未対応のスクロール段階数です: {stages}")
+    code = bytearray(base_code)
+
+    def put(address, original, replacement):
+        pos = address - 0x7600
+        assert bytes(code[pos:pos + len(original)]) == original, \
+            f"{address:04X}H の元のバイト列が想定と一致しません"
+        code[pos:pos + len(replacement)] = replacement
+
+    if stages != 3:
+        cells = 20 // stages
+        dx = 16 * cells
+        dy = 8 * cells
+        sp = 8 * cells
+        splits = 22 - cells
+        put(0x7638, bytes([0x38]), bytes([sp]))
+        put(0x763D, bytes([0x03]), bytes([stages]))
+        put(0x7647, bytes([0x03]), bytes([stages]))
+        put(0x7668, bytes([0x02]), bytes([stages]))
+        put(0x76AB, bytes([0x02]), bytes([stages]))
+        put(0x776E, bytes([0x02]), bytes([stages]))
+        put(0x78FB, bytes([0x02]), bytes([stages]))
+        put(0x76AD, bytes([0x0F]), bytes([splits]))
+        put(0x771E, bytes.fromhex("292929b7ed42"), _MUL_STAGE_CODE[stages])
+        put(0x78FD, bytes([0x38]), bytes([sp]))
+        put(0x7901, bytes([0x30]), bytes([sp]))
+        table = b"".join(
+            struct.pack("<6H2B", *params) for params in (
+                (16, 176 - dy, 16, 176, 352, 176 - dy, 0, 0),
+                (0, 416 - dy, 16, 8, 352, dy, 0, 0),
+                (16, 8 + dy, 16, 8, 352, 176 - dy, 0, 0),
+                (0, 272, 16, 184 - dy, 352, dy, 0, 0),
+                (352 - dx, 8, 352, 8, 352 - dx, 176, 0, 0),
+                (320 - dx, 256, 16, 8, dx, 176, 0, 0),
+                (16 + dx, 8, 16, 8, 352 - dx, 176, 0, 0),
+                (32, 256, 368 - dx, 8, dx, 176, 0, 0),
+            )
+        )
+        code[0x7864 - 0x7600:0x7864 - 0x7600 + len(table)] = table
+
+    # VSYNC ウェイト処理を組み込む (入口 ENASCR / 段階末尾 A775H / 終了 RET)
+    put(0x7616, bytes.fromhex("cd4400"), bytes.fromhex("c30a79"))
+    put(0x77BB, bytes.fromhex("cd75a7"), bytes.fromhex("cd1e79"))
+    put(0x77C5, bytes.fromhex("af329fdcc9"), bytes.fromhex("c317790000"))
+    targets = bytes(
+        max(1, (SCROLL_TARGET_FRAMES * (k + 1) + stages // 2) // stages)
+        for k in range(stages)
+    )
+    code.extend(_VSYNC_WAIT_CODE)
+    code.extend(targets)
+    return bytes(code)
+
+
+def patch_scroll(rom, stages=4):
+    """エリア移動時を疑似スクロール表示にする。stagesは段階数 (3/4/5/10/20)。"""
+    code = _build_scroll_code(SCROLL_CODE, stages)
+    off = 14 * BANK + (0x7600 - 0x6000)
+    assert bytes(rom[off:off + len(code)]) == bytes(len(code)), \
+        "バンク14の空き領域 (7600H) が想定と一致しません"
+    rom[off:off + len(code)] = code
+    off = 15 * BANK + (0xAE4B - 0xA000)
+    assert bytes(rom[off:off + 3]) == bytes.fromhex("cddaaf"), \
+        "エリア移動時の画面転送呼び出し (AE4BH) が想定と一致しません"
+    rom[off:off + 3] = bytes.fromhex("cd0076")   # CALL 7600H
+    off = 15 * BANK + (0xAE40 - 0xA000)
+    assert bytes(rom[off:off + 3]) == bytes.fromhex("cd4100"), \
+        "画面表示を止める呼び出し (AE40H) が想定と一致しません"
+    rom[off:off + 3] = bytes.fromhex("cdd478")   # CALL 78D4H (エリア移動時は止めない)
+    off = 15 * BANK + (0xAE45 - 0xA000)
+    assert bytes(rom[off:off + 3]) == bytes.fromhex("cd58b9"), \
+        "主人公を隠す呼び出し (AE45H) が想定と一致しません"
+    rom[off:off + 3] = bytes.fromhex("cde678")   # CALL 78E6H (エリア移動時は隠さない)
+    amounts = {
+        3: "横112・112・96ピクセル、縦56・56・48ピクセル",
+        4: "横80ピクセル×4回、縦40ピクセル×4回",
+        5: "横64ピクセル×5回、縦32ピクセル×5回",
+        10: "横32ピクセル×10回、縦16ピクセル×10回",
+        20: "横16ピクセル×20回、縦8ピクセル×20回",
+    }[stages]
+    print("\n  [画面切り替え変更: 疑似スクロール]\n"
+          f"    - エリア移動時に画面を消さず、{stages}段階で疑似スクロール表示する ({amounts})")
+
+
+def patch_fade_cut(rom):
+    """ディザフェードをカットする。"""
+    base = 15 * BANK
+    # フェードアウト側は、Aが0でないときに64段階の書き換えへ進む条件分岐を、
+    # 無条件に塗りつぶし (VDPコマンドHMMV) へ進む形に変える。
+    off = base + (0xAA37 - 0xA000)
+    assert bytes(rom[off:off + 2]) == bytes.fromhex("2802"), \
+        "ディザフェードアウトの条件分岐 (AA37H) が想定と一致しません"
+    rom[off:off + 2] = bytes.fromhex("1802")     # JR Z,AA3BH -> JR AA3BH
+    # フェードイン側は、64段階の書き換えの入口から、ディザを使わない
+    # 画面転送の処理 (AFD7H) へ跳ぶ。
+    off = base + (0xAF3D - 0xA000)
+    assert bytes(rom[off:off + 3]) == bytes.fromhex("cd0bb0"), \
+        "ディザフェードインの入口 (AF3DH) が想定と一致しません"
+    rom[off:off + 3] = bytes.fromhex("c3d7af")   # CALL B00BH -> JP AFD7H
+    print("\n  [フェード変更: カット]\n"
+          "    - ディザフェードアウトをプレイエリアの塗りつぶしに置き換える\n"
+          "    - ディザフェードインをディザを使わない画面転送に置き換える")
+
+
+# ================================================================
 # 実行
 # ================================================================
 CREDITS_BANK = 7
@@ -714,7 +996,7 @@ KB_CALL_TARGET = 0xACAF
 BANK13_THRESHOLD = 0x5B6C             # バンク13の挿入位置。これ以降のアドレスを指す参照に 6 を加算する
 
 
-def run(data, fix_window=False):
+def run(data, fix_window=False, fade="original", scroll=0):
     rom = bytearray(data)
     assert len(rom) == ROM_SIZE, "512KBのROMイメージではありません"
     print("[msx2] パッチを適用します")
@@ -735,33 +1017,106 @@ def run(data, fix_window=False):
     patch_bank9_10_splices(rom, BEF5_CALL, BD91_CALL)
     patch_bank13_splice(rom)
     patch_bank15(rom, KB_ENTRY, KB_READER, KB_CALL_TARGET)
+    if fade == "line":
+        patch_fade_line(rom)
+    elif fade == "cut":
+        patch_fade_cut(rom)
+    if scroll:
+        patch_scroll(rom, scroll)
     if fix_window:
         fix_window_bug(rom)
     return bytes(rom)
 
 
+SUMMARY = """\
+ハイドライド3 MSX2版の前期ROMを、後期ROMに変換するパッチプログラム。
+
+使い方:
+  python3 make_msx2_rev2.py 前期.ROM [出力.ROM] [オプション]
+
+オプション:
+  --rev3             --fade-line と --fix-window-bug と --scroll のすべてを有効にする
+  --scroll           エリア移動時に4段階の疑似スクロール表示にする (横80・縦40)
+  --scroll3          エリア移動時に3段階の疑似スクロール表示にする (横112・112・96、縦56・56・48)
+  --scroll4          エリア移動時に4段階の疑似スクロール表示にする (--scroll と同じ)
+  --scroll5          エリア移動時に5段階の疑似スクロール表示にする (横64・縦32)
+  --scroll10         エリア移動時に10段階の疑似スクロール表示にする (横32・縦16)
+  --scroll20         エリア移動時に20段階の疑似スクロール表示にする (横16・縦8)
+  --fade-line        画面切り替えフェードを、MSX1版と同じ8ラインごとの
+                     フェードに置き換える
+  --fade-cut         画面切り替えのディザフェードをカットする
+  --fix-window-bug   足元イベントのウィンドウが画面左端にはみ出すバグを修正する
+  --verify 後期.ROM  出力を後期ROMと比較する
+  -h, --help         詳細を表示する
+"""
+
+
 def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__)
+        return 0
     verify_path = None
     fix_window = False
+    fade = "original"
+    scroll = 0
+    fade_opts = set()
+    scroll_opts = set()
     rest = argv[1:]
     pos = []
     i = 0
     while i < len(rest):
         a = rest[i]
         if a == "--verify":
+            if i + 1 >= len(rest):
+                print("エラー: --verify にファイル名が指定されていません")
+                print(SUMMARY)
+                return 1
             verify_path = rest[i + 1]
             i += 2
+        elif a == "--rev3":
+            fade = "line"
+            fix_window = True
+            if not scroll_opts:
+                scroll = 4
+            fade_opts.add("--rev3")
+            i += 1
         elif a == "--fix-window-bug":
             fix_window = True
             i += 1
+        elif a == "--fade-line":
+            fade = "line"
+            fade_opts.add(a)
+            i += 1
+        elif a == "--scroll":
+            scroll = 4
+            scroll_opts.add(a)
+            i += 1
+        elif a in ("--scroll3", "--scroll4", "--scroll5", "--scroll10", "--scroll20"):
+            scroll = int(a[8:])
+            scroll_opts.add(a)
+            i += 1
+        elif a == "--fade-cut":
+            fade = "cut"
+            fade_opts.add(a)
+            i += 1
+        elif a.startswith("-"):
+            print(f"不明なオプションです: {a}")
+            print(SUMMARY)
+            return 1
         else:
             pos.append(a)
             i += 1
+    if ("--fade-line" in fade_opts or "--rev3" in fade_opts) and "--fade-cut" in fade_opts:
+        print("エラー: --fade-cut は --fade-line / --rev3 と同時に指定できません")
+        return 1
+    if len(scroll_opts) > 1:
+        print("エラー: スクロール段階数オプションは複数同時に指定できません")
+        return 1
     if not pos:
-        print(__doc__)
+        print(SUMMARY)
         return 1
     src = open(pos[0], "rb").read()
-    out = run(src, fix_window)
+    out = run(src, fix_window, fade, scroll)
     if len(pos) >= 2:
         open(pos[1], "wb").write(out)
         print(f"\n出力完了: {pos[1]}")

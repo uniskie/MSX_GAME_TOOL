@@ -62,6 +62,8 @@
                 箇所のみを対象とする。
 
 任意のバグ修正について:
+  --rev3 を指定すると、--fix-window-bug が有効になる。MSX1版では画面切り替えの
+  変更が無いため、実質的にはウィンドウのバグ修正のみである。
   --fix-window-bug を指定すると、後期ロット相当への改造とは別に、前期・後期の
   両ロットにあるバグを1件修正する。既定では適用しない。
   - 足元で品物を見つけたときに所持品がいっぱいだと表示されるウィンドウが
@@ -73,7 +75,9 @@
 使い方:
   python3 make_msx1_rev2.py 入力.ROM [出力.ROM]
   python3 make_msx1_rev2.py 入力.ROM 出力.ROM --fix-window-bug
+  python3 make_msx1_rev2.py 入力.ROM 出力.ROM --rev3
   python3 make_msx1_rev2.py --profile msx2 前期.ROM 出力.ROM --verify 後期.ROM
+  python3 make_msx1_rev2.py --help
   (--profile msx2 は検証用。MSX2前期ROMに同じ手順を適用し、バンク14以外が
    後期ROMと一致するか確かめる。MSX2版ではキー入力ルーチン以降の領域全体も
    後期ROMと同様に 26Hバイト前に詰める)
@@ -732,7 +736,25 @@ def run(profile_name, data, fix_window=False):
     return bytes(rom)
 
 
+SUMMARY = """\
+ハイドライド3 MSX1版(前期ROM)を、MSX2後期ロット相当に改造するパッチプログラム。
+
+使い方:
+  python3 make_msx1_rev2.py 入力.ROM [出力.ROM] [オプション]
+
+オプション:
+  --rev3             --fix-window-bug を有効にする (実質的にはウィンドウ修正のみ)
+  --fix-window-bug   足元イベントのウィンドウが画面左端にはみ出すバグを修正する
+  --profile msx2     検証用。MSX2前期ROMに同じ手順を適用する
+  --verify 後期.ROM  出力を後期ROMと比較する
+  -h, --help         詳細を表示する
+"""
+
+
 def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__)
+        return 0
     profile = "msx1"
     verify_path = None
     fix_window = False
@@ -747,14 +769,21 @@ def main(argv):
         elif a == "--verify":
             verify_path = rest[i + 1]
             i += 2
+        elif a == "--rev3":
+            fix_window = True
+            i += 1
         elif a == "--fix-window-bug":
             fix_window = True
             i += 1
+        elif a.startswith("-"):
+            print(f"不明なオプションです: {a}")
+            print(SUMMARY)
+            return 1
         else:
             pos.append(a)
             i += 1
     if not pos:
-        print(__doc__)
+        print(SUMMARY)
         return 1
     src = open(pos[0], "rb").read()
     out = run(profile, src, fix_window)
