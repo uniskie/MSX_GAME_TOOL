@@ -258,33 +258,37 @@ ADDHLA:	ADD	A,L
 	RET
 
 ;--------------------------------------
-; CHANGE to Z80 (SAVE OLD MODE)
-CPUZ80:	LD	A,(GETCPU)
-	OR	A
-	RET	Z
-	LD	A,(CHGCPU)
-	OR	A
-	RET	Z
-	CALL	GETCPU
-	LD	(CPUSAV),A
-	OR	A
-	RET	Z
-	LD	A,80H	;Z80
-	CALL	CHGCPU
+; CHECK IF CPU CHANGE (CHGCPU) IS AVAILABLE
+; OUT:	Cy=1:NG / Cy=0:OK
+CAN_CHGCPU:
+	LD	A,(MSXSIG)
+	CP	3
 	RET
 
 ;--------------------------------------
+; CHANGE to Z80 (SAVE OLD MODE)
+CPUZ80:
+	CALL	CAN_CHGCPU
+	RET	C
+	CALL	GETCPU
+	LD	(CPUSAV),A
+	OR	A
+	RET	Z	;already Z80
+	LD	A,80H	;Z80
+	JP	CHGCPU
+
+;--------------------------------------
 ; CHANGE to SAVED CPU MODE
-CPURES:	LD	A,(GETCPU)
-	OR	A
-	RET	Z
-	LD	A,(CHGCPU)
-	OR	A
-	RET	Z
-	LD	A,(CPUSAV)
+CPURES:
+	CALL	CAN_CHGCPU
+	RET	C
+	CALL	GETCPU
+	LD	HL,CPUSAV
+	CP	(HL)
+	RET	Z	;already in saved mode
+	LD	A,(HL)
 	OR	80H
-	CALL	CHGCPU
-	RET
+	JP	CHGCPU
 
 ;--------------------------------------
 ; MUTE PSG

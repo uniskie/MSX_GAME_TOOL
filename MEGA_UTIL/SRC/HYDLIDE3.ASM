@@ -51,8 +51,6 @@ VRMSAV:	EQU	4000H	;RAMページ1を使う
 VRMSVS:	EQU	2000H
 CHREVA:	EQU	6000H	;RAMページ1 DISKBUFF 使用時の退避先
 
-PT_TRAP:	EQU	0F6FFH
-PTTRAPH:	EQU	PT_TRAP/0100H	;F6FFH	Interrupt mode 2 call address(??FFH)
 ;PARM1:		EQU	0F6E8H	;100bytes DEFFN PARAM BUFFER
 
 ;**** BANK SELECT ****
@@ -272,6 +270,7 @@ HYDLID3E:
 ;	CALL	MAKHASH	;HYD3_CHKで事前チェックされている
 	CALL	SET_VDP
 
+	DI
 	LD	A,(H_KEYI)
 	LD	C,A
 	LD	A,(H_TIMI)
@@ -279,8 +278,27 @@ HYDLID3E:
 	LD	A,0C9H	;RET
 	LD	(H_KEYI),A
 	LD	(H_TIMI),A
-	CALL	CPUZ80
+	XOR	A
+	LD	(CPUSAV),A
+	LD	(CPUORG),A
+	CALL	CAN_CHGCPU
+	JR	C,HYD3E_SW_DONE
+	CALL	GETCPU
+	LD	(CPUSAV),A
+	LD	(CPUORG),A
+	OR	A
+	JR	Z,HYD3E_SW_DONE	;already Z80
+	PUSH	BC
+	LD	HL,FNC_CALL	;single RET
+	LD	(PT_TRAP),HL
+	LD	A,PTTRAPH
+	LD	I,A
+	IM	2	;leave R800 sleeping in IM 2
+	LD	A,80H	;Z80
+	CALL	CHGCPU
 	DI
+	POP	BC
+HYD3E_SW_DONE:
 	LD	A,C
 	LD	(H_KEYI),A
 	LD	A,B
@@ -320,7 +338,8 @@ CALLHYD3:
 ; IX=IDD ADDRESS
 RET_BAS:
 	DI
-	IM	1	;(interrupt mode 1)
+	LD	DE,FNC_CALL	;preserve HL (BANK_0)
+	LD	(PT_TRAP),DE
 ; (bank chek - compare data)
 ;	この時点ではまだページ3にSTACKを置く必要がある
 ;	(STACKがページ2にあるとRDLSTでページ2を読み込むときにハングする)
@@ -351,6 +370,7 @@ RET_BAS:
 
 RESBAS:
 
+	DI
 	LD	A,(H_KEYI)
 	LD	C,A
 	LD	A,(H_TIMI)
@@ -358,8 +378,35 @@ RESBAS:
 	LD	A,0C9H	;RET
 	LD	(H_KEYI),A
 	LD	(H_TIMI),A
-	CALL	CPURES
+	CALL	CAN_CHGCPU
+	JR	C,RESBAS_DONE
+	CALL	GETCPU
+	LD	HL,CPUSAV
+	LD	E,A	;current CPU mode
+	OR	(HL)	;Z80 boot & still Z80 (R800 unused)
+	JR	Z,RESBAS_DONE
+	PUSH	BC
+	LD	HL,FNC_CALL	;single RET (catches target CPU in IM 2)
+	LD	(PT_TRAP),HL
+	LD	A,PTTRAPH
+	LD	I,A
+	LD	A,E
+	LD	HL,CPUSAV
+	CP	(HL)
+	JR	NZ,RESBAS_SW_CUR_IM1
+	IM	2	;keep R800 in IM 2 while visiting Z80 (IM 2)
+	LD	A,80H
+	CALL	CHGCPU
 	DI
+RESBAS_SW_CUR_IM1:
+	IM	1	;set current CPU to IM 1 before sleeping
+	LD	A,(CPUSAV)
+	OR	80H
+	CALL	CHGCPU
+	DI
+	POP	BC
+RESBAS_DONE:
+	IM	1
 	LD	A,C
 	LD	(H_KEYI),A
 	LD	A,B

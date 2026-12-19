@@ -69,13 +69,14 @@ CONTINUE:
 ;   ( ﬁ›∏ æ⁄∏ƒ)
 	LD	HL,BANK_0
 	LD	DE,6000H
-	LDI
-	LD	DE,6800H
-	LDI
-	LD	DE,7000H
-	LDI
-	LD	DE,7800H
-	LDI
+	LD	B,4
+.BNK_LP:	LD	A,(HL)
+	LD	(DE),A
+	INC	HL
+	LD	A,D
+	ADD	A,8
+	LD	D,A
+	DJNZ	.BNK_LP
 	JP	S_CAP
 
 
@@ -93,19 +94,15 @@ EX_TRAP:
 ;		JR	WAITL
 ;	WAITE:
 
-	IN	A,(KEYIO1)
-	AND	0F0H
-	OR	7
-	OUT	(KEYIO1),A
-	IN	A,(KEYIO0)
-	AND	16	;STOP
+	PUSH	DE
+	LD	DE,0710H	;STOP
+	CALL	KEYIN
 	JP	NZ,RETRET
 
 ;--- COMMAND MODE ---
 	LD	(GAMESP),SP
 	LD	SP,STACKA
 ;	PUSH	HL
-	PUSH	DE
 	PUSH	BC
 	EXX
 	EX	AF,AF'
@@ -138,7 +135,7 @@ L_PSGSV:
 	LD	A,0BFH
 	OUT	(PSGIOW),A
 
-	LD	DE,0710H	;STOP
+	LD	DE,0710H	;STOP (reload after EXX)
 L_ESC:	CALL	KEYIN	;D=KEYMTX NO / E=MASK
 	JR	Z,L_ESC
 S_CAP:	LD	DE,0
@@ -215,23 +212,52 @@ L_PSGLD:
 	EX	AF,AF'
 	EXX
 	POP	BC
-	POP	DE
 ;	POP	HL
 
 	LD	SP,(GAMESP)
 
-RETRET:	POP	AF
+RETRET:	POP	DE
+	POP	AF
 	POP	HL
 	JP	KEYINT
 
 ;--------------------------------------
 FC_TBL:	DW	0602H,CTRL	; CTRL
 	DW	0710H,RETURN	; STOP
+	DW	0502H,TURBO	; T
 ;	DW	0001H,WAITOF	; 0
 ;	DW	0002H,WAITO1	; 1
 ;	DW	0004H,WAITO2	; 2
 ;;	DW	0510H,WAITO2	; W
 	DW	0,L_FUNC	; END of DATA
+;--------------------------------------
+TURBO:
+	LD	A,(CPUORG)	;0=not turbo R or booted in Z80
+	OR	A
+	JR	Z,L_FUNC
+	LD	C,A
+	CALL	GETCPU
+	OR	A
+	LD	A,80H		; to Z80
+	JR	NZ,TURBO_CHG
+	LD	A,C		; to R800
+	OR	80H
+TURBO_CHG:
+	LD	C,A
+	LD	HL,KEYIN_RET	; return from an interrupt during the CPU switch
+	LD	(PT_TRAP),HL
+	LD	A,PTTRAPH
+	LD	I,A
+	IM	2
+	LD	A,C
+	CALL	CHGCPU
+	DI
+	LD	A,PTTRAPH
+	LD	I,A
+	LD	HL,EX_TRAP
+	LD	(PT_TRAP),HL
+	IM	2
+	JR	RETURN
 ;--------------------------------------
 CTRL:	LD	HL,FC_TBL_AT
 	JP	L_FUNC_
@@ -273,6 +299,7 @@ KEYIN:	IN	A,(KEYIO1)
 	OUT	(KEYIO1),A
 	IN	A,(KEYIO0)
 	AND	E
+KEYIN_RET:
 	RET
 
 ;; Å¶“”ÿïsë´Ç»ÇÃÇ≈ñ¢égóp
