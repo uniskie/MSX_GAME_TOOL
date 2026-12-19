@@ -1,10 +1,12 @@
-*.bat		diff=sjis encoding=sjis eol=CRLF
+*.bat		diff=sjis encoding=sjis eol=crlf
 *.bin		binary
 *.bof		binary
 *.bas		binary
-;*.bas		diff=sjis encoding=sjis eol=CRLF
-*.asm		diff=sjis encoding=sjis eol=CRLF
-*.asf		diff=sjis encoding=sjis eol=CRLF
-*.txt		diff=sjis encoding=sjis eol=CRLF
-;*.c			diff=sjis encoding=sjis eol=CRLF
-;*.h			diff=sjis encoding=sjis eol=CRLF
+;*.bas		diff=sjis encoding=sjis eol=crlf
+*.asm		diff=sjis encoding=sjis eol=crlf
+*.asc		diff=sjis encoding=sjis eol=crlf
+*.asf		diff=sjis encoding=sjis eol=crlf
+*.txt		diff=sjis encoding=sjis eol=crlf
+text		eol=crlf
+;*.c			diff=sjis encoding=sjis eol=crlf
+;*.h			diff=sjis encoding=sjis eol=crlf
