@@ -1344,12 +1344,12 @@ const ITEM_SYNC_FLAGS = [
   ["戦士の石 使用中",0x8E,1,"戦士の石の有効フラグ。ONで攻撃力が+15されます（専用フラグ連動時は連射も有効化）"]
 ];
 
-// 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH) [オフセット, エリア, アイテムID(複数は配列), 補足]
+// 全40箇所 宝箱・足元入手フラグ (+C5H–+ECH) [オフセット, エリア, アイテムID(複数配列/表示名), 補足]
 const CHESTS = [
   [0xC5,"地上",37,"罠なし"],
   [0xC6,"地下の街",8,"毒針・難50"],
   [0xC7,"地下の街",0,"罠なし"],
-  [0xC8,"地下の街",7,"爆弾・難100/洞窟"],
+  [0xC8,"地下の街","空箱(洞窟入口)","罠なし・1回目空箱→再調査で慰霊の洞窟へ(内部表のスリングは入手不可)"],
   [0xC9,"水のお城",56,"罠なし"],
   [0xCA,"水のお城",11,"罠なし"],
   [0xCB,"水のお城",59,"罠なし"],
@@ -1450,6 +1450,7 @@ function itemShortLabel(id){
 }
 const CHEST_BY_OFF = new Map(CHESTS.map(c => [c[0], c]));
 function chestItemLabel(itemIds){
+  if (typeof itemIds === "string") return itemIds;
   return Array.isArray(itemIds)
     ? itemIds.map(id => itemShortLabel(id)).join("/")
     : itemShortLabel(itemIds);
