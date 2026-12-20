@@ -283,6 +283,7 @@ HYD3E_PAC_SKIP:
 	CALL	CSL_ROM1
 ;	CALL	MAKHASH	;HYD3_CHKで事前チェックされている
 	CALL	SET_VDP
+	CALL	RESTORE_MSX2_PAL
 
 	DI
 	LD	A,(H_KEYI)
@@ -426,6 +427,10 @@ RESBAS_DONE:
 	LD	A,B
 	LD	(H_TIMI),A
 
+	LD	A,(_BANK3)
+	CALL	CHK_CONT_OK
+	PUSH	AF		; Z=OK / NZ=NG (MSX2 OP/ED)
+
 	CALL	MEM_SWAP
 	CALL	CSL_BIOS
 
@@ -437,8 +442,14 @@ RESBAS_DONE:
 	LDIR
 	CALL	CSL_BIOS0
 
+	POP	AF
+	JR	Z,RESBAS_SV_OK
+	CALL	DELSVDT		; MSX2 OP/ED: clear SAVVER and BAKRAM MSXVER
+	JR	RESBAS_SV_E
+RESBAS_SV_OK:
 	LD	A,(GAMVER)
 	LD	(SAVVER),A	; STATE SAVE OK
+RESBAS_SV_E:
 
 	LD	SP,(SVW_SP)
 	LD	HL,_BANK0
@@ -969,6 +980,157 @@ HASH_CMPE:
 ;---------------------- set VDP (use bios value copy)
 SET_VDP:
 	RET
+
+;-------------- CHECK CONTINUABLE GAME STATE
+; IN:  A = game page 3 bank No.
+; OUT: Z = OK (continuable) / NZ = NG (MSX2 OP/ED etc.)
+; USE: AF, HL
+CHK_CONT_OK:
+	LD	H,A
+	LD	A,(GAMVER)
+	CP	2
+	JR	NZ,.OK		; MSX1: unchanged
+	LD	A,H
+	CP	0FH
+	RET	NZ		; page 3 is not bank 15
+	LD	HL,H_TIMI
+	LD	A,(HL)
+	CP	0C3H		; JP
+	RET	NZ
+	INC	HL
+	LD	A,(HL)
+	CP	48H		; $A748 low
+	RET	NZ
+	INC	HL
+	LD	A,(HL)
+	CP	0A7H		; $A748 high
+	RET
+.OK:
+	XOR	A		; Z=1
+	RET
+
+;-------------- RESTORE MSX2 PALETTE (CONTINUE / STATE LOAD)
+; Keep DI throughout; do not call game ROM routines (they execute EI).
+RESTORE_MSX2_PAL:
+	LD	A,(CNTFLG)
+	OR	A
+	RET	Z		; NEW GAME: skip
+	LD	A,(GAMVER)
+	CP	2
+	RET	NZ		; MSX1: skip
+	LD	A,(BANK_3)
+	CALL	CHK_CONT_OK
+	RET	NZ		; non-game state: skip
+
+; Top menu: ($DEB8,$DEB9,$DEBA) == ($0A,$0B,$08) and ($DC9B == $18 or out of $18..$24)
+	LD	A,(0DEB8H)
+	CP	0AH
+	JR	NZ,.MAP_PAL
+	LD	A,(0DEB9H)
+	CP	0BH
+	JR	NZ,.MAP_PAL
+	LD	A,(0DEBAH)
+	CP	08H
+	JR	NZ,.MAP_PAL
+	LD	A,(0DC9BH)
+	CP	18H
+	JR	Z,.USE_COMMON
+	JR	C,.USE_COMMON
+	CP	25H
+	JR	NC,.USE_COMMON
+
+.MAP_PAL:
+	LD	A,(0DC9BH)
+	CP	18H
+	JR	C,.USE_COMMON
+	CP	25H
+	JR	NC,.USE_COMMON
+	INC	A		; second bank of the 16KB pair has palettes
+	LD	(6800H),A	; switch page 1 directly (BANK_1 restored by CONTINUE)
+	LD	HL,7EA0H	; noon
+	LD	A,(0D09FH)	; map ID
+	CP	06H
+	JR	Z,.SET_PAL
+	CP	11H
+	JR	C,.CHK_TIME
+	CP	19H
+	JR	C,.SET_PAL
+	CP	1CH
+	JR	NC,.SET_PAL
+.CHK_TIME:
+	LD	A,(0D0B6H)	; hour (0-23)
+	CP	07H
+	JR	C,.CHK_EVE
+	CP	12H
+	JR	C,.SET_PAL
+.CHK_EVE:
+	LD	HL,7EC0H	; morning/evening
+	CP	05H
+	JR	C,.NIGHT
+	CP	14H
+	JR	C,.SET_PAL
+.NIGHT:
+	LD	HL,7EE0H	; night
+	JR	.SET_PAL
+
+.USE_COMMON:
+	LD	HL,MSX2PAL_CMN
+
+.SET_PAL:
+; Wait for VDP command engine idle (S#2 bit0 CE == 0) while keeping DI
+	LD	A,(0006H)	; VDP_DR (98H)
+	INC	A
+	LD	C,A		; C = 99H (control port)
+.WAIT_CE:
+	LD	A,02H
+	OUT	(C),A
+	LD	A,8FH
+	OUT	(C),A		; R#15 = 2 (S#2)
+	IN	B,(C)		; read S#2
+	XOR	A
+	OUT	(C),A
+	LD	A,8FH
+	OUT	(C),A		; R#15 = 0 (S#0)
+	BIT	0,B
+	JR	NZ,.WAIT_CE
+
+; Write 16 palette entries from HL (GB, 0R) to VDP (RB, 0G)
+	XOR	A
+	OUT	(C),A
+	LD	A,90H
+	OUT	(C),A		; R#16 = 0
+	INC	C		; C = 9AH (palette port)
+	LD	B,10H
+.PAL_LP:
+	LD	D,(HL)		; GB
+	INC	HL
+	LD	A,(HL)		; 0R
+	INC	HL
+	ADD	A,A
+	ADD	A,A
+	ADD	A,A
+	ADD	A,A		; R0
+	LD	E,A
+	LD	A,D
+	AND	0FH		; 0B
+	OR	E		; RB
+	OUT	(C),A
+	LD	A,D
+	AND	0F0H		; G0
+	RRCA
+	RRCA
+	RRCA
+	RRCA			; 0G
+	OUT	(C),A
+	DJNZ	.PAL_LP
+	RET
+
+; MSX2 common/UI palette (BANK 08 $83D9-$83F8, GB, 0R format)
+MSX2PAL_CMN:
+	DB	00H,00H, 00H,00H, 00H,00H, 37H,05H
+	DB	00H,00H, 56H,00H, 63H,01H, 50H,07H
+	DB	00H,00H, 00H,00H, 00H,00H, 54H,07H
+	DB	15H,00H, 10H,06H, 77H,07H, 00H,00H
 
 ;MSX1: MSX1VDP          <- BASIC側で設定済み
 ;MSX2: MSX2VDP, HD32PAL <- BASIC側で設定済み
