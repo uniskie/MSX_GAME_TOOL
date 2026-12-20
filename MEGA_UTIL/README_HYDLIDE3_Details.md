@@ -10,6 +10,45 @@
 
 ----
 
+## ソースファイル一覧とビルド環境
+
+### ビルド環境・ファイル形式
+
+- **BASIC プログラム（`.ASC`）**：アスキー形式で保存された `.BAS` ファイルであり、MSX 実機以外の環境で編集する場合向けに用意しています。
+- **マシン語プログラム（`.ASM` → `.BIN`）**：Z80 アセンブラ **[AILZ80ASM](https://github.com/AILight/AILZ80ASM/)** を使用し、BSAVE ヘッダ付きの `.BIN` ファイルへアセンブルします。共通インクルードファイルには `#pragma once` を記載して多重読み込みを防いでいます。
+
+### ソースファイル一覧
+
+| ファイル名     | 対応ファイル     | 種別           | 役割・内容                                                                                                                                                                        |
+| :------------- | :--------------- | :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HYDLIDE3.ASC` | `HYDLIDE3.BAS`   | BASIC ソース   | 起動・ROM 認識・メニュー操作・ファイル入出力・MSX1 風パレット切替などツール本体の UI 処理                                                                                         |
+| `HYD3CHAR.ASC` | `HYD3CHAR.BAS`   | BASIC ソース   | キャラクターセーブデータ（`$C000`–`$C3FF`）の編集ツール本体（終了時にチェックサム更新・`HYDLIDE3.BAS` 再起動）                                                                   |
+| `HYDLIDE3.ASM` | `HYDLIDE3.BIN`   | ASM 本体       | マシン語ユーティリティ本体（`$A000` 配置。ROM 検出、Bank 識別ハッシュ、裏 RAM 入替、VRAM 退避・ディスク I/O、PAC 連携、強制キャンプ、チェックサム計算、turbo R CPU 切替保護など） |
+| `HYD3-EXP.ASM` | `HYD3-EXP.BIN`   | ASM 本体       | ゲーム中常駐の拡張割り込みプログラム（`$F975` 配置。`IM 2` による `[STOP]` 拡張ポーズ、PSG/CAPS 退避復帰、BASIC 復帰、リセット、ED 強制起動、turbo R CPU 切替）                   |
+| `HYD3-DEF.ASM` | （インクルード） | 共通定義       | `HYDLIDE3.ASM` / `HYD3-EXP.ASM` 間で共有するワークエリア（`VCBC`）・スタック・割り込みベクタ・Bank 識別用定数の定義                                                               |
+| `BIOS-DEF.ASM` | （インクルード） | 共通定義       | MSX BIOS エントリ、I/O ポート、システムワークエリアの定数定義                                                                                                                     |
+| `EX-BIOS.ASM`  | （インクルード） | 共通ライブラリ | キーマトリクス読取、VDP/VRAM 転送、PSG ミュート、turbo R CPU モード判定・切替（`CAN_CHGCPU` / `CPUZ80` / `CPURES`）などの補助ルーチン集                                           |
+| `CHGSLT.ASM`   | （インクルード） | 共通ライブラリ | ページ 0 にも対応した `ENASLT` 代替のスロット切替ルーチン（`CHGSLT`、拡張スロット対応）                                                                                           |
+| `PAC-TOOL.ASM` | （インクルード） | 共通ライブラリ | PAC / FM-PAC SRAM の検出・有効化／無効化・ブロック読み書きルーチン（`CHKPAC` / `LOADPAC` / `SAVEPAC` / `ENAPAC` / `DISPAC`）                                                      |
+
+### ASM インクルード関係
+
+``` text
+HYDLIDE3.ASM  (→ HYDLIDE3.BIN / $A000)
+  ├─ HYD3-DEF.ASM
+  │    └─ BIOS-DEF.ASM
+  ├─ PAC-TOOL.ASM
+  │    └─ EX-BIOS.ASM
+  │         └─ BIOS-DEF.ASM
+  └─ CHGSLT.ASM
+
+HYD3-EXP.ASM  (→ HYD3-EXP.BIN / $F975)
+  └─ HYD3-DEF.ASM
+       └─ BIOS-DEF.ASM
+```
+
+----
+
 ## HYD3CHAR.BAS 技術詳細
 
 ### キャラクターデータのアドレス

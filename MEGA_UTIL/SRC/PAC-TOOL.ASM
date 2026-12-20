@@ -101,11 +101,11 @@ SAVEPAC:
 ;out:	interrupt = di
 ;use	all
 ENAPAC:
-	ld	hl,(PACSW)
-	ld	(DISPACV+1),hl	; save value / code over write
-
 	ld	hl,4000h
 	call	CHGSLT
+
+	ld	hl,(PACSW)
+	ld	(DISPACV+1),hl	; save value / code over write
 
 	ld	hl,PACMGN	; SRAM ON
 	ld	(PACSW),hl

@@ -534,6 +534,7 @@ MSX2版のパレット仕様や中断・再開の制約など技術的な詳細�
 
 
 - **[ハイドライド3 ツール技術詳細・解析メモ（README_HYDLIDE3_Details.md）](README_HYDLIDE3_Details.md)**
+  - [ソースファイル一覧とビルド環境（`.ASC` / AILZ80ASM 用 `.ASM`）](README_HYDLIDE3_Details.md#ソースファイル一覧とビルド環境)
   - [`HYD3CHAR.BAS` のチェックサム計算・パラメーターデータ宣言仕様](README_HYDLIDE3_Details.md#hyd3charbas-技術詳細)
   - MSX2版「中断・再開」機能とパレット復帰の技術補足
   - [ゲームワークエリア ADDRESS MAP（`$D000`–`$D103`）](README_HYDLIDE3_Details.md#ゲームワークエリア-address-map)・Class名・Item名
