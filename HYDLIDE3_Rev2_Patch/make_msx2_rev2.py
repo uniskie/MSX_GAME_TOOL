@@ -4,7 +4,8 @@
 ハイドライド3 MSX2版の前期ROMを、後期ROMに変換するパッチプログラム。
 
 入力ROM(512KB)を読み込み、前期から後期への修正を適用して新しいファイルに書き出す。
-入力ファイル自体は書き換えない。
+既に後期ROMが入力された場合は後期ROMへの変換処理をスキップし、
+指定されたオプション (--rev3 など) のみを適用する。入力ファイル自体は書き換えない。
 
 適用する修正内容:
   1. スタッフロール修正
@@ -68,13 +69,16 @@
   置き換える (オフセット0〜7の8ループ、各ループごとに垂直帰線待ち)。
   --fade-cut を指定すると、ディザフェードを省略し、フェードアウトは
   一括塗りつぶし、フェードインは通常の一括転送へ置き換える。
-  --scroll (および --scroll4) を指定すると、エリア移動時に暗転せず
-  4段階 (横80・縦40ピクセル) の疑似スクロール表示になる。
-  --scroll3 / --scroll5 / --scroll10 / --scroll20 ではそれぞれ
-  3段階 (横112・112・96 / 縦56・56・48)、5段階 (横64・縦32)、
+  --scroll (および --scroll5) を指定すると、エリア移動時に暗転せず
+  5段階 (横64・縦32ピクセル) の疑似スクロール表示になる。
+  --scroll3 / --scroll4 / --scroll10 / --scroll20 ではそれぞれ
+  3段階 (横112・112・96 / 縦56・56・48)、4段階 (横80・縦40)、
   10段階 (横32・縦16)、20段階 (横16・縦8) となる。
-  各段階では MSX1版 (20フレーム) の75% (15フレーム) を目安に最小限の
-  垂直帰線ウェイトを入れる (20段階は各段階1フレーム同期で20フレーム)。
+  各段階では段階数ごとの固定フレームウェイト (3/4/5段階=5、
+  10段階=4、20段階=3フレーム) で垂直帰線待ちを入れる。
+  --fast-scroll を追加指定すると、スクロール中のみ VDP R#8 で
+  スプライト描画を一時OFFにして標準VDP速度での転送を高速化する
+  (単独指定時は既定の5段階スクロールを有効にする)。
   --rev3 は --fade-line / --fix-window-bug / --scroll をまとめて有効にする
   (他の --scroll* オプションを併用するとスクロール段階数を上書きする)。
   フェードと疑似スクロールは独立に指定でき、後期ロット変換後の配置に対して適用する。
@@ -806,136 +810,258 @@ def patch_fade_line(rom):
           "    - 1ループごとに垂直帰線割り込みを待つ")
 
 
-# エリア移動時の疑似スクロール表示の処理 (778バイト)。
-# バンク14の空き領域 (7600H〜、6000Hのページに配置される) に置く。
-# エリア移動時の画面転送呼び出し (AE4BH: CALL AFDAH) から呼び出し、移動方向
-# (DC9FH: 下01H、上02H、右04H、左08H) の場合に、画面を消さずに
-# 表示画面をずらして裏画面から新しいエリアの帯を転送する。
-# 横方向はSCREEN7に合わせて112ピクセル×2回と96ピクセル×1回、
-# 縦方向は56ピクセル×2回と48ピクセル×1回。隣接画面の2セル重複を考慮し、
-# スクロール量は20セル分である。転送方向を逆にする
-# 引数 (DIX、DIY) は使わず、重なる転送は安全な順序の分割転送で行う。
-# VDPコマンドのパラメータとコマンドの書き込みは割り込み禁止で行い、
-# 描画完了待ちの間は割り込みを許可する (本体 A1BDH と同様)。
-# 1回ごとに垂直帰線割り込みを待つ。主人公のスプライトは開始時点で
-# プレイエリアの端に接した位置にあるため、開始時点の補正は行わず、
-# 段階ごとの移動量の合計 (スプライト座標で160ピクセル) だけで
-# 新しい画面での位置に合う。各段階では、表示画面の転送より先に
-# 主人公のスプライトを移動させる。スクロールの間は主人公の
-# スプライトだけを表示してスクロールに合わせて移動させ、ほかの
-# スプライトは隠したままにする。ほかのスプライトの属性は移動前の
-# 画面での位置であるため、終了時に元の位置へ戻すと、新しい画面の
-# 上に移動前のスプライトが1フレーム表示される。新しい画面の
-# スプライトは、ゲーム側が次の描画で書き直す。
-# 裏画面への描画前に主人公を隠す呼び出し (AE45H) も、エリア移動の
-# ときは飛ばす。
-# 移動方向でない場合は、元の処理 (表示画面への一括転送) へ進む。
-SCROLL_CODE = bytes.fromhex(
-    "0000003a9fdcfe09d26178fe01da6178473da0c26178cd4400f32108f306"
-    "1e36c87dc6046f10f8fb3a9fdc47e655874f78e6aa0fb14f590638cdca77"
-    "0603cb512004cb59280206031600c5d559216478790f3806011c000918f7"
-    "e5f3d511a9de010e00edb0d17afe02202b7bfe082818fe04281cfe022808"
-    "21800022abde181621380022abde180e21700022a9de180621000122a9de"
-    "7be603280821080022b3de180621100022b1de7afe023e0f20023e1032b7"
-    "decd4378cd28783ab7de3d32b7de28457bfe082816fe042820fe02282a21"
-    "abdecd137821afdecd137818d921a9decdf87721addecdf87718cb21a9de"
-    "cd017821addecd017818bd21abdecd0a7821afdecd0a7818afe1f3d5110e"
-    "001911a9de010e00edb0d126006a444d292929b7ed422929297be6032001"
-    "297bfe082816fe04281efe022828d5eb2aabdeb7ed5222abded11824d5ed"
-    "5ba9de1922a9ded11818d5eb2aa9deb7ed5222a9ded1180ad5ed5babde19"
-    "22abded17afe0220397be603281b21300022b3de7bfe02200821880022af"
-    "de182121000122abde181921600022b1de7bfe08200821100122adde1806"
-    "21000022a9decd287800000000000000000000000000fbcd75a7d1c11405"
-    "c2f878af329fdcc92100f37bfe08281efe04281dfe02281c7e80777dc604"
-    "6f7e8077c97e90777dc6046f7e9077c92c18f22c18e418edd5111000cd1c"
-    "78d1c9d511f0ffcd1c78d1c9d5110800cd1c78d1c9d511f8ffcd1c78d1c9"
-    "e57e23666f19ebe1732372c9cd437821a9de3e20ed793e91ed790c0c060e"
-    "edb33ed0ed79c34378ed4b06000c3e02068ff3ed79ed41ed40afed793e8f"
-    "ed79cb40c8fb18e800c3daaf100078001000b00060017800000000006801"
-    "100008006001380000001000400010000800600178000000000010011000"
-    "8000600138000000f000080060010800f000b0000000d000000110000800"
-    "7000b00000008000080010000800f000b000000020000001000108007000"
-    "b00000003a9fdcfe093008fe013804473da0c8c341003a9fdcfe093008fe"
-    "013804473da0c8c358b9"    "c57afe023e3820023e3047cdca77c1c34a76"
-)
-
-SCROLL_TARGET_FRAMES = 15  # MSX1版 (20フレーム) の 75%
-
-# 均一段階 (4, 5, 10, 20) の 771EH (6バイト): HL = stage * (20 // stages)
-_MUL_STAGE_CODE = {
-    4: bytes.fromhex("292900b70900"),   # ×5
-    5: bytes.fromhex("292900000000"),   # ×4
-    10: bytes.fromhex("290000000000"),  # ×2
-    20: bytes.fromhex("000000000000"),  # ×1
-}
-
-# 790AH〜7936H (45バイト): 開始時 VSYNC 値 (DC96H) 保存と、段階ごとの目標経過フレーム待ち
-_VSYNC_WAIT_CODE = bytes.fromhex(
-    "cd4400dde53a96dcdd6fc31976"
-    "dde1af329fdcc9"
-    "2137795a16001946cd75a73a96dcdd95f23379ed44b838f0c9"
-)
+# エリア移動時の疑似スクロール表示処理 (バンク14 7600H〜)。
+# 固定エントリ:
+#   7600H: 疑似スクロール本体 (移動方向でなければ一括転送へジャンプ)
+#   7603H: DISSCR フック (エリア移動時は画面表示を止めない)
+#   760AH: 主人公非表示フック (エリア移動時は主人公を隠さない)
+# DIX=0/DIY=0 のみを使用し、下移動は1回一括HMMM、上・左・右移動は移動量(帯幅)単位の
+# 分割HMMMで実行する。VDP完了待ちはコマンド発行直前のみに整理しCPU処理と並列化する。
+# fast_scroll=True のときはスクロール中のみ VDP R#8 bit1 (SPD) で
+# スプライト描画を一時OFFにし、標準VDP速度での転送を高速化する。
+# 段階数ごとの1段階あたり固定ウェイト (フレーム数)
+SCROLL_STAGE_WAIT = {3: 5, 4: 5, 5: 5, 10: 4, 20: 3}
 
 
-def _build_scroll_code(base_code, stages):
-    """3段階ベースの疑似スクロール処理から、指定段階数 (3/4/5/10/20) ＋ VSYNC ウェイト版を作る。"""
-    if stages not in (3, 4, 5, 10, 20):
+def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
+    """帯幅分割/一括HMMM＋完了待ち整理版の疑似スクロール処理 (7600H〜) を生成する。"""
+    if stages not in SCROLL_STAGE_WAIT:
         raise ValueError(f"未対応のスクロール段階数です: {stages}")
-    code = bytearray(base_code)
 
-    def put(address, original, replacement):
-        pos = address - 0x7600
-        assert bytes(code[pos:pos + len(original)]) == original, \
-            f"{address:04X}H の元のバイト列が想定と一致しません"
-        code[pos:pos + len(replacement)] = replacement
+    ORG = 0x7600
+    buf = bytearray()
+    labels = {}
+    fixups = []
 
-    if stages != 3:
-        cells = 20 // stages
-        dx = 16 * cells
-        dy = 8 * cells
-        sp = 8 * cells
-        splits = 22 - cells
-        put(0x7638, bytes([0x38]), bytes([sp]))
-        put(0x763D, bytes([0x03]), bytes([stages]))
-        put(0x7647, bytes([0x03]), bytes([stages]))
-        put(0x7668, bytes([0x02]), bytes([stages]))
-        put(0x76AB, bytes([0x02]), bytes([stages]))
-        put(0x776E, bytes([0x02]), bytes([stages]))
-        put(0x78FB, bytes([0x02]), bytes([stages]))
-        put(0x76AD, bytes([0x0F]), bytes([splits]))
-        put(0x771E, bytes.fromhex("292929b7ed42"), _MUL_STAGE_CODE[stages])
-        put(0x78FD, bytes([0x38]), bytes([sp]))
-        put(0x7901, bytes([0x30]), bytes([sp]))
-        table = b"".join(
-            struct.pack("<6H2B", *params) for params in (
-                (16, 176 - dy, 16, 176, 352, 176 - dy, 0, 0),
-                (0, 416 - dy, 16, 8, 352, dy, 0, 0),
-                (16, 8 + dy, 16, 8, 352, 176 - dy, 0, 0),
-                (0, 272, 16, 184 - dy, 352, dy, 0, 0),
-                (352 - dx, 8, 352, 8, 352 - dx, 176, 0, 0),
-                (320 - dx, 256, 16, 8, dx, 176, 0, 0),
-                (16 + dx, 8, 16, 8, 352 - dx, 176, 0, 0),
-                (32, 256, 368 - dx, 8, dx, 176, 0, 0),
-            )
-        )
-        code[0x7864 - 0x7600:0x7864 - 0x7600 + len(table)] = table
+    def label(name):
+        labels[name] = ORG + len(buf)
 
-    # VSYNC ウェイト処理を組み込む (入口 ENASCR / 段階末尾 A775H / 終了 RET)
-    put(0x7616, bytes.fromhex("cd4400"), bytes.fromhex("c30a79"))
-    put(0x77BB, bytes.fromhex("cd75a7"), bytes.fromhex("cd1e79"))
-    put(0x77C5, bytes.fromhex("af329fdcc9"), bytes.fromhex("c317790000"))
-    targets = bytes(
-        max(1, (SCROLL_TARGET_FRAMES * (k + 1) + stages // 2) // stages)
-        for k in range(stages)
-    )
-    code.extend(_VSYNC_WAIT_CODE)
-    code.extend(targets)
-    return bytes(code)
+    def raw(*bs):
+        buf.extend(bs)
+
+    def u16_imm(val):
+        buf.extend((val & 0xFF, (val >> 8) & 0xFF))
+
+    def abs16(op_bytes, target):
+        buf.extend(op_bytes)
+        fixups.append((len(buf), "abs16", target))
+        buf.extend((0, 0))
+
+    def rel8(op_byte, target):
+        buf.append(op_byte)
+        fixups.append((len(buf), "rel8", target))
+        buf.append(0)
+
+    # 7600H: 固定エントリ3箇所
+    abs16((0xC3,), "scroll_main")
+    label("hook_disscr")
+    abs16((0xCD,), "check_dir")
+    raw(0xC8, 0xC3); u16_imm(0x0041)
+    label("hook_hide")
+    abs16((0xCD,), "check_dir")
+    raw(0xC8, 0xC3); u16_imm(hide_hero)
+
+    # 7611H: 移動方向判定 (DC9FH が 01/02/04/08 なら Z=1)
+    label("check_dir")
+    raw(0x3A, 0x9F, 0xDC, 0xFE, 0x09); rel8(0x30, "check_dir_no")
+    raw(0xFE, 0x01); rel8(0x38, "check_dir_no")
+    raw(0x47, 0x3D, 0xA0, 0xC9)
+    label("check_dir_no")
+    raw(0xF6, 0x01, 0xC9)
+
+    # 本体
+    label("scroll_main")
+    abs16((0xCD,), "check_dir")
+    rel8(0x28, "do_scroll")
+    raw(0xC3); u16_imm(bulk_copy)
+
+    label("do_scroll")
+    raw(0xDD, 0xE5, 0xFD, 0xE5, 0xCD, 0x44, 0x00)  # PUSH IX/IY, CALL ENASCR
+    if fast_scroll:
+        # R#8 bit1 (SPD=1): スプライト描画を一時OFF (RG8SAV=FFE7H と同期)
+        raw(0x3A, 0xE7, 0xFF, 0xF6, 0x02, 0x32, 0xE7, 0xFF)
+        raw(0x47, 0x0E, 0x08, 0xCD, 0x47, 0x00)
+    # 主人公(2枚)以外の30枚を Y=C8H で隠す
+    raw(0xF3, 0x21, 0x08, 0xF3, 0x06, 0x1E)
+    label("hide_loop")
+    raw(0x36, 0xC8, 0x7D, 0xC6, 0x04, 0x6F); rel8(0x10, "hide_loop")
+    raw(0xFB)
+
+    raw(0xFD, 0x26, stages)                        # IYH = 残り段階数
+    abs16((0xDD, 0x21), "stage_table")             # IX  = 段階テーブル
+
+    label("stage_loop")
+    raw(0x3A, 0x96, 0xDC, 0xFD, 0x6F)              # IYL = この段階の開始時 VSYNC (DC96H)
+    abs16((0xCD,), "move_hero")
+    abs16((0xCD,), "do_dir_step")
+    abs16((0xCD,), "wait_target_vsync")
+    abs16((0xCD,), "wait_vdp")
+    raw(0xFB, 0xDD, 0x23, 0xDD, 0x23, 0xDD, 0x23, 0xFD, 0x25)
+    rel8(0x20, "stage_loop")
+
+    if fast_scroll:
+        # R#8 bit1 (SPD=0): スプライト描画を復帰
+        raw(0x3A, 0xE7, 0xFF, 0xE6, 0xFD, 0x32, 0xE7, 0xFF)
+        raw(0x47, 0x0E, 0x08, 0xCD, 0x47, 0x00)
+    raw(0xFD, 0xE1, 0xDD, 0xE1, 0xAF, 0x32, 0x9F, 0xDC, 0xC9)
+
+    # 主人公スプライト(2枚)を1段階分移動
+    label("move_hero")
+    raw(0xF3, 0x21, 0x00, 0xF3, 0xDD, 0x46, 0x00, 0x3A, 0x9F, 0xDC)
+    raw(0xFE, 0x02); rel8(0x28, "hero_add")
+    raw(0xFE, 0x01); rel8(0x28, "hero_sub")
+    raw(0x2C, 0xFE, 0x08); rel8(0x28, "hero_add")
+    label("hero_sub")
+    raw(0x7E, 0x90, 0x77, 0x7D, 0xC6, 0x04, 0x6F, 0x7E, 0x90, 0x77, 0xFB, 0xC9)
+    label("hero_add")
+    raw(0x7E, 0x80, 0x77, 0x7D, 0xC6, 0x04, 0x6F, 0x7E, 0x80, 0x77, 0xFB, 0xC9)
+
+    # 方向別 ずらしHMMM(1回) + 帯HMMM(1回)
+    label("do_dir_step")
+    raw(0x3A, 0x9F, 0xDC)
+    raw(0xFE, 0x02); abs16((0xCA,), "step_up")
+    raw(0xFE, 0x01); abs16((0xCA,), "step_down")
+    raw(0xFE, 0x08); abs16((0xCA,), "step_left")
+
+    # 右移動 (04H): 左ずらし(DIX=0・帯幅dx分割、左→右順) + 右端帯
+    label("step_right")
+    abs16((0x21,), "tbl_right_shift"); abs16((0xCD,), "copy_params")
+    raw(0x16, 0x08, 0x3E, 0xB0, 0xDD, 0x96, 0x00, 0x5F)  # D=8(DX/2), E=176-dy
+    label("right_loop")
+    raw(0xDD, 0x46, 0x00, 0x7B, 0xB8); rel8(0x30, "right_full")  # B=dy; rem>=dy?
+    raw(0x47)                                      # w_half = rem_half
+    label("right_full")
+    raw(0x90, 0x5F)                                # rem_half -= w_half
+    raw(0x6A, 0x26, 0x00, 0x29, 0x22, 0xAD, 0xDE)  # DX = D*2
+    raw(0x7A, 0xDD, 0x86, 0x00)                    # A = D + dy
+    raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = (D+dy)*2
+    raw(0x78, 0x87, 0x32, 0xB1, 0xDE)              # NX = w_half*2 (上位00H固定)
+    raw(0x7A, 0x80, 0x57)                          # D += w_half
+    abs16((0xCD,), "exec_hmmm")
+    raw(0x7B, 0xB7); rel8(0x20, "right_loop")      # rem_half != 0 なら継続
+    abs16((0x21,), "tbl_right_band"); abs16((0xCD,), "copy_params")
+    raw(0xDD, 0x7E, 0x00, 0x87, 0x32, 0xB1, 0xDE, 0x5F, 0x16, 0x00)
+    raw(0x21, 0x70, 0x01, 0xB7, 0xED, 0x52, 0x22, 0xAD, 0xDE)
+    raw(0xDD, 0x6E, 0x01, 0x26, 0x00, 0x29, 0x11, 0x20, 0x00, 0x19, 0x22, 0xA9, 0xDE)
+    abs16((0xC3,), "exec_hmmm")
+
+    # 上移動 (02H): 下ずらし(DIY=0・帯幅dy分割) + 上端帯
+    label("step_up")
+    abs16((0x21,), "tbl_up_shift"); abs16((0xCD,), "copy_params")
+    raw(0x3E, 0xB0, 0xDD, 0x96, 0x00)              # A = rem = 176 - dy
+    label("up_loop")
+    raw(0xDD, 0x46, 0x00, 0xB8); rel8(0x30, "up_full")  # B=dy; rem>=dy?
+    raw(0x47)                                      # h = rem (端数)
+    label("up_full")
+    raw(0x90, 0xF5, 0xC6, 0x08, 0x32, 0xAB, 0xDE)  # new_rem; SY = 8+new_rem
+    raw(0xDD, 0x86, 0x00, 0x32, 0xAF, 0xDE)        # DY = SY + dy
+    raw(0x78, 0x32, 0xB3, 0xDE)                    # NY = h
+    abs16((0xCD,), "exec_hmmm")
+    raw(0xF1, 0xB7); rel8(0x20, "up_loop")         # rem != 0 なら継続
+    abs16((0x21,), "tbl_up_band"); abs16((0xCD,), "copy_params")
+    raw(0xDD, 0x7E, 0x00, 0x32, 0xB3, 0xDE, 0xDD, 0x86, 0x01, 0x5F, 0x16, 0x00)
+    raw(0x21, 0xA0, 0x01, 0xB7, 0xED, 0x52, 0x22, 0xAB, 0xDE)
+    abs16((0xC3,), "exec_hmmm")
+
+    # 下移動 (01H): 上ずらし(DIY=0) + 下端帯
+    label("step_down")
+    abs16((0x21,), "tbl_down_shift"); abs16((0xCD,), "copy_params")
+    raw(0xDD, 0x46, 0x00)
+    raw(0x3E, 0x08, 0x80, 0x32, 0xAB, 0xDE)
+    raw(0x3E, 0xB0, 0x90, 0x32, 0xB3, 0xDE)
+    abs16((0xCD,), "exec_hmmm")
+    abs16((0x21,), "tbl_down_band"); abs16((0xCD,), "copy_params")
+    raw(0xDD, 0x46, 0x00, 0x78, 0x32, 0xB3, 0xDE)
+    raw(0x3E, 0xB8, 0x90, 0x32, 0xAF, 0xDE)
+    raw(0xDD, 0x5E, 0x01, 0x16, 0x00, 0x21, 0x10, 0x01, 0x19, 0x22, 0xAB, 0xDE)
+    abs16((0xC3,), "exec_hmmm")
+
+    # 左移動 (08H): 右ずらし(DIX=0・帯幅dx分割) + 左端帯
+    label("step_left")
+    abs16((0x21,), "tbl_left_shift"); abs16((0xCD,), "copy_params")
+    raw(0x3E, 0xB0, 0xDD, 0x96, 0x00)              # A = rem_half = 176 - dy
+    label("left_loop")
+    raw(0xDD, 0x46, 0x00, 0xB8); rel8(0x30, "left_full")  # B=dy; rem>=dy?
+    raw(0x47)                                      # w_half = rem_half
+    label("left_full")
+    raw(0x90, 0xF5, 0xC6, 0x08)                    # new_rem_half; A = 8+new_rem_half
+    raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = (8+new_rem_half)*2
+    raw(0xDD, 0x86, 0x00)                          # A = 8+new_rem_half+dy
+    raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xAD, 0xDE)  # DX = (8+new_rem_half+dy)*2
+    raw(0x78, 0x87, 0x32, 0xB1, 0xDE)              # NX = w_half*2 (上位00H固定)
+    abs16((0xCD,), "exec_hmmm")
+    raw(0xF1, 0xB7); rel8(0x20, "left_loop")       # rem_half != 0 なら継続
+    abs16((0x21,), "tbl_left_band"); abs16((0xCD,), "copy_params")
+    raw(0xDD, 0x7E, 0x00, 0x87, 0x32, 0xB1, 0xDE)
+    raw(0xDD, 0x7E, 0x00, 0xDD, 0x86, 0x01, 0x6F, 0x26, 0x00, 0x29, 0xEB)
+    raw(0x21, 0x40, 0x01, 0xB7, 0xED, 0x52, 0x22, 0xA9, 0xDE)
+    abs16((0xC3,), "exec_hmmm")
+
+    # 共通サブルーチン
+    label("copy_params")
+    raw(0x11, 0xA9, 0xDE, 0x01, 0x0E, 0x00, 0xED, 0xB0, 0xC9)
+
+    label("exec_hmmm")
+    abs16((0xCD,), "wait_vdp")
+    raw(0x21, 0xA9, 0xDE, 0x3E, 0x20, 0xED, 0x79, 0x3E, 0x91, 0xED, 0x79)
+    raw(0x0C, 0x0C, 0x06, 0x0E, 0xED, 0xB3, 0x3E, 0xD0, 0xED, 0x79, 0xFB, 0xC9)
+
+    label("wait_vdp")
+    raw(0xED, 0x4B, 0x06, 0x00, 0x0C)
+    label("wait_vdp_poll")
+    raw(0x3E, 0x02, 0x06, 0x8F, 0xF3, 0xED, 0x79, 0xED, 0x41, 0xED, 0x40)
+    raw(0xAF, 0xED, 0x79, 0x3E, 0x8F, 0xED, 0x79, 0xCB, 0x40, 0xC8, 0xFB)
+    rel8(0x18, "wait_vdp_poll")
+
+    label("wait_target_vsync")
+    raw(0xDD, 0x46, 0x02)
+    label("vsync_loop")
+    raw(0xCD, 0x75, 0xA7, 0x3A, 0x96, 0xDC, 0xFD, 0x95)
+    abs16((0xF2,), "vsync_pos")
+    raw(0xED, 0x44)
+    label("vsync_pos")
+    raw(0xB8); rel8(0x38, "vsync_loop")
+    raw(0xC9)
+
+    # ベースパラメータ表 (8×14 = 112バイト)
+    for name, params in (
+        ("tbl_up_shift",    (16, 0,   16, 0,   352, 0,   0, 0x00)),
+        ("tbl_up_band",     (0,  416, 16, 8,   352, 0,   0, 0x00)),
+        ("tbl_down_shift",  (16, 8,   16, 8,   352, 176, 0, 0x00)),
+        ("tbl_down_band",   (0,  272, 16, 184, 352, 0,   0, 0x00)),
+        ("tbl_left_shift",  (0,  8,   0,  8,   0,   176, 0, 0x00)),
+        ("tbl_left_band",   (320, 256, 16, 8,  0,   176, 0, 0x00)),
+        ("tbl_right_shift", (0,  8,   0,  8,   0,   176, 0, 0x00)),
+        ("tbl_right_band",  (32, 256, 368, 8,  0,   176, 0, 0x00)),
+    ):
+        label(name)
+        buf.extend(struct.pack("<6H2B", *params))
+
+    # 段階テーブル (3バイト×stages: dy, acc_y, delta_frames)
+    label("stage_table")
+    step_list = [7, 7, 6] if stages == 3 else [20 // stages] * stages
+    delta_target = SCROLL_STAGE_WAIT[stages]
+    acc = 0
+    for cells in step_list:
+        buf.extend((cells * 8, acc * 8, delta_target))
+        acc += cells
+
+    assert labels["hook_disscr"] == 0x7603 and labels["hook_hide"] == 0x760A
+    for pos, kind, target in fixups:
+        addr = labels[target]
+        if kind == "abs16":
+            buf[pos] = addr & 0xFF
+            buf[pos + 1] = (addr >> 8) & 0xFF
+        elif kind == "rel8":
+            rel = addr - (ORG + pos + 1)
+            assert -128 <= rel <= 127, f"相対ジャンプ範囲外: {target} ({rel})"
+            buf[pos] = rel & 0xFF
+    return bytes(buf)
 
 
-def patch_scroll(rom, stages=4):
+def patch_scroll(rom, stages=5, fast_scroll=False):
     """エリア移動時を疑似スクロール表示にする。stagesは段階数 (3/4/5/10/20)。"""
-    code = _build_scroll_code(SCROLL_CODE, stages)
+    code = _build_scroll_code(0xAFDA, 0xB958, stages, fast_scroll)
     off = 14 * BANK + (0x7600 - 0x6000)
     assert bytes(rom[off:off + len(code)]) == bytes(len(code)), \
         "バンク14の空き領域 (7600H) が想定と一致しません"
@@ -947,11 +1073,11 @@ def patch_scroll(rom, stages=4):
     off = 15 * BANK + (0xAE40 - 0xA000)
     assert bytes(rom[off:off + 3]) == bytes.fromhex("cd4100"), \
         "画面表示を止める呼び出し (AE40H) が想定と一致しません"
-    rom[off:off + 3] = bytes.fromhex("cdd478")   # CALL 78D4H (エリア移動時は止めない)
+    rom[off:off + 3] = bytes.fromhex("cd0376")   # CALL 7603H (エリア移動時は止めない)
     off = 15 * BANK + (0xAE45 - 0xA000)
     assert bytes(rom[off:off + 3]) == bytes.fromhex("cd58b9"), \
         "主人公を隠す呼び出し (AE45H) が想定と一致しません"
-    rom[off:off + 3] = bytes.fromhex("cde678")   # CALL 78E6H (エリア移動時は隠さない)
+    rom[off:off + 3] = bytes.fromhex("cd0a76")   # CALL 760AH (エリア移動時は隠さない)
     amounts = {
         3: "横112・112・96ピクセル、縦56・56・48ピクセル",
         4: "横80ピクセル×4回、縦40ピクセル×4回",
@@ -959,8 +1085,9 @@ def patch_scroll(rom, stages=4):
         10: "横32ピクセル×10回、縦16ピクセル×10回",
         20: "横16ピクセル×20回、縦8ピクセル×20回",
     }[stages]
+    extra = "\n    - スクロール中のみ VDP R#8 でスプライト描画を一時OFFにして高速化する" if fast_scroll else ""
     print("\n  [画面切り替え変更: 疑似スクロール]\n"
-          f"    - エリア移動時に画面を消さず、{stages}段階で疑似スクロール表示する ({amounts})")
+          f"    - エリア移動時に画面を消さず、{stages}段階で疑似スクロール表示する ({amounts}、1段階{SCROLL_STAGE_WAIT[stages]}フレーム){extra}")
 
 
 def patch_fade_cut(rom):
@@ -996,33 +1123,48 @@ KB_CALL_TARGET = 0xACAF
 BANK13_THRESHOLD = 0x5B6C             # バンク13の挿入位置。これ以降のアドレスを指す参照に 6 を加算する
 
 
-def run(data, fix_window=False, fade="original", scroll=0):
+def is_late_rom(rom):
+    """入力ROMが既にMSX2版後期ROMであるか判定する。"""
+    expected_kb = bytearray(LATE_KB)
+    expected_kb[2] = KB_CALL_TARGET & 0xFF
+    expected_kb[3] = KB_CALL_TARGET >> 8
+    kb_off = 15 * BANK + (KB_ENTRY - 0xA000)
+    has_late_kb = bytes(rom[kb_off:kb_off + len(expected_kb)]) == bytes(expected_kb)
+    has_credits = len(find_all(rom, b"The Space Memories", CREDITS_BANK * BANK, (CREDITS_BANK + 1) * BANK)) == 1
+    has_msg_ref = len(find_all(rom, bytes.fromhex("11f9593a01d0fe02"), 15 * BANK, 16 * BANK)) == 1
+    return has_late_kb and has_credits and has_msg_ref
+
+
+def run(data, fix_window=False, fade="original", scroll=0, fast_scroll=False):
     rom = bytearray(data)
     assert len(rom) == ROM_SIZE, "512KBのROMイメージではありません"
-    print("[msx2] パッチを適用します")
-    patch_credits(rom, CREDITS_BANK)
-    patch_wait_counters(rom, WAIT_CALL)
-    # アドレス補正 (コード挿入によって配置がずれる前に実行)
-    adjust_stream_values(rom)
-    fix_bank14_stream_msx2(rom, BANK13_THRESHOLD)
-    adjust_bank14_code_refs(rom)
-    adjust_bank13_values(rom, BANK13_THRESHOLD)
-    adjust_bank14_refs_in_bank13(rom)
-    adjust_bank15_refs(rom)
-    # メッセージ関連パッチ
-    patch_messages_conv(rom)
-    patch_messages_sys(rom)
-    patch_message_table_ref(rom)
-    # コード挿入・置換
-    patch_bank9_10_splices(rom, BEF5_CALL, BD91_CALL)
-    patch_bank13_splice(rom)
-    patch_bank15(rom, KB_ENTRY, KB_READER, KB_CALL_TARGET)
+    if is_late_rom(rom):
+        print("[msx2] 入力は既に後期ROMのため、後期ROMへの変換処理はスキップします")
+    else:
+        print("[msx2] パッチを適用します")
+        patch_credits(rom, CREDITS_BANK)
+        patch_wait_counters(rom, WAIT_CALL)
+        # アドレス補正 (コード挿入によって配置がずれる前に実行)
+        adjust_stream_values(rom)
+        fix_bank14_stream_msx2(rom, BANK13_THRESHOLD)
+        adjust_bank14_code_refs(rom)
+        adjust_bank13_values(rom, BANK13_THRESHOLD)
+        adjust_bank14_refs_in_bank13(rom)
+        adjust_bank15_refs(rom)
+        # メッセージ関連パッチ
+        patch_messages_conv(rom)
+        patch_messages_sys(rom)
+        patch_message_table_ref(rom)
+        # コード挿入・置換
+        patch_bank9_10_splices(rom, BEF5_CALL, BD91_CALL)
+        patch_bank13_splice(rom)
+        patch_bank15(rom, KB_ENTRY, KB_READER, KB_CALL_TARGET)
     if fade == "line":
         patch_fade_line(rom)
     elif fade == "cut":
         patch_fade_cut(rom)
     if scroll:
-        patch_scroll(rom, scroll)
+        patch_scroll(rom, scroll, fast_scroll)
     if fix_window:
         fix_window_bug(rom)
     return bytes(rom)
@@ -1030,18 +1172,21 @@ def run(data, fix_window=False, fade="original", scroll=0):
 
 SUMMARY = """\
 ハイドライド3 MSX2版の前期ROMを、後期ROMに変換するパッチプログラム。
+(後期ROMを入力した場合は後期ROM変換をスキップし、指定オプションのみ適用します)
 
 使い方:
-  python3 make_msx2_rev2.py 前期.ROM [出力.ROM] [オプション]
+  python3 make_msx2_rev2.py 入力.ROM [出力.ROM] [オプション]
 
 オプション:
   --rev3             --fade-line と --fix-window-bug と --scroll のすべてを有効にする
-  --scroll           エリア移動時に4段階の疑似スクロール表示にする (横80・縦40)
+  --scroll           エリア移動時に5段階の疑似スクロール表示にする (横64・縦32)
   --scroll3          エリア移動時に3段階の疑似スクロール表示にする (横112・112・96、縦56・56・48)
-  --scroll4          エリア移動時に4段階の疑似スクロール表示にする (--scroll と同じ)
-  --scroll5          エリア移動時に5段階の疑似スクロール表示にする (横64・縦32)
+  --scroll4          エリア移動時に4段階の疑似スクロール表示にする (横80・縦40)
+  --scroll5          エリア移動時に5段階の疑似スクロール表示にする (--scroll と同じ)
   --scroll10         エリア移動時に10段階の疑似スクロール表示にする (横32・縦16)
   --scroll20         エリア移動時に20段階の疑似スクロール表示にする (横16・縦8)
+  --fast-scroll      スクロール中のみスプライト描画を一時OFFにして転送を高速化する
+                     (単独指定時は既定の5段階スクロールを有効にする)
   --fade-line        画面切り替えフェードを、MSX1版と同じ8ラインごとの
                      フェードに置き換える
   --fade-cut         画面切り替えのディザフェードをカットする
@@ -1059,6 +1204,7 @@ def main(argv):
     fix_window = False
     fade = "original"
     scroll = 0
+    fast_scroll = False
     fade_opts = set()
     scroll_opts = set()
     rest = argv[1:]
@@ -1077,7 +1223,7 @@ def main(argv):
             fade = "line"
             fix_window = True
             if not scroll_opts:
-                scroll = 4
+                scroll = 5
             fade_opts.add("--rev3")
             i += 1
         elif a == "--fix-window-bug":
@@ -1088,12 +1234,17 @@ def main(argv):
             fade_opts.add(a)
             i += 1
         elif a == "--scroll":
-            scroll = 4
+            scroll = 5
             scroll_opts.add(a)
             i += 1
         elif a in ("--scroll3", "--scroll4", "--scroll5", "--scroll10", "--scroll20"):
             scroll = int(a[8:])
             scroll_opts.add(a)
+            i += 1
+        elif a == "--fast-scroll":
+            fast_scroll = True
+            if not scroll_opts and not scroll:
+                scroll = 5
             i += 1
         elif a == "--fade-cut":
             fade = "cut"
@@ -1116,7 +1267,7 @@ def main(argv):
         print(SUMMARY)
         return 1
     src = open(pos[0], "rb").read()
-    out = run(src, fix_window, fade, scroll)
+    out = run(src, fix_window, fade, scroll, fast_scroll)
     if len(pos) >= 2:
         open(pos[1], "wb").write(out)
         print(f"\n出力完了: {pos[1]}")

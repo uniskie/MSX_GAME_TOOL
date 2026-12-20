@@ -5,6 +5,8 @@
 
 入力ROM(512KB)を読み込み、MSX2版後期ロットで確認された修正点を MSX1版側の
 アドレス・サブルーチン配置に合わせて適用し、新しいファイルとして出力する。
+既に後期相当ROMが入力された場合は後期相当への変換処理をスキップし、
+指定されたオプション (--rev3 / --fix-window-bug) のみを適用する。
 入力ファイル自体は書き換えない。
 
 適用する修正内容:
@@ -706,31 +708,47 @@ PROFILES = {
 }
 
 
+def is_late_rom(rom, p):
+    """入力ROMが既に後期相当ROMであるか判定する。"""
+    expected_kb = bytearray(LATE_KB)
+    expected_kb[2] = p["kb_call_target"] & 0xFF
+    expected_kb[3] = p["kb_call_target"] >> 8
+    kb_off = 15 * BANK + (p["kb_entry"] - 0xA000)
+    has_late_kb = bytes(rom[kb_off:kb_off + len(expected_kb)]) == bytes(expected_kb)
+    cb = p["credits_bank"]
+    has_credits = len(find_all(rom, b"The Space Memories", cb * BANK, (cb + 1) * BANK)) == 1
+    has_msg_ref = len(find_all(rom, bytes.fromhex("11f9593a01d0fe02"), 15 * BANK, 16 * BANK)) == 1
+    return has_late_kb and has_credits and has_msg_ref
+
+
 def run(profile_name, data, fix_window=False):
     p = PROFILES[profile_name]
     rom = bytearray(data)
     assert len(rom) == ROM_SIZE, "512KBのROMイメージではありません"
-    print(f"[{profile_name}] パッチを適用します")
-    patch_credits(rom, p["credits_bank"])
-    patch_wait_counters(rom, p["wait_call"])
-    # アドレス補正 (コード挿入によって配置がずれる前に実行)
-    adjust_stream_values(rom)
-    if p["shift_bank15"]:
-        adjust_bank13_values(rom, p["bank13_threshold"])
-        adjust_bank14_refs_in_bank13(rom)
-        adjust_bank15_refs(rom)
+    if is_late_rom(rom, p):
+        print(f"[{profile_name}] 入力は既に後期相当ROMのため、後期相当への変換処理はスキップします")
     else:
-        fix_bank14_items_msx1(rom, p["bank13_threshold"])
-        adjust_bank13_values(rom, p["bank13_threshold"])
-    # メッセージ関連パッチ
-    patch_messages_conv(rom)
-    patch_messages_sys(rom)
-    patch_message_table_ref(rom)
-    # コード挿入・置換
-    patch_bank9_10_splices(rom, p["bef5_call"], p["bd91_call"])
-    patch_bank13_splice(rom)
-    patch_bank15(rom, p["kb_entry"], p["kb_reader"],
-                 p["kb_call_target"], p["shift_bank15"])
+        print(f"[{profile_name}] パッチを適用します")
+        patch_credits(rom, p["credits_bank"])
+        patch_wait_counters(rom, p["wait_call"])
+        # アドレス補正 (コード挿入によって配置がずれる前に実行)
+        adjust_stream_values(rom)
+        if p["shift_bank15"]:
+            adjust_bank13_values(rom, p["bank13_threshold"])
+            adjust_bank14_refs_in_bank13(rom)
+            adjust_bank15_refs(rom)
+        else:
+            fix_bank14_items_msx1(rom, p["bank13_threshold"])
+            adjust_bank13_values(rom, p["bank13_threshold"])
+        # メッセージ関連パッチ
+        patch_messages_conv(rom)
+        patch_messages_sys(rom)
+        patch_message_table_ref(rom)
+        # コード挿入・置換
+        patch_bank9_10_splices(rom, p["bef5_call"], p["bd91_call"])
+        patch_bank13_splice(rom)
+        patch_bank15(rom, p["kb_entry"], p["kb_reader"],
+                     p["kb_call_target"], p["shift_bank15"])
     if fix_window:
         fix_window_bug(rom)
     return bytes(rom)
@@ -738,6 +756,7 @@ def run(profile_name, data, fix_window=False):
 
 SUMMARY = """\
 ハイドライド3 MSX1版(前期ROM)を、MSX2後期ロット相当に改造するパッチプログラム。
+(後期相当ROMを入力した場合は後期相当への変換をスキップし、指定オプションのみ適用します)
 
 使い方:
   python3 make_msx1_rev2.py 入力.ROM [出力.ROM] [オプション]
