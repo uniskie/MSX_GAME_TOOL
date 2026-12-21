@@ -547,4 +547,5 @@ MSX2版のパレット仕様や中断・再開の制約など技術的な詳細�
   - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
   - [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_sprite_viewer.md)
   - [ビットマップビューアー説明書（MSX2 `.rom` 対応）](ReadMe_hydlide3_bitmap_viewer.md)
+  - [ハイドライド3 ビットマップ仕様 (MSX2版)（圧縮形式・展開手順・パレット詳細）](hydlide3_bitmap_details.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書（MSX1/MSX2 前期→後期ROM変換・テキスト抽出）](../HYDLIDE3_Rev2_Patch/ReadMe.md)

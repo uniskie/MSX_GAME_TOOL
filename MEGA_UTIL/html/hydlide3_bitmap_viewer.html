@@ -1346,7 +1346,7 @@ const ViewerApp = (() => {
     if (info.kind === "sheet") {
       const sd = info.sheetData;
       const modeName = info.entry.mode === "h_xor"
-        ? "水平連続 XOR"
+        ? "水平 XOR"
         : (info.entry.mode === "v_xor_2x" ? `垂直 XOR (N=${sd.nRaw}) + 横2倍` : `垂直 XOR (N=${sd.nRaw})`);
       addMeta("ROM範囲", `${hex(sd.startOffset, 6)}..${hex(sd.endOffset, 6)} (${sd.compSize.toLocaleString()} B)`);
       addMeta("位置", `${info.entry.bankLabel} ${info.entry.cpuAddr} → ${info.entry.vramDest}`);

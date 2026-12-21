@@ -6,6 +6,10 @@
   - [MSX ハイドライド3 ユーティリティー説明書（中断・再開、ディスクセーブロード、セーブデータ編集）](README_HYDLIDE3.md)
   - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
   - [ライブエディタ説明書（for openMSX）](ReadMe_hydlide3_live_editor.md)
+  - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
+  - [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_sprite_viewer.md)
+  - [ビットマップビューアー説明書（MSX2 `.rom` 対応）](ReadMe_hydlide3_bitmap_viewer.md)
+  - [ハイドライド3 ビットマップ仕様 (MSX2版)（圧縮形式・展開手順・パレット詳細）](hydlide3_bitmap_details.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ----
@@ -1059,6 +1063,8 @@ ENDING1:    DB  $00,$00, $66,$06, $56,$05, $45,$04, $34,$03, $23,$02, $12,$01, $
 - SLOT: `1`（ゲームの刺さっているスロット）
 
 で、パレット書き込みブレークポイント作成。
+
+※ OP・ED・ランチャーおよびゲーム本編固定背景の圧縮ビットマップと全パレット一覧の詳細は [ハイドライド3 ビットマップ仕様 (MSX2版)（hydlide3_bitmap_details.md）](hydlide3_bitmap_details.md) を参照してください。
 
 ## 文字列データ
 

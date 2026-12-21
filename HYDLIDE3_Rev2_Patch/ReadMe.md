@@ -10,6 +10,10 @@
 - [ハイドライド3 ツール技術詳細・解析メモ](../MEGA_UTIL/README_HYDLIDE3_Details.md)
 - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](../MEGA_UTIL/ReadMe_hydlide3_pac_editor.md)
 - [ライブエディタ説明書（for openMSX）](../MEGA_UTIL/ReadMe_hydlide3_live_editor.md)
+- [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](../MEGA_UTIL/ReadMe_hydlide3_map_viewer.md)
+- [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](../MEGA_UTIL/ReadMe_hydlide3_sprite_viewer.md)
+- [ビットマップビューアー説明書（MSX2 `.rom` 対応）](../MEGA_UTIL/ReadMe_hydlide3_bitmap_viewer.md)
+- [ハイドライド3 ビットマップ仕様 (MSX2版)（圧縮形式・展開手順・パレット詳細）](../MEGA_UTIL/hydlide3_bitmap_details.md)
 - [ハイドライド3 MSX2版 画面切り替えパッチ詳細](screen_change_mod_details.md)
 
 ## ROM
