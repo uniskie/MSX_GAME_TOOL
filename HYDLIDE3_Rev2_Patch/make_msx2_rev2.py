@@ -66,7 +66,9 @@
   疑似スクロール表示を有効にするオプションがある。既定ではどちらも
   変更しない (出力は後期ROMと一致する)。
   --fade-line を指定すると、MSX1版と同じ8ライン単位のラインフェードへ
-  置き換える (オフセット0〜7の8ループ、各ループごとに垂直帰線待ち)。
+  置き換える (オフセット0〜7の8ループ、各ループごとに経過フレーム待ち)。
+  --fade-line-wait N (1〜8、既定 4) で1ステップあたりの目標フレーム数を
+  指定できる (単独指定時は --fade-line を有効にし、--rev3 併用時は上書き)。
   --fade-cut を指定すると、ディザフェードを省略し、フェードアウトは
   一括塗りつぶし、フェードインは通常の一括転送へ置き換える。
   --scroll (および --scroll5) を指定すると、エリア移動時に暗転せず
@@ -739,35 +741,133 @@ def fix_window_bug(rom):
 # アドレスは前期ロットと同じである。フェードイン側はキー入力ルーチンより
 # 後ろにあるため、アドレスは前期ロットより 26H 前にある。
 
-# ライン単位のフェード処理 (142バイト)。使わなくなるディザフェードアウトの
-# 処理と順序表の場所 (AA4BH〜) に置く。
-#   AA4BH: フェードアウト入口 (mode=0)
-#   AA4EH: フェードイン入口 (mode=1)
-# プレイエリア (X=16〜367、Y=8〜183) について、8ラインごとに1ラインずつ
-# 処理し、オフセットを0から7まで増やして合計8ループで完了する。
-# 1ループでは22ラインを処理し、ループの終わりに垂直帰線割り込みを待つ
-# (A775H)。フェードアウトはVDPコマンドHMMVで色FFHに塗りつぶし
-# (A17AH)、フェードインは裏画面からVDPコマンドHMMMで転送する (A166H)。
-# VDPコマンドのパラメータ (SX=0、SY=256+(Y-8)、DX=16、DY=Y、NX=352、
-# NY=1、CLR=FFH、ARG=0) は、処理の末尾に置いた15バイトを
-# DEA9H〜DEB7H へ複写して設定する。
-FADE_LINE_CODE = bytes.fromhex(
-    "af18023e01dde5fde5fd6fdd21000021aeaa11a9de010f00edb0"
-    "dd7cc60857dd2e167acd92aa7ac60857dd2d20f4cd75a7"
-    "dd24dd7cfe0820e1cdb8a1fd7db7fde1dde1c8c36ba0"
-    "f532afdeaf32b0def1d60832abde3e0132acdefd7db7ca7aa1c366a1"
-    "000000011000080060010100ff0000"
-    # AABDH: メニュー等から戻るときの入口 (AF33H) の代わりの処理。
-    # フェードインする場合 (Bの最上位ビットが立っている場合) は、
-    # 裏画面へマップを描く前に、黒ラインで消すフェードアウトを行う。
-    # PUSH BC / RL B / CALL C,AA4BH / POP BC / PUSH BC / CALL AF2FH / JP AF37H
-    "c5cb10dc4baac1c5cd2fafc337af"
-    # AACBH: お店などから戻るときの入口 (AE1BH) の代わりの処理。
-    # フェードインする場合 (Bの最上位ビットが立っている場合) は、
-    # 黒ラインで消すフェードアウトを行ってから元の処理へ進む。
-    # PUSH BC / RL B / CALL C,AA4BH / POP BC / LD A,B / LD (DC9FH),A / JP AE1FH
-    "c5cb10dc4baac178329fdcc31fae"
-)
+# ラインフェードの1ステップあたりのウェイトフレーム数 (既定: 4、範囲: 1〜8)
+# MSX1版実測 (フェードイン約0.588秒≒35フレーム) に合わせ、既定は4フレーム (計32フレーム) とする。
+FADE_LINE_DEFAULT_WAIT = 4
+FADE_LINE_WAIT_MIN = 1
+FADE_LINE_WAIT_MAX = 8
+
+
+def _build_fade_line_code(wait_frames=FADE_LINE_DEFAULT_WAIT, is_late=True):
+    """8ラインごとのラインフェード処理 (AA4BH〜AAD9H、143バイト) を生成する。
+
+    各ループ開始時の VSYNC カウンタ (DC96H) を IYH へ保存し、22ライン分の
+    HMMV/HMMM 後に経過フレーム数が wait_frames (1〜8) に達するまで A775H を待つ。
+    """
+    if not (FADE_LINE_WAIT_MIN <= wait_frames <= FADE_LINE_WAIT_MAX):
+        raise ValueError(
+            f"ラインフェードのウェイトは {FADE_LINE_WAIT_MIN}〜{FADE_LINE_WAIT_MAX} の整数で指定してください: {wait_frames}"
+        )
+
+    ORG = 0xAA4B
+    buf = bytearray()
+    labels = {}
+    fixups = []
+
+    def label(name):
+        labels[name] = ORG + len(buf)
+
+    def raw(*bs):
+        buf.extend(bs)
+
+    def u16_imm(val):
+        buf.extend((val & 0xFF, (val >> 8) & 0xFF))
+
+    def abs16(op_bytes, target):
+        buf.extend(op_bytes)
+        fixups.append((len(buf), "abs16", target))
+        buf.extend((0, 0))
+
+    def rel8(op_byte, target):
+        buf.append(op_byte)
+        fixups.append((len(buf), "rel8", target))
+        buf.append(0)
+
+    # AA4BH: フェードアウト入口 (A=7AH -> A17AH: HMMV)
+    label("fade_out")
+    raw(0x3E, 0x7A)
+    rel8(0x18, "fade_common")
+    # AA4FH: フェードイン入口 (A=66H -> A166H: HMMM)
+    label("fade_in")
+    raw(0x3E, 0x66)
+
+    label("fade_common")
+    raw(0xC5, 0xDD, 0xE5, 0xFD, 0xE5, 0xFD, 0x6F)  # PUSH BC/IX/IY; LD IYL,A
+    abs16((0x21,), "init_params")                  # LD HL,init_params
+    raw(0x11, 0xA9, 0xDE, 0x01, 0x0F, 0x00, 0xED, 0xB0)  # LDIR 15B -> DEA9H
+    raw(0xDD, 0x26, 0xF8)                          # LD IXH,-8 (F8H..FFH)
+
+    # 外側ループ (IXH = F8H..FFH -> オフセット 0..7, 開始 Y = 8..15)
+    label("outer_loop")
+    raw(0xDD, 0x7C, 0xC6, 0x10, 0x57)              # LD A,IXH; ADD A,16; LD D,A
+    raw(0x3A, 0x96, 0xDC, 0xFD, 0x67)              # LD A,(DC96H); LD IYH,A
+
+    # 内側ループ (22ライン: Y = 8+off, 16+off, ..., 176+off)
+    label("inner_loop")
+    abs16((0xCD,), "do_line")                      # CALL do_line
+    raw(0x7A, 0xC6, 0x08, 0x57, 0xFE, 0xB8)        # D += 8; CP 184
+    rel8(0x38, "inner_loop")                       # JR C,inner_loop
+
+    # 経過フレーム数が wait_frames に達するまで A775H を待つ
+    label("wait_loop")
+    raw(0xCD, 0x75, 0xA7)                          # CALL A775H
+    raw(0x3A, 0x96, 0xDC, 0xFD, 0x94)              # LD A,(DC96H); SUB IYH
+    abs16((0xF2,), "vsync_pos")                    # JP P,vsync_pos
+    raw(0xED, 0x44)                                # NEG
+    label("vsync_pos")
+    raw(0xFE, wait_frames)                         # CP wait_frames
+    rel8(0x38, "wait_loop")                        # JR C,wait_loop
+
+    raw(0xDD, 0x24)                                # INC IXH
+    rel8(0x20, "outer_loop")                       # JR NZ,outer_loop
+
+    # 終了処理
+    raw(0xCD, 0xB8, 0xA1)                          # CALL A1B8H (VDPコマンド完了待ち)
+    raw(0xFD, 0x7D, 0xFE, 0x7A)                    # LD A,IYL; CP 7AH
+    raw(0xFD, 0xE1, 0xDD, 0xE1, 0xC1)              # POP IY/IX/BC
+    raw(0xC8, 0xC3, 0x6B, 0xA0)                    # RET Z (フェードアウト) / JP A06BH (フェードイン)
+
+    # 1ライン転送サブルーチン (D = Y: 8..183)
+    label("do_line")
+    raw(0x6A, 0x26, 0x00, 0x22, 0xAF, 0xDE)        # DY = (00H, D)
+    raw(0x01, 0xF8, 0x00, 0x09, 0x22, 0xAB, 0xDE)  # SY = DY + 248 (= 256 + D - 8)
+    raw(0xFD, 0x7D, 0x6F, 0x26, 0xA1, 0xE9)        # HL = (A1H, IYL); JP (HL)
+
+    # 初期パラメータ 15バイト (SX=0, SY=256, DX=16, DY=8, NX=352, NY=1, CLR=FFH, ARG=0)
+    label("init_params")
+    raw(0x00, 0x00, 0x00, 0x01, 0x10, 0x00, 0x08, 0x00,
+        0x60, 0x01, 0x01, 0x00, 0xFF, 0x00, 0x00)
+
+    # AAC2H: メニュー等からの復帰フック (bit7=1 なら黒ラインフェードアウトを挿入)
+    label("hook_menu")
+    raw(0xCB, 0x78)                                # BIT 7,B
+    abs16((0xC4,), "fade_out")                     # CALL NZ,AA4BH (BCは保存される)
+    raw(0xC5, 0xCD)                                # PUSH BC; CALL draw_back
+    u16_imm(0xAF2F if is_late else 0xAF55)
+    raw(0xC3)                                      # JP resume_menu
+    u16_imm(0xAF37 if is_late else 0xAF5D)
+
+    # AACEH: 店・施設からの復帰フック (bit7=1 なら黒ラインフェードアウトを挿入)
+    label("hook_shop")
+    raw(0xCB, 0x78)                                # BIT 7,B
+    abs16((0xC4,), "fade_out")                     # CALL NZ,AA4BH (BCは保存される)
+    raw(0x78, 0x32, 0x9F, 0xDC, 0xC3)              # LD A,B; LD (DC9FH),A; JP resume_shop
+    u16_imm(0xAE1F if is_late else 0xAE45)
+
+    for pos, kind, target in fixups:
+        addr = labels[target]
+        if kind == "abs16":
+            buf[pos] = addr & 0xFF
+            buf[pos + 1] = (addr >> 8) & 0xFF
+        elif kind == "rel8":
+            rel = addr - (ORG + pos + 1)
+            assert -128 <= rel <= 127, f"相対ジャンプ範囲外: {target} ({rel})"
+            buf[pos] = rel & 0xFF
+
+    assert labels["fade_out"] == 0xAA4B and labels["fade_in"] == 0xAA4F
+    assert labels["hook_menu"] == 0xAAC2 and labels["hook_shop"] == 0xAACE
+    assert len(buf) == 143
+    return bytes(buf)
 # AA4BH〜にある元のディザフェードアウトの処理と順序表の先頭 (142バイト)
 FADE_LINE_ORIGINAL = bytes.fromhex(
     "f33a07004f0cafed793eaded79fb21a2aa0640c57e23e56fe60767ad"
@@ -779,35 +879,36 @@ FADE_LINE_ORIGINAL = bytes.fromhex(
 )
 
 
-def patch_fade_line(rom):
+def patch_fade_line(rom, wait_frames=FADE_LINE_DEFAULT_WAIT):
     """ディザフェードを、MSX1版と同じ8ラインごとのフェードに置き換える。"""
+    code = _build_fade_line_code(wait_frames, is_late=True)
     base = 15 * BANK
     off = base + (0xAA4B - 0xA000)
     assert bytes(rom[off:off + len(FADE_LINE_ORIGINAL)]) == FADE_LINE_ORIGINAL, \
         "ディザフェードアウトの処理 (AA4BH) が想定と一致しません"
-    rom[off:off + len(FADE_LINE_CODE)] = FADE_LINE_CODE
+    rom[off:off + len(code)] = code
     # フェードイン側は、裏画面への描画が終わった直後 (AF4DH) から
-    # フェードイン入口 (AA4EH) へ跳ぶ。元の64段階の転送は行わない。
+    # フェードイン入口 (AA4FH) へ跳ぶ。元の64段階の転送は行わない。
     off = base + (0xAF4D - 0xA000)
     assert bytes(rom[off:off + 3]) == bytes.fromhex("d9e5d5"), \
         "ディザフェードインの転送入口 (AF4DH) が想定と一致しません"
-    rom[off:off + 3] = bytes.fromhex("c34eaa")   # JP AA4EH
+    rom[off:off + 3] = bytes.fromhex("c34faa")   # JP AA4FH
     # メニュー等から戻るときの入口 (AF33H) から、黒ラインで消す
-    # フェードアウトを挟む処理 (AABDH) へ跳ぶ。
+    # フェードアウトを挟む処理 (AAC2H) へ跳ぶ。
     off = base + (0xAF33 - 0xA000)
     assert bytes(rom[off:off + 4]) == bytes.fromhex("c5cd2faf"), \
         "マップ再描画の入口 (AF33H) が想定と一致しません"
-    rom[off:off + 4] = bytes.fromhex("c3bdaa00")   # JP AABDH / NOP
+    rom[off:off + 4] = bytes.fromhex("c3c2aa00")   # JP AAC2H / NOP
     # お店などから戻るときの入口 (AE1BH) から、黒ラインで消す
-    # フェードアウトを挟む処理 (AACBH) へ跳ぶ。
+    # フェードアウトを挟む処理 (AACEH) へ跳ぶ。
     off = base + (0xAE1B - 0xA000)
     assert bytes(rom[off:off + 4]) == bytes.fromhex("78329fdc"), \
         "お店などから戻る入口 (AE1BH) が想定と一致しません"
-    rom[off:off + 4] = bytes.fromhex("c3cbaa00")   # JP AACBH / NOP
+    rom[off:off + 4] = bytes.fromhex("c3ceaa00")   # JP AACEH / NOP
     print("\n  [フェード変更: 8ラインごとのフェード]\n"
           "    - ディザフェードを、8ラインごとに1ラインずつ塗りつぶし・転送し、\n"
           "      オフセットを0から7まで増やす8ループのフェードに置き換える\n"
-          "    - 1ループごとに垂直帰線割り込みを待つ")
+          f"    - 1ループ{wait_frames}フレーム (計{wait_frames * 8}フレーム) になるよう垂直帰線割り込みで調整する")
 
 
 # エリア移動時の疑似スクロール表示処理 (バンク14 7600H〜)。
@@ -1135,7 +1236,8 @@ def is_late_rom(rom):
     return has_late_kb and has_credits and has_msg_ref
 
 
-def run(data, fix_window=False, fade="original", scroll=0, fast_scroll=False):
+def run(data, fix_window=False, fade="original", scroll=0, fast_scroll=False,
+        fade_wait=FADE_LINE_DEFAULT_WAIT):
     rom = bytearray(data)
     assert len(rom) == ROM_SIZE, "512KBのROMイメージではありません"
     if is_late_rom(rom):
@@ -1160,7 +1262,7 @@ def run(data, fix_window=False, fade="original", scroll=0, fast_scroll=False):
         patch_bank13_splice(rom)
         patch_bank15(rom, KB_ENTRY, KB_READER, KB_CALL_TARGET)
     if fade == "line":
-        patch_fade_line(rom)
+        patch_fade_line(rom, fade_wait)
     elif fade == "cut":
         patch_fade_cut(rom)
     if scroll:
@@ -1188,7 +1290,9 @@ SUMMARY = """\
   --fast-scroll      スクロール中のみスプライト描画を一時OFFにして転送を高速化する
                      (単独指定時は既定の5段階スクロールを有効にする)
   --fade-line        画面切り替えフェードを、MSX1版と同じ8ラインごとの
-                     フェードに置き換える
+                     フェードに置き換える (既定: 1ステップ4フレーム)
+  --fade-line-wait N ラインフェードの1ステップあたりのウェイトフレーム数を
+                     1〜8 の整数で指定する (単独指定時は --fade-line 有効化)
   --fade-cut         画面切り替えのディザフェードをカットする
   --fix-window-bug   足元イベントのウィンドウが画面左端にはみ出すバグを修正する
   --verify 後期.ROM  出力を後期ROMと比較する
@@ -1203,6 +1307,7 @@ def main(argv):
     verify_path = None
     fix_window = False
     fade = "original"
+    fade_wait = FADE_LINE_DEFAULT_WAIT
     scroll = 0
     fast_scroll = False
     fade_opts = set()
@@ -1233,6 +1338,27 @@ def main(argv):
             fade = "line"
             fade_opts.add(a)
             i += 1
+        elif a == "--fade-line-wait" or a.startswith("--fade-line-wait="):
+            if a == "--fade-line-wait":
+                if i + 1 >= len(rest):
+                    print("エラー: --fade-line-wait にフレーム数が指定されていません")
+                    print(SUMMARY)
+                    return 1
+                val_str = rest[i + 1]
+                i += 2
+            else:
+                val_str = a.split("=", 1)[1]
+                i += 1
+            try:
+                fade_wait = int(val_str)
+            except ValueError:
+                print(f"エラー: --fade-line-wait には整数を指定してください: {val_str}")
+                return 1
+            if not (FADE_LINE_WAIT_MIN <= fade_wait <= FADE_LINE_WAIT_MAX):
+                print(f"エラー: --fade-line-wait は {FADE_LINE_WAIT_MIN}〜{FADE_LINE_WAIT_MAX} の範囲で指定してください: {fade_wait}")
+                return 1
+            fade = "line"
+            fade_opts.add("--fade-line-wait")
         elif a == "--scroll":
             scroll = 5
             scroll_opts.add(a)
@@ -1257,8 +1383,8 @@ def main(argv):
         else:
             pos.append(a)
             i += 1
-    if ("--fade-line" in fade_opts or "--rev3" in fade_opts) and "--fade-cut" in fade_opts:
-        print("エラー: --fade-cut は --fade-line / --rev3 と同時に指定できません")
+    if ("--fade-line" in fade_opts or "--fade-line-wait" in fade_opts or "--rev3" in fade_opts) and "--fade-cut" in fade_opts:
+        print("エラー: --fade-cut は --fade-line / --fade-line-wait / --rev3 と同時に指定できません")
         return 1
     if len(scroll_opts) > 1:
         print("エラー: スクロール段階数オプションは複数同時に指定できません")
@@ -1267,7 +1393,7 @@ def main(argv):
         print(SUMMARY)
         return 1
     src = open(pos[0], "rb").read()
-    out = run(src, fix_window, fade, scroll, fast_scroll)
+    out = run(src, fix_window, fade, scroll, fast_scroll, fade_wait)
     if len(pos) >= 2:
         open(pos[1], "wb").write(out)
         print(f"\n出力完了: {pos[1]}")
