@@ -23,7 +23,7 @@
     python3 hydlide3_screen_patch.py HYD3MSX2.ROM --scroll20                 # ラインフェード＋20段階の疑似スクロール
     python3 hydlide3_screen_patch.py HYD3MSX2.ROM --fast-scroll              # スクロール中のみスプライト描画OFFで高速化 (単独時は5段階)
     python3 hydlide3_screen_patch.py HYD3MSX2.ROM --scroll --h-strip         # 左右スクロールのみ短冊分割転送にする
-    python3 hydlide3_screen_patch.py HYD3MSX2.ROM out.ROM --dither-cut --scroll --force
+    python3 hydlide3_screen_patch.py HYD3MSX2.ROM out.ROM --dither-cut --scroll
 
 前期ROMと後期ROMでは変更箇所のアドレスが異なるため、
 元のバイト列から対象ROMを自動判別してパッチを適用する。
@@ -682,8 +682,6 @@ def main() -> int:
     transfer_mode.add_argument("--h-strip", action="store_true",
                                help="左右スクロールのずらし転送のみ短冊分割 HMMM にする (単独指定時は5段階スクロールを有効化)")
     parser.add_argument("-o", "--output", help="出力ファイル名（第2位置引数の互換オプション）")
-    parser.add_argument("--force", action="store_true",
-                        help="出力先が既にあっても上書きする")
     args = parser.parse_args(_reorder_argv(sys.argv[1:]))
 
     if args.output_file and args.output:
@@ -764,10 +762,6 @@ def main() -> int:
         dst = src.with_name(src.stem + suffix + src.suffix)
     if dst.resolve() == src.resolve():
         print("エラー: 出力先に元のROMと同じファイルは指定できません。", file=sys.stderr)
-        return 1
-    if dst.exists() and not args.force:
-        print(f"エラー: {dst} は既にあります。上書きする場合は --force を付けてください。",
-              file=sys.stderr)
         return 1
     dst.write_bytes(data)
     print(f"書き出しました: {dst}")

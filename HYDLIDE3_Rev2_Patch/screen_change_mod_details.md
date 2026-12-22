@@ -257,7 +257,6 @@ python3 make_msx2_rev2.py HYD3MSX2.ROM HYD3MSX2_REV3_W2.ROM --rev3 --fade-line-w
 | `--bulk-scroll`             | 左右スクロールのずらし転送も一括 `HMMM` にする（デフォルト、単独指定時は5段階スクロールを有効化、`--h-strip` と併用不可） |
 | `--h-strip`                 | 左右スクロールのずらし転送のみ短冊分割 `HMMM` にする（単独指定時は5段階スクロールを有効化、`--bulk-scroll` と併用不可）   |
 | `-o FILE` / `--output FILE` | 出力ファイル名を指定（第2位置引数の互換オプション。同時指定は不可）                                                       |
-| `--force`                   | 出力先ファイルが既に存在していても上書きする（省略時は既存ファイルがあると停止）                                          |
 
 出力ファイル名（第2位置引数・`-o`）を省略した場合は、元ファイル名末尾へ以下の順にサフィックスが自動付与されます。
 
@@ -276,7 +275,7 @@ python3 hydlide3_screen_patch.py HYD3MSX2.ROM --scroll20
 python3 hydlide3_screen_patch.py HYD3MSX2.ROM --scroll --fast-scroll
 python3 hydlide3_screen_patch.py HYD3MSX2.ROM --scroll --h-strip
 python3 hydlide3_screen_patch.py HYD3MSX2.ROM --dither-cut
-python3 hydlide3_screen_patch.py HYD3MSX2.ROM HYD3MSX2_CUT_SCROLL.ROM --dither-cut --scroll --force
+python3 hydlide3_screen_patch.py HYD3MSX2.ROM HYD3MSX2_CUT_SCROLL.ROM --dither-cut --scroll
 ```
 
 スクロール段階数の目安としては、通常速度（実機・標準VDP速度）では `--rev3` 既定の5段階でだいたい MSX1版と同じスクロール時間になります（もう少し速い動作が欲しい場合は `--scroll3` や `--scroll4`）。openMSX の `Emulate VDP command timing` が `Broken`（`cmdtiming broken`）や 1chipMSX カスタムファームウェア OCM-PLD の高速 VRAM 間転送モードで遊ぶ場合は、MSX1版に最も近い動作でコマンド発行負荷も最小になる **`--scroll20`**（既定の全4方向一括、`--bulk-scroll` はデフォルトのため省略可）がお勧めです（`--rev3` との組み合わせ例：`python3 make_msx2_rev2.py HYD3MSX2.ROM HYD3MSX2_REV3_S20.ROM --rev3 --scroll20`）。
