@@ -925,7 +925,7 @@ def patch_fade_line(rom, wait_frames=FADE_LINE_DEFAULT_WAIT):
 SCROLL_STAGE_WAIT = {3: 5, 4: 5, 5: 5, 10: 4, 20: 3}
 
 
-def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False, h_strip=False):
+def _build_scroll_code(bulk_copy, hide_hero, spot_mask, stages, fast_scroll=False, h_strip=False):
     """帯幅分割/一括HMMM＋完了待ち整理版の疑似スクロール処理 (7600H〜) を生成する。"""
     if stages not in SCROLL_STAGE_WAIT:
         raise ValueError(f"未対応のスクロール段階数です: {stages}")
@@ -980,6 +980,9 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False, h_strip=
 
     label("do_scroll")
     raw(0xDD, 0xE5, 0xFD, 0xE5, 0xCD, 0x44, 0x00)  # PUSH IX/IY, CALL ENASCR
+    # 暗闇マップ時の円形スポットマスクを裏画面へ適用し、座標キャッシュを更新
+    raw(0x21, 0x00, 0x00, 0x22, 0xBF, 0xDC)        # LD HL,0000H; LD (DCBFH),HL
+    raw(0xED, 0x4B, 0xA5, 0xD0, 0xCD); u16_imm(spot_mask)  # LD BC,(D0A5H); CALL spot_mask
     if fast_scroll:
         # R#8 bit1 (SPD=1): スプライト描画を一時OFF (RG8SAV=FFE7H と同期)
         raw(0x3A, 0xE7, 0xFF, 0xF6, 0x02, 0x32, 0xE7, 0xFF)
@@ -1205,7 +1208,7 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False, h_strip=
 
 def patch_scroll(rom, stages=5, fast_scroll=False, h_strip=False):
     """エリア移動時を疑似スクロール表示にする。stagesは段階数 (3/4/5/10/20)。"""
-    code = _build_scroll_code(0xAFDA, 0xB958, stages, fast_scroll, h_strip)
+    code = _build_scroll_code(0xAFDA, 0xB958, 0xB109, stages, fast_scroll, h_strip)
     off = 14 * BANK + (0x7600 - 0x6000)
     assert bytes(rom[off:off + len(code)]) == bytes(len(code)), \
         "バンク14の空き領域 (7600H) が想定と一致しません"
@@ -1459,9 +1462,6 @@ def main(argv):
         return 1
     if len(scroll_opts) > 1:
         print("エラー: スクロール段階数オプションは複数同時に指定できません")
-        return 1
-    if len(transfer_opts) > 1:
-        print("エラー: --bulk-scroll と --h-strip は同時に指定できません")
         return 1
     if len(transfer_opts) > 1:
         print("エラー: --bulk-scroll と --h-strip は同時に指定できません")
