@@ -916,6 +916,7 @@ def patch_fade_line(rom, wait_frames=FADE_LINE_DEFAULT_WAIT):
 #   7600H: 疑似スクロール本体 (移動方向でなければ一括転送へジャンプ)
 #   7603H: DISSCR フック (エリア移動時は画面表示を止めない)
 #   760AH: 主人公非表示フック (エリア移動時は主人公を隠さない)
+# 4bpp(SCREEN7)での逆順転送(DIX=1/DIY=1)の制約・互換環境差・ラスタ逆行を避けるため
 # DIX=0/DIY=0 のみを使用し、下移動は1回一括HMMM、上・左・右移動は移動量(帯幅)単位の
 # 分割HMMMで実行する。VDP完了待ちはコマンド発行直前のみに整理しCPU処理と並列化する。
 # fast_scroll=True のときはスクロール中のみ VDP R#8 bit1 (SPD) で
@@ -924,10 +925,11 @@ def patch_fade_line(rom, wait_frames=FADE_LINE_DEFAULT_WAIT):
 SCROLL_STAGE_WAIT = {3: 5, 4: 5, 5: 5, 10: 4, 20: 3}
 
 
-def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
+def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False, h_strip=False):
     """帯幅分割/一括HMMM＋完了待ち整理版の疑似スクロール処理 (7600H〜) を生成する。"""
     if stages not in SCROLL_STAGE_WAIT:
         raise ValueError(f"未対応のスクロール段階数です: {stages}")
+    use_lr_split = (not h_strip) and (stages != 20)
 
     ORG = 0x7600
     buf = bytearray()
@@ -993,7 +995,11 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
 
     label("stage_loop")
     raw(0x3A, 0x96, 0xDC, 0xFD, 0x6F)              # IYL = この段階の開始時 VSYNC (DC96H)
-    abs16((0xCD,), "move_hero")
+    if not use_lr_split:
+        abs16((0xCD,), "move_hero")                # h_strip時または20段階時は全方向とも転送前に移動
+    else:
+        raw(0x3A, 0x9F, 0xDC, 0xE6, 0x03)          # A = (DC9FH) & 03H (上下なら NZ)
+        abs16((0xC4,), "move_hero")                # 上下は転送前、左右はdo_lr_split内で移動
     abs16((0xCD,), "do_dir_step")
     abs16((0xCD,), "wait_target_vsync")
     abs16((0xCD,), "wait_vdp")
@@ -1004,6 +1010,10 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
         # R#8 bit1 (SPD=0): スプライト描画を復帰
         raw(0x3A, 0xE7, 0xFF, 0xE6, 0xFD, 0x32, 0xE7, 0xFF)
         raw(0x47, 0x0E, 0x08, 0xCD, 0x47, 0x00)
+    # 完了後に R#45 を 00H へ戻す (ゲーム本体への影響防止)
+    raw(0xED, 0x4B, 0x06, 0x00, 0x0C)              # LD BC,(0006H); INC C -> C=99H
+    raw(0xF3, 0xAF, 0xED, 0x79)                    # DI; XOR A; OUT (C),A
+    raw(0x3E, 0xAD, 0xED, 0x79, 0xFB)              # LD A,ADH; OUT (C),A; EI
     raw(0xFD, 0xE1, 0xDD, 0xE1, 0xAF, 0x32, 0x9F, 0xDC, 0xC9)
 
     # 主人公スプライト(2枚)を1段階分移動
@@ -1024,41 +1034,44 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
     raw(0xFE, 0x01); abs16((0xCA,), "step_down")
     raw(0xFE, 0x08); abs16((0xCA,), "step_left")
 
-    # 右移動 (04H): 左ずらし(DIX=0・帯幅dx分割、左→右順) + 右端帯
+    # 右移動 (04H): 左ずらし(DIX=0; 既定は一括HMMM、h_strip時は帯幅dx分割・左→右順) + 右端帯
     label("step_right")
     abs16((0x21,), "tbl_right_shift"); abs16((0xCD,), "copy_params")
-    raw(0x16, 0x08, 0x3E, 0xB0, 0xDD, 0x96, 0x00, 0x5F)  # D=8(DX/2), E=176-dy
-    label("right_loop")
-    raw(0xDD, 0x46, 0x00, 0x7B, 0xB8); rel8(0x30, "right_full")  # B=dy; rem>=dy?
-    raw(0x47)                                      # w_half = rem_half
-    label("right_full")
-    raw(0x90, 0x5F)                                # rem_half -= w_half
-    raw(0x6A, 0x26, 0x00, 0x29, 0x22, 0xAD, 0xDE)  # DX = D*2
-    raw(0x7A, 0xDD, 0x86, 0x00)                    # A = D + dy
-    raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = (D+dy)*2
-    raw(0x78, 0x87, 0x32, 0xB1, 0xDE)              # NX = w_half*2 (上位00H固定)
-    raw(0x7A, 0x80, 0x57)                          # D += w_half
-    abs16((0xCD,), "exec_hmmm")
-    raw(0x7B, 0xB7); rel8(0x20, "right_loop")      # rem_half != 0 なら継続
+    if not h_strip:
+        raw(0x21, 0x10, 0x00, 0x22, 0xAD, 0xDE)        # DX = 16
+        raw(0xDD, 0x7E, 0x00, 0xC6, 0x08)              # A = 8 + dy
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = 16 + dx
+        raw(0x3E, 0xB0, 0xDD, 0x96, 0x00)              # A = 176 - dy
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xB1, 0xDE)  # NX = 352 - dx
+        abs16((0xCD,), "do_lr_split" if use_lr_split else "exec_hmmm")
+    else:
+        raw(0x16, 0x08, 0x3E, 0xB0, 0xDD, 0x96, 0x00, 0x5F)  # D=8(DX/2), E=176-dy
+        label("right_loop")
+        raw(0xDD, 0x46, 0x00, 0x7B, 0xB8); rel8(0x30, "right_full")  # B=dy; rem>=dy?
+        raw(0x47)                                      # w_half = rem_half
+        label("right_full")
+        raw(0x90, 0x5F)                                # rem_half -= w_half
+        raw(0x6A, 0x26, 0x00, 0x29, 0x22, 0xAD, 0xDE)  # DX = D*2
+        raw(0x7A, 0xDD, 0x86, 0x00)                    # A = D + dy
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = (D+dy)*2
+        raw(0x78, 0x87, 0x32, 0xB1, 0xDE)              # NX = w_half*2 (上位00H固定)
+        raw(0x7A, 0x80, 0x57)                          # D += w_half
+        abs16((0xCD,), "exec_hmmm")
+        raw(0x7B, 0xB7); rel8(0x20, "right_loop")      # rem_half != 0 なら継続
     abs16((0x21,), "tbl_right_band"); abs16((0xCD,), "copy_params")
     raw(0xDD, 0x7E, 0x00, 0x87, 0x32, 0xB1, 0xDE, 0x5F, 0x16, 0x00)
     raw(0x21, 0x70, 0x01, 0xB7, 0xED, 0x52, 0x22, 0xAD, 0xDE)
     raw(0xDD, 0x6E, 0x01, 0x26, 0x00, 0x29, 0x11, 0x20, 0x00, 0x19, 0x22, 0xA9, 0xDE)
     abs16((0xC3,), "exec_hmmm")
 
-    # 上移動 (02H): 下ずらし(DIY=0・帯幅dy分割) + 上端帯
+    # 上移動 (02H): 下ずらし(DIY=1一括HMMM) + 上端帯
     label("step_up")
     abs16((0x21,), "tbl_up_shift"); abs16((0xCD,), "copy_params")
-    raw(0x3E, 0xB0, 0xDD, 0x96, 0x00)              # A = rem = 176 - dy
-    label("up_loop")
-    raw(0xDD, 0x46, 0x00, 0xB8); rel8(0x30, "up_full")  # B=dy; rem>=dy?
-    raw(0x47)                                      # h = rem (端数)
-    label("up_full")
-    raw(0x90, 0xF5, 0xC6, 0x08, 0x32, 0xAB, 0xDE)  # new_rem; SY = 8+new_rem
-    raw(0xDD, 0x86, 0x00, 0x32, 0xAF, 0xDE)        # DY = SY + dy
-    raw(0x78, 0x32, 0xB3, 0xDE)                    # NY = h
+    raw(0x3E, 0xB7, 0x32, 0xAF, 0xDE)              # DY = 183
+    raw(0xDD, 0x46, 0x00, 0x90, 0x32, 0xAB, 0xDE)  # SY = 183 - dy
+    raw(0x3E, 0xB0, 0x90, 0x32, 0xB3, 0xDE)        # NY = 176 - dy
+    raw(0x3E, 0x08, 0x32, 0xB6, 0xDE)              # ARG = 08H (DIY=1)
     abs16((0xCD,), "exec_hmmm")
-    raw(0xF1, 0xB7); rel8(0x20, "up_loop")         # rem != 0 なら継続
     abs16((0x21,), "tbl_up_band"); abs16((0xCD,), "copy_params")
     raw(0xDD, 0x7E, 0x00, 0x32, 0xB3, 0xDE, 0xDD, 0x86, 0x01, 0x5F, 0x16, 0x00)
     raw(0x21, 0xA0, 0x01, 0xB7, 0xED, 0x52, 0x22, 0xAB, 0xDE)
@@ -1077,26 +1090,53 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
     raw(0xDD, 0x5E, 0x01, 0x16, 0x00, 0x21, 0x10, 0x01, 0x19, 0x22, 0xAB, 0xDE)
     abs16((0xC3,), "exec_hmmm")
 
-    # 左移動 (08H): 右ずらし(DIX=0・帯幅dx分割) + 左端帯
+    # 左移動 (08H): 右ずらし(既定はDIX=1一括HMMM、h_strip時はDIX=0帯幅dx分割・右→左順) + 左端帯
     label("step_left")
     abs16((0x21,), "tbl_left_shift"); abs16((0xCD,), "copy_params")
-    raw(0x3E, 0xB0, 0xDD, 0x96, 0x00)              # A = rem_half = 176 - dy
-    label("left_loop")
-    raw(0xDD, 0x46, 0x00, 0xB8); rel8(0x30, "left_full")  # B=dy; rem>=dy?
-    raw(0x47)                                      # w_half = rem_half
-    label("left_full")
-    raw(0x90, 0xF5, 0xC6, 0x08)                    # new_rem_half; A = 8+new_rem_half
-    raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = (8+new_rem_half)*2
-    raw(0xDD, 0x86, 0x00)                          # A = 8+new_rem_half+dy
-    raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xAD, 0xDE)  # DX = (8+new_rem_half+dy)*2
-    raw(0x78, 0x87, 0x32, 0xB1, 0xDE)              # NX = w_half*2 (上位00H固定)
-    abs16((0xCD,), "exec_hmmm")
-    raw(0xF1, 0xB7); rel8(0x20, "left_loop")       # rem_half != 0 なら継続
+    if not h_strip:
+        raw(0x21, 0x6E, 0x01, 0x22, 0xAD, 0xDE)        # DX = 366 (右端バイト183)
+        raw(0xDD, 0x46, 0x00, 0x3E, 0xB7, 0x90)        # A = 183 - dy
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = 366 - dx
+        raw(0x3E, 0xB0, 0x90)                          # A = 176 - dy
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xB1, 0xDE)  # NX = 352 - dx
+        raw(0x3E, 0x04, 0x32, 0xB6, 0xDE)              # ARG = 04H (DIX=1)
+        abs16((0xCD,), "do_lr_split" if use_lr_split else "exec_hmmm")
+    else:
+        raw(0x3E, 0xB0, 0xDD, 0x96, 0x00)              # A = rem_half = 176 - dy
+        label("left_loop")
+        raw(0xDD, 0x46, 0x00, 0xB8); rel8(0x30, "left_full")  # B=dy; rem>=dy?
+        raw(0x47)                                      # w_half = rem_half
+        label("left_full")
+        raw(0x90, 0xF5, 0xC6, 0x08)                    # new_rem_half; A = 8+new_rem_half
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xA9, 0xDE)  # SX = (8+new_rem_half)*2
+        raw(0xDD, 0x86, 0x00)                          # A = 8+new_rem_half+dy
+        raw(0x6F, 0x26, 0x00, 0x29, 0x22, 0xAD, 0xDE)  # DX = (8+new_rem_half+dy)*2
+        raw(0x78, 0x87, 0x32, 0xB1, 0xDE)              # NX = w_half*2 (上位00H固定)
+        abs16((0xCD,), "exec_hmmm")
+        raw(0xF1, 0xB7); rel8(0x20, "left_loop")       # rem_half != 0 なら継続
     abs16((0x21,), "tbl_left_band"); abs16((0xCD,), "copy_params")
     raw(0xDD, 0x7E, 0x00, 0x87, 0x32, 0xB1, 0xDE)
     raw(0xDD, 0x7E, 0x00, 0xDD, 0x86, 0x01, 0x6F, 0x26, 0x00, 0x29, 0xEB)
     raw(0x21, 0x40, 0x01, 0xB7, 0xED, 0x52, 0x22, 0xA9, 0xDE)
     abs16((0xC3,), "exec_hmmm")
+
+    # 左右一括HMMMを主人公の縦中央(F300H+1, 8..168)で上下2分割し、上半分完了後に主人公を移動
+    if use_lr_split:
+        label("do_lr_split")
+        raw(0x3A, 0x00, 0xF3, 0xFE, 0xA8); rel8(0x38, "split_hi_ok")
+        raw(0x3E, 0xA7)
+        label("split_hi_ok")
+        raw(0x3C, 0xFE, 0x08); rel8(0x30, "split_lo_ok")
+        raw(0x3E, 0x08)
+        label("split_lo_ok")
+        raw(0x5F, 0xC6, 0x08, 0x57)                    # E = h1, D = 8 + h1
+        raw(0x7B, 0x32, 0xB3, 0xDE)                    # NY = h1
+        abs16((0xCD,), "exec_hmmm")                    # 上半分開始
+        abs16((0xCD,), "wait_vdp")                     # 上半分完了待ち (DE保持, DI)
+        abs16((0xCD,), "move_hero")                    # 主人公移動 (DE保持, EI)
+        raw(0x7A, 0x32, 0xAB, 0xDE, 0x32, 0xAF, 0xDE)  # SY = DY = 8 + h1
+        raw(0x3E, 0xB0, 0x93, 0x32, 0xB3, 0xDE)        # NY = 176 - h1
+        abs16((0xC3,), "exec_hmmm")                    # 下半分開始して戻る
 
     # 共通サブルーチン
     label("copy_params")
@@ -1116,8 +1156,11 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
 
     label("wait_target_vsync")
     raw(0xDD, 0x46, 0x02)
+    rel8(0x18, "vsync_check")
     label("vsync_loop")
-    raw(0xCD, 0x75, 0xA7, 0x3A, 0x96, 0xDC, 0xFD, 0x95)
+    raw(0xCD, 0x75, 0xA7)
+    label("vsync_check")
+    raw(0x3A, 0x96, 0xDC, 0xFD, 0x95)
     abs16((0xF2,), "vsync_pos")
     raw(0xED, 0x44)
     label("vsync_pos")
@@ -1160,9 +1203,9 @@ def _build_scroll_code(bulk_copy, hide_hero, stages, fast_scroll=False):
     return bytes(buf)
 
 
-def patch_scroll(rom, stages=5, fast_scroll=False):
+def patch_scroll(rom, stages=5, fast_scroll=False, h_strip=False):
     """エリア移動時を疑似スクロール表示にする。stagesは段階数 (3/4/5/10/20)。"""
-    code = _build_scroll_code(0xAFDA, 0xB958, stages, fast_scroll)
+    code = _build_scroll_code(0xAFDA, 0xB958, stages, fast_scroll, h_strip)
     off = 14 * BANK + (0x7600 - 0x6000)
     assert bytes(rom[off:off + len(code)]) == bytes(len(code)), \
         "バンク14の空き領域 (7600H) が想定と一致しません"
@@ -1179,6 +1222,14 @@ def patch_scroll(rom, stages=5, fast_scroll=False):
     assert bytes(rom[off:off + 3]) == bytes.fromhex("cd58b9"), \
         "主人公を隠す呼び出し (AE45H) が想定と一致しません"
     rom[off:off + 3] = bytes.fromhex("cd0a76")   # CALL 760AH (エリア移動時は隠さない)
+    r45_orig = bytes.fromhex("AFED793EADED79")
+    r45_skip = bytes.fromhex("18050000000000")
+    for addr in (0xA613, 0xB80D):
+        poff = 15 * BANK + (addr - 0xA000)
+        assert bytes(rom[poff:poff + 7]) == r45_orig, (
+            f"R#45 リセット処理 ({addr:04X}H) が想定と一致しません"
+        )
+        rom[poff:poff + 7] = r45_skip
     amounts = {
         3: "横112・112・96ピクセル、縦56・56・48ピクセル",
         4: "横80ピクセル×4回、縦40ピクセル×4回",
@@ -1186,7 +1237,9 @@ def patch_scroll(rom, stages=5, fast_scroll=False):
         10: "横32ピクセル×10回、縦16ピクセル×10回",
         20: "横16ピクセル×20回、縦8ピクセル×20回",
     }[stages]
-    extra = "\n    - スクロール中のみ VDP R#8 でスプライト描画を一時OFFにして高速化する" if fast_scroll else ""
+    extra = "\n    - 左右スクロールのずらし転送のみ短冊分割 HMMM を使用する" if h_strip else ""
+    if fast_scroll:
+        extra += "\n    - スクロール中のみ VDP R#8 でスプライト描画を一時OFFにして高速化する"
     print("\n  [画面切り替え変更: 疑似スクロール]\n"
           f"    - エリア移動時に画面を消さず、{stages}段階で疑似スクロール表示する ({amounts}、1段階{SCROLL_STAGE_WAIT[stages]}フレーム){extra}")
 
@@ -1237,7 +1290,7 @@ def is_late_rom(rom):
 
 
 def run(data, fix_window=False, fade="original", scroll=0, fast_scroll=False,
-        fade_wait=FADE_LINE_DEFAULT_WAIT):
+        fade_wait=FADE_LINE_DEFAULT_WAIT, h_strip=False):
     rom = bytearray(data)
     assert len(rom) == ROM_SIZE, "512KBのROMイメージではありません"
     if is_late_rom(rom):
@@ -1266,7 +1319,7 @@ def run(data, fix_window=False, fade="original", scroll=0, fast_scroll=False,
     elif fade == "cut":
         patch_fade_cut(rom)
     if scroll:
-        patch_scroll(rom, scroll, fast_scroll)
+        patch_scroll(rom, scroll, fast_scroll, h_strip)
     if fix_window:
         fix_window_bug(rom)
     return bytes(rom)
@@ -1289,6 +1342,10 @@ SUMMARY = """\
   --scroll20         エリア移動時に20段階の疑似スクロール表示にする (横16・縦8)
   --fast-scroll      スクロール中のみスプライト描画を一時OFFにして転送を高速化する
                      (単独指定時は既定の5段階スクロールを有効にする)
+  --bulk-scroll      左右スクロールのずらし転送も一括 HMMM にする（デフォルト、
+                     単独指定時は既定の5段階スクロールを有効にする）
+  --h-strip          左右スクロールのずらし転送のみ短冊分割 HMMM にする
+                     (単独指定時は既定の5段階スクロールを有効にする)
   --fade-line        画面切り替えフェードを、MSX1版と同じ8ラインごとの
                      フェードに置き換える (既定: 1ステップ4フレーム)
   --fade-line-wait N ラインフェードの1ステップあたりのウェイトフレーム数を
@@ -1310,6 +1367,8 @@ def main(argv):
     fade_wait = FADE_LINE_DEFAULT_WAIT
     scroll = 0
     fast_scroll = False
+    h_strip = False
+    transfer_opts = set()
     fade_opts = set()
     scroll_opts = set()
     rest = argv[1:]
@@ -1372,6 +1431,18 @@ def main(argv):
             if not scroll_opts and not scroll:
                 scroll = 5
             i += 1
+        elif a == "--bulk-scroll":
+            h_strip = False
+            transfer_opts.add(a)
+            if not scroll_opts and not scroll:
+                scroll = 5
+            i += 1
+        elif a == "--h-strip":
+            h_strip = True
+            transfer_opts.add(a)
+            if not scroll_opts and not scroll:
+                scroll = 5
+            i += 1
         elif a == "--fade-cut":
             fade = "cut"
             fade_opts.add(a)
@@ -1389,11 +1460,17 @@ def main(argv):
     if len(scroll_opts) > 1:
         print("エラー: スクロール段階数オプションは複数同時に指定できません")
         return 1
+    if len(transfer_opts) > 1:
+        print("エラー: --bulk-scroll と --h-strip は同時に指定できません")
+        return 1
+    if len(transfer_opts) > 1:
+        print("エラー: --bulk-scroll と --h-strip は同時に指定できません")
+        return 1
     if not pos:
         print(SUMMARY)
         return 1
     src = open(pos[0], "rb").read()
-    out = run(src, fix_window, fade, scroll, fast_scroll, fade_wait)
+    out = run(src, fix_window, fade, scroll, fast_scroll, fade_wait, h_strip)
     if len(pos) >= 2:
         open(pos[1], "wb").write(out)
         print(f"\n出力完了: {pos[1]}")

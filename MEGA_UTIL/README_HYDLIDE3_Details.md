@@ -25,7 +25,7 @@
 
 | ファイル名     | 対応ファイル     | 種別           | 役割・内容                                                                                                                                                                        |
 | :------------- | :--------------- | :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HYDLIDE3.ASC` | `HYDLIDE3.BAS`   | BASIC ソース   | 起動・ROM 認識・メニュー操作・ファイル入出力・MSX1 風パレット切替などツール本体の UI 処理                                                                                         |
+| `HYDLIDE3.ASC` | `HYDLIDE3.BAS`   | BASIC ソース   | 起動（OCM-PLD 高速 VRAM 転送モード有効化を含む）・ROM 認識・メニュー操作・ファイル入出力・MSX1 風パレット切替などツール本体の UI 処理                                             |
 | `HYD3CHAR.ASC` | `HYD3CHAR.BAS`   | BASIC ソース   | キャラクターセーブデータ（`$C000`–`$C3FF`）の編集ツール本体（終了時にチェックサム更新・`HYDLIDE3.BAS` 再起動）                                                                   |
 | `HYDLIDE3.ASM` | `HYDLIDE3.BIN`   | ASM 本体       | マシン語ユーティリティ本体（`$A000` 配置。ROM 検出、Bank 識別ハッシュ、裏 RAM 入替、VRAM 退避・ディスク I/O、PAC 連携、強制キャンプ、チェックサム計算、turbo R CPU 切替保護など） |
 | `HYD3-EXP.ASM` | `HYD3-EXP.BIN`   | ASM 本体       | ゲーム中常駐の拡張割り込みプログラム（`$F975` 配置。`IM 2` による `[STOP]` 拡張ポーズ、PSG/CAPS 退避復帰、BASIC 復帰、リセット、ED 強制起動、turbo R CPU 切替）                   |
@@ -438,6 +438,17 @@ Space Compass____ Space Suit_______ Amulet of DM.____ Holy water_______
 ----
 
 ## HYDLIDE3.BAS / HYD3-EXP.ASM プログラム詳細解説
+
+### HYDLIDE3.BAS：OCM-PLD 高速 VRAM 転送モード有効化
+
+`HYDLIDE3.ASC` の起動直後（30 行目）で、Switched I/O ポートを操作して OCM-PLD（1chipMSX カスタムファームウェア v2.4 以降）の高速 VRAM 転送モード（Smart Command `$1C`: `Set VDP Speed Fast Mode (V9958 only)`）を有効化しています。
+
+```basic
+30 OUT &H40,&HD4:OUT&H41,&H1C:OUT &H40,0'OCM-PLD Fast BitBlt VDPCMD
+```
+
+- ポート `$40` へ OCM-PLD の機器 ID `$D4` を書き込み、ポート `$41` へ Smart Command `$1C` を送信した後、ポート `$40` へ `0` を書き戻して選択を解除します。
+- OCM-PLD 以外の MSX 本体やエミュレータでは ID `$D4` に応答しないため、動作に影響しません。
 
 ## HYDLIDE3.ASM
 

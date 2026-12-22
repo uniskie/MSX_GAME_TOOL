@@ -70,25 +70,34 @@ python .\make_msx2_rev2.py "HYD3MSX2.ROM" "HYD3MSX2_REV2.ROM"
 
 ### スクロール段階数の調整（MSX2版・環境別カスタマイズ）
 
-MSX2版の `--rev3` は通常速度（実機・標準VDP速度）向けに5段階スクロールを既定としていますが、環境や好みに応じて他の `--scroll*` オプションを併用するとスクロール段階数を上書きできます。
+MSX2版の `--rev3` は通常速度（実機・標準VDP速度）向けの設定を既定としています。高速転送環境では `--scroll20` の追加指定をお勧めします。
 
-- **通常速度（実機・標準VDP速度）**：`--rev3` 既定の5段階（`--scroll` / `--scroll5`）がお勧めです（だいたい MSX1版と同じスクロール時間になります）。もう少し速い切り替えを優先したい場合は `--scroll3` や `--scroll4` を追加できます。
-- **実機・標準VDP速度でさらに転送自体を高速化したい場合**：`--fast-scroll` を併用すると、スクロール中のみ VDP `R#8` でスプライト描画を一時 OFF にして転送速度を引き上げられます（スクロール中のみ主人公スプライトが一時非表示になります。単独指定時は既定の5段階スクロールを有効にします）。
-- **高速転送環境（openMSX の `Emulate VDP command timing` を `Broken` にした高速転送モード／`cmdtiming broken` など）**：MSX1版に最も近い動作になる **20段階（`--scroll20`）** がお勧めです。MSX1版と比べた体感速度の目安は次のとおりです。
-  - `--scroll20` 追加指定（60フレーム）：MSX1版に最も近い動作（お勧め）
-  - `--scroll10` 追加指定（40フレーム）：約1.5倍速
-  - 既定の5段階のまま（25フレーム）：約2倍速
-- **ラインフェードの速度調整**：`--fade-line-wait N`（1〜8、既定 `4`＝計32フレーム）を併用すると、ラインフェードの1ステップあたりのウェイトフレーム数を変更できます（既定の `4` は MSX1版実測に近いテンポです）。
+- **通常速度（実機・標準VDP速度）**：`--rev3` のデフォルト（5段階スクロール）がお勧めです。
+- **高速転送環境（openMSX / OCM-PLD）**：openMSX の高速転送モード（`Emulate VDP command timing` を `Broken`／`cmdtiming broken`）や 1chipMSX カスタムファームウェア OCM-PLD の高速 VRAM 転送モードでは、MSX1版に最も近い動作になる **`--scroll20`** の追加指定がお勧めです。
+
+※ スクロール段階数・ラインフェード速度・転送速度優先モード（`--fast-scroll`）・左右短冊分割（`--h-strip`）など細かい調整も可能です。詳しくは [ハイドライド3 MSX2版 画面切り替えパッチ詳細](screen_change_mod_details.md) を参照してください。
 
 ```text
-python .\make_msx2_rev2.py "HYD3MSX2.ROM" "HYD3MSX2_REV3_FAST.ROM" --rev3 --fast-scroll
+python .\make_msx2_rev2.py "HYD3MSX2.ROM" "HYD3MSX2_REV3.ROM" --rev3
 python .\make_msx2_rev2.py "HYD3MSX2.ROM" "HYD3MSX2_REV3_S20.ROM" --rev3 --scroll20
-python .\make_msx2_rev2.py "HYD3MSX2.ROM" "HYD3MSX2_REV3_W2.ROM" --rev3 --fade-line-wait 2
 ```
 
 ![openMSX の VDP コマンド速度設定（Emulate VDP command timing）](vdp_cmd_option.png)
 
 openMSX のコンソールから設定する場合は、メインウィンドウで `F10` キー（macOS は `Cmd+L`）を押してコンソールを開き、`set cmdtiming broken` を実行します（実機相当へ戻す場合は `set cmdtiming real`、設定を保存する場合は `save_settings`）。
+
+#### OCM-PLD の高速 VRAM 転送モードの設定方法
+
+1chipMSX カスタムファームウェア OCM-PLD（v2.4 以降）で高速 VRAM 転送モード（Smart Command `$1C`: `Set VDP Speed Fast Mode (V9958 only)`）を有効にする場合、openMSX の高速転送モードと同じく **`--scroll20`** が推奨です。切り替え方法は次の3通りです。
+
+1. **DOS**：[kdl Index!](https://gnogni.altervista.org/) 配布の OCM-PLD Pack に含まれる `utils/setsmart.com` で実行します（`setsmart /1c` または `setsmart -1c`）。
+2. **BASIC**：Switched I/O ポート `$40`（OCM-PLD ID `$D4`）・`$41`（Smart Command ID `$1C`）を操作します。
+   ```text
+   OUT &H40,&HD4:OUT &H41,&H1C:OUT &H40,0
+   ```
+3. **Sofarun**：対象ソフトの `settings` から、`OCM settings` の `VDP speed: Fast`、`ROM settings` の `Pref. device: OCM` / `ROM type: ASCII8` を指定します。
+
+![Sofarun での OCM-PLD 高速 VRAM 転送モード設定](ocm-pld_fast-bitblt_on_sofarun.png)
 
 ### おまけ：ゲームテキスト取り出しスクリプト
 
@@ -446,9 +455,9 @@ python .\make_msx2_rev2.py "HYD3MSX2.ROM" "HYD3MSX2_REV2_FIX.ROM" --fix-window-b
 エリア移動時の疑似スクロール表示では、裏画面へのマップ描画後、表示画面を移動方向と逆へずらす `HMMM` と、空いた側へ裏画面から新エリアの帯を転送する `HMMM` を繰り返します。段階数は `--scroll`（`--rev3` 既定、`--scroll5` と同一）で5段階（横64・縦32ピクセル）、`--scroll3` で3段階（横112・112・96 / 縦56・56・48）、`--scroll4` で4段階（横80・縦40）、`--scroll10` で10段階（横32・縦16）、`--scroll20` で20段階（横16・縦8）を選べます。各段階では垂直帰線割り込みを待ち、段階数ごとの固定フレームウェイト（**3・4・5段階＝5フレーム／段階、10段階＝4フレーム／段階、20段階＝3フレーム／段階**。高速転送時の合計はそれぞれ15・20・25・40・60フレーム）を入れます（通常速度で既に目標を超過している場合は追加待ちしません）。
 
 - 通常速度（実機・標準VDP速度）：`--rev3` 既定の5段階（`--scroll` / `--scroll5`）がお勧めです（だいたい MSX1版と同じスクロール時間になります）。より速い切り替えを優先したい場合は `--scroll3` や `--scroll4` を追加できます。
-- 高速転送環境（openMSX の `Emulate VDP command timing` が `Broken`／`cmdtiming broken` の場合など）：MSX1版に最も近い動作になる **`--scroll20`** がお勧めです（`--scroll10` は約1.5倍速、既定の5段階は約2倍速になります）。
+- 高速転送環境（openMSX / OCM-PLD）：`cmdtiming broken` や OCM-PLD の高速 VRAM 転送モードでは、MSX1版に最も近い動作になる **`--scroll20`** がお勧めです（`--scroll10` は約1.5倍速、既定の5段階は約2倍速になります）。
 
-ずらし転送は `DIX=0, DIY=0` のみを使用し、下移動はラスタ走査と同じ上から下への1回一括 `HMMM`、上・左・右移動は移動量（帯幅）単位の分割 `HMMM`（左は右→左、右は左→右の対称順）で転送してコマンド発行回数の削減と見た目の自然さを両立しています。VDP 完了待ちはコマンド発行直前のみに整理して CPU 処理や VSYNC 待ちと並列実行し、VDP コマンドの書き込み中のみ割り込みを禁止します。スクロール中は主人公のスプライトのみを表示して各段階の転送前に移動させ、敵などの他スプライトは隠したままにします（`--fast-scroll` 指定時はスクロール中のみ VDP `R#8` でスプライト描画自体を一時 OFF にして転送を高速化します）。処理本体はバンク14の空き領域（`7600H`〜）へ配置し、エリア移動時の画面表示停止・主人公非表示・画面転送の呼び出し（`AE40H`→`7603H`、`AE45H`→`760AH`、`AE4BH`→`7600H`）を差し替えて実行します。
+ずらし転送は全4方向とも `HMMM` の一括転送（左=`DIX=1`、上=`DIY=1`、下・右=`DIX=0, DIY=0`）を基本とし、転送中の `R#45` 上書き回避や完了待ちの並列化によって BGM・タイマを止めずに動作します。スクロール中は主人公のスプライトのみを表示して移動させ、敵などの他スプライトは隠したままにします（`--fast-scroll` 指定時はスクロール中のみ VDP `R#8` でスプライト描画自体を一時 OFF にして転送を高速化します）。細かな転送方式の切り替えオプションや内部仕様は [ハイドライド3 MSX2版 画面切り替えパッチ詳細](screen_change_mod_details.md) を参照してください。処理本体はバンク14の空き領域（`7600H`〜）へ配置し、エリア移動時の画面表示停止・主人公非表示・画面転送の呼び出し（`AE40H`→`7603H`、`AE45H`→`760AH`、`AE4BH`→`7600H`）を差し替えて実行します。
 
 フェードアウト側はキー入力ルーチン（`AC7EH`）より前にあるため、変更箇所のアドレスは前期ロットと同じです。フェードイン側はキー入力ルーチンより後ろにあるため、変更箇所のアドレスは前期ロットより `26H` 前にあります。フェードの変更は、後期ロットへの変換が終わった後の配置に対して行います。
 
