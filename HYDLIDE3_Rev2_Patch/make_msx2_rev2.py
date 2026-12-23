@@ -81,6 +81,9 @@
   --fast-scroll を追加指定すると、スクロール中のみ VDP R#8 で
   スプライト描画を一時OFFにして標準VDP速度での転送を高速化する
   (単独指定時は既定の5段階スクロールを有効にする)。
+  --bulk-scroll (既定) は左右スクロールも一括HMMM、--h-strip は左右のみ
+  短冊分割HMMMにする (いずれも単独指定時は既定の5段階スクロールを有効にし、
+  同時指定は不可)。
   --rev3 は --fade-line / --fix-window-bug / --scroll をまとめて有効にする
   (他の --scroll* オプションを併用するとスクロール段階数を上書きする)。
   フェードと疑似スクロールは独立に指定でき、後期ロット変換後の配置に対して適用する。
@@ -881,7 +884,7 @@ def _build_fade_line_code(wait_frames=FADE_LINE_DEFAULT_WAIT, is_late=True):
     assert labels["hook_menu"] == 0xAAC2 and labels["hook_shop"] == 0xAACE
     assert len(buf) == 143
     return bytes(buf)
-# AA4BH〜にある元のディザフェードアウトの処理と順序表の先頭 (142バイト)
+# AA4BH〜にある元のディザフェードアウトの処理と順序表の先頭 (143バイト)
 FADE_LINE_ORIGINAL = bytes.fromhex(
     "f33a07004f0cafed793eaded79fb21a2aa0640c57e23e56fe60767ad"
     "0f0f0f6f110808190616c50616f37ce6c00707ed793e8eed79ed697c"
@@ -929,9 +932,11 @@ def patch_fade_line(rom, wait_frames=FADE_LINE_DEFAULT_WAIT):
 #   7600H: 疑似スクロール本体 (移動方向でなければ一括転送へジャンプ)
 #   7603H: DISSCR フック (エリア移動時は画面表示を止めない)
 #   760AH: 主人公非表示フック (エリア移動時は主人公を隠さない)
-# 4bpp(SCREEN7)での逆順転送(DIX=1/DIY=1)の制約・互換環境差・ラスタ逆行を避けるため
-# DIX=0/DIY=0 のみを使用し、下移動は1回一括HMMM、上・左・右移動は移動量(帯幅)単位の
-# 分割HMMMで実行する。VDP完了待ちはコマンド発行直前のみに整理しCPU処理と並列化する。
+# 既定 (h_strip=False) では全4方向とも一括HMMM (下=DIY=0、上=DIY=1、右=DIX=0、左=DIX=1)
+# を使用し、3・4・5・10段階の左右移動のみ主人公の縦中央で上下2分割して位置を同期する。
+# h_strip=True 指定時のみ左右移動を DIX=0 の帯幅分割HMMMへ切り替える。
+# 転送中の方向反転を防ぐため本体側 R#45=00H リセット (A613H, B80DH/B833H) を省略し、
+# 全段階完了後に R#45=00H へ戻す。VDP完了待ちはコマンド発行直前のみに整理し並列化する。
 # fast_scroll=True のときはスクロール中のみ VDP R#8 bit1 (SPD) で
 # スプライト描画を一時OFFにし、標準VDP速度での転送を高速化する。
 # 段階数ごとの1段階あたり固定ウェイト (フレーム数)
