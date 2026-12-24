@@ -10,6 +10,7 @@ MSX1版 / MSX2版『ハイドライド3』の ROM イメージファイル（512
   - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
   - [ライブエディタ説明書（for openMSX）](ReadMe_hydlide3_live_editor.md)
   - [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_sprite_viewer.md)
+  - [ビットマップビューアー説明書（MSX2 `.rom` 対応）](ReadMe_hydlide3_bitmap_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ## 特徴

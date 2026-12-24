@@ -9,6 +9,7 @@ openMSX 上で動作している MSX1版 / MSX2版『ハイドライド3』の R
   - [PACセーブデータエディタ説明書（`.pac` / `.HD3` 対応）](ReadMe_hydlide3_pac_editor.md)
   - [マップビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_map_viewer.md)
   - [スプライトビューアー説明書（MSX1/MSX2 `.rom` 対応）](ReadMe_hydlide3_sprite_viewer.md)
+  - [ビットマップビューアー説明書（MSX2 `.rom` 対応）](ReadMe_hydlide3_bitmap_viewer.md)
   - [ハイドライド3 後期ロット解析 & パッチツール説明書](../HYDLIDE3_Rev2_Patch/ReadMe.md)
 
 ## ファイル構成
