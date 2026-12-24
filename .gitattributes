@@ -8,6 +8,8 @@
 *.BOF	binary
 *.bas	binary
 *.BAS	binary
+*.asc   sjis-crlf
+*.ASC   sjis-crlf
 #*.bas	sjis-crlf
 *.asm	sjis-crlf
 *.ASM	sjis-crlf
