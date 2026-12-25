@@ -2783,7 +2783,7 @@ class BgAndMaskCache extends BgBankDecoder {
 }
 
 /* ============================================================================
- * ビューアー固有 2. 状態管理・選択ヘルパー・描画・アニメ制御
+ * ビューアー固有 2. アプリケーション状態
  * ============================================================================ */
 
 const state = {
@@ -2835,135 +2835,98 @@ const state = {
   slots: []
 };
 
-function getCatLabel(cat) {
-  if (cat === "all") return "すべて";
-  return (HYD3_SPRITE_DB.categorySchemas[cat] && HYD3_SPRITE_DB.categorySchemas[cat].label) || cat;
-}
+/* ============================================================================
+ * ビューアー固有 3. 一覧シート描画・カーソル・スクロール追従 (SpriteSheetView)
+ * ============================================================================ */
 
-function getCurrentPalette() {
-  if (!state.bgCache) return [];
-  return state.bgCache.getSpritePalette(state.msx2GfxGroup, state.msx2TimeKey);
-}
+const SpriteSheetView = {
+  SPR_SCALE: 2, // 一覧上は実機16×16を2倍(32×32)描画
 
-function getCurrentPalKey() {
-  if (!state.profile) return "";
-  return (state.profile.version === "MSX1")
-    ? `msx1:${state.msx1PalMode}`
-    : `msx2:${state.msx2GfxGroup}:${state.msx2TimeKey}`;
-}
+  getAvailWidth() {
+    const vp = $("viewport");
+    const rawW = (vp && vp.clientWidth > 0) ? (vp.clientWidth - 22) : 540;
+    const zoomFactor = Number(state.zoom) || 1;
+    return Math.max(220, Math.floor(rawW / zoomFactor));
+  },
 
-function getSelectedEntry() {
-  if (!state.catalog) return null;
-  return state.catalog.getByUid(state.selectedUid) || state.catalog.entries[0] || null;
-}
+  buildLayout() {
+    const entries = state.catalog.getCategoryList(state.cat);
+    const slots = [];
+    const headers = [];
+    const pad = 4;
+    const gapX = 2;
+    const labelH = state.ovLabel ? 12 : 0;
+    const gapY = state.ovLabel ? 14 : 3;
+    const maxWidth = this.getAvailWidth();
 
-function clampFrameIdx(entry, frameIdx) {
-  if (!entry || entry.frames.length === 0) return 0;
-  return Math.max(0, Math.min(entry.frames.length - 1, frameIdx));
-}
-
-function getSelectedFrame(entry) {
-  if (!entry) return null;
-  return entry.frames[clampFrameIdx(entry, state.selectedFrameIdx)];
-}
-
-function findSelectedSlotIndex() {
-  let idx = state.slots.findIndex(
-    s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx
-  );
-  if (idx < 0) idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid);
-  return idx;
-}
-
-function findSelectedSlot() {
-  const idx = findSelectedSlotIndex();
-  return idx >= 0 ? state.slots[idx] : null;
-}
-
-function setSelection(entry, frameIdx, { syncPose = true } = {}) {
-  if (!entry) return false;
-  const nextIdx = clampFrameIdx(entry, frameIdx);
-  const changed = (state.selectedUid !== entry.uid) || (state.selectedFrameIdx !== nextIdx);
-  state.selectedUid = entry.uid;
-  state.selectedFrameIdx = nextIdx;
-  if (syncPose) syncDirAndPoseFromFrame(entry, nextIdx);
-  return changed;
-}
-
-function paintBgRect(ctx, x, y, w, h, bgMode) {
-  if (bgMode === "black") {
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(x, y, w, h);
-  } else if (bgMode === "gray") {
-    ctx.fillStyle = "#5a6270";
-    ctx.fillRect(x, y, w, h);
-  } else if (bgMode === "green") {
-    ctx.fillStyle = "#186828";
-    ctx.fillRect(x, y, w, h);
-  } else {
-    const isLight = (bgMode === "checker-light");
-    const cOdd = isLight ? "#4e5668" : "#242838";
-    const cEven = isLight ? "#626c82" : "#383e54";
-    const step = 8;
-    for (let yy = 0; yy < h; yy += step) {
-      for (let xx = 0; xx < w; xx += step) {
-        const odd = (((xx / step) + (yy / step)) & 1) !== 0;
-        ctx.fillStyle = odd ? cOdd : cEven;
-        ctx.fillRect(x + xx, y + yy, Math.min(step, w - xx), Math.min(step, h - yy));
+    if (state.layoutMode === "rep") {
+      const groups = (state.cat === "all") ? HYD3_SPRITE_DB.categoryOrder : [state.cat];
+      let curY = pad;
+      let maxRight = pad + 160;
+      for (const gCat of groups) {
+        const list = state.catalog.getCategoryList(gCat);
+        if (list.length === 0) continue;
+        if (state.cat === "all") {
+          headers.push({ text: `[${SpriteAppCtrl.getCatLabel(gCat)}] (${list.length}種)`, x: pad, y: curY });
+          curY += 14;
+        }
+        let curX = pad;
+        let rowMaxH = 0;
+        for (const ent of list) {
+          const sw = ent.w * this.SPR_SCALE;
+          const sh = ent.h * this.SPR_SCALE;
+          const cellW = sw + 2;
+          if (curX > pad && curX + cellW + pad > maxWidth) {
+            curX = pad;
+            curY += rowMaxH + gapY;
+            rowMaxH = 0;
+          }
+          slots.push({
+            entry: ent,
+            frameIdx: ent.repFrameIdx ?? 0,
+            x: curX + 1,
+            y: curY,
+            w: sw,
+            h: sh,
+            boxX: curX,
+            boxY: curY,
+            boxW: cellW,
+            boxH: sh,
+            label: ent.hexId
+          });
+          if (sh > rowMaxH) rowMaxH = sh;
+          if (curX + cellW + pad > maxRight) maxRight = curX + cellW + pad;
+          curX += cellW + gapX;
+        }
+        curY += rowMaxH + gapY + 2;
       }
+      return { width: Math.max(maxWidth, maxRight), height: Math.max(120, curY), slots, headers };
     }
-  }
-}
 
-const offMaskCompCanvas = document.createElement("canvas");
-const offMaskSprCanvas = document.createElement("canvas");
-
-/* ---------- 一覧シート描画 ---------- */
-
-const SHEET_SPR_SCALE = 2; // 一覧上は実機16×16を2倍(32×32)描画
-
-function getSheetAvailWidth() {
-  const vp = $("viewport");
-  const rawW = (vp && vp.clientWidth > 0) ? (vp.clientWidth - 22) : 540;
-  const zoomFactor = Number(state.zoom) || 1;
-  return Math.max(220, Math.floor(rawW / zoomFactor));
-}
-
-function buildSheetLayout() {
-  const entries = state.catalog.getCategoryList(state.cat);
-  const slots = [];
-  const headers = [];
-  const pad = 4;
-  const gapX = 2;
-  const labelH = state.ovLabel ? 12 : 0;
-  const gapY = state.ovLabel ? 14 : 3;
-  const maxWidth = getSheetAvailWidth();
-
-  if (state.layoutMode === "rep") {
-    const groups = (state.cat === "all") ? HYD3_SPRITE_DB.categoryOrder : [state.cat];
     let curY = pad;
-    let maxRight = pad + 160;
-    for (const gCat of groups) {
-      const list = state.catalog.getCategoryList(gCat);
-      if (list.length === 0) continue;
-      if (state.cat === "all") {
-        headers.push({ text: `[${getCatLabel(gCat)}] (${list.length}種)`, x: pad, y: curY });
-        curY += 14;
+    let maxRight = Math.max(260, maxWidth);
+    const labelColW = 96;
+    for (const ent of entries) {
+      if (state.cat === "all" && ent.id === 0 && ent.cat !== "player") {
+        curY += 4;
       }
-      let curX = pad;
-      let rowMaxH = 0;
-      for (const ent of list) {
-        const sw = ent.w * SHEET_SPR_SCALE;
-        const sh = ent.h * SHEET_SPR_SCALE;
-        const cellW = sw + 2;
-        if (curX > pad && curX + cellW + pad > maxWidth) {
-          curX = pad;
-          curY += rowMaxH + gapY;
-          rowMaxH = 0;
+      const sw = ent.w * this.SPR_SCALE;
+      const sh = ent.h * this.SPR_SCALE;
+      const cellW = sw + 2;
+      headers.push({
+        text: `${ent.hexId} ${ent.shortName}`,
+        x: pad,
+        y: curY + Math.floor((sh - 11) / 2)
+      });
+      let curX = pad + labelColW;
+      for (let f = 0; f < ent.frames.length; f++) {
+        if (curX > pad + labelColW && curX + cellW + pad > maxWidth) {
+          curX = pad + labelColW;
+          curY += sh + gapY;
         }
         slots.push({
           entry: ent,
-          frameIdx: ent.repFrameIdx ?? 0,
+          frameIdx: f,
           x: curX + 1,
           y: curY,
           w: sw,
@@ -2972,1258 +2935,186 @@ function buildSheetLayout() {
           boxY: curY,
           boxW: cellW,
           boxH: sh,
-          label: ent.hexId
+          label: ent.frames[f].shortLabel
         });
-        if (sh > rowMaxH) rowMaxH = sh;
         if (curX + cellW + pad > maxRight) maxRight = curX + cellW + pad;
         curX += cellW + gapX;
       }
-      curY += rowMaxH + gapY + 2;
+      curY += sh + gapY + (labelH ? 0 : 1);
     }
-    return { width: Math.max(maxWidth, maxRight), height: Math.max(120, curY), slots, headers };
-  }
+    return { width: maxRight, height: Math.max(120, curY), slots, headers };
+  },
 
-  let curY = pad;
-  let maxRight = Math.max(260, maxWidth);
-  const labelColW = 96;
-  for (const ent of entries) {
-    if (state.cat === "all" && ent.id === 0 && ent.cat !== "player") {
-      curY += 4;
+  render() {
+    if (!state.rom || !state.catalog) return;
+
+    const layout = this.buildLayout();
+    state.slots = layout.slots;
+
+    const canvas = $("sheetCanvas");
+    if (canvas.width !== layout.width || canvas.height !== layout.height) {
+      canvas.width = layout.width;
+      canvas.height = layout.height;
     }
-    const sw = ent.w * SHEET_SPR_SCALE;
-    const sh = ent.h * SHEET_SPR_SCALE;
-    const cellW = sw + 2;
-    headers.push({
-      text: `${ent.hexId} ${ent.shortName}`,
-      x: pad,
-      y: curY + Math.floor((sh - 11) / 2)
-    });
-    let curX = pad + labelColW;
-    for (let f = 0; f < ent.frames.length; f++) {
-      if (curX > pad + labelColW && curX + cellW + pad > maxWidth) {
-        curX = pad + labelColW;
-        curY += sh + gapY;
-      }
-      slots.push({
-        entry: ent,
-        frameIdx: f,
-        x: curX + 1,
-        y: curY,
-        w: sw,
-        h: sh,
-        boxX: curX,
-        boxY: curY,
-        boxW: cellW,
-        boxH: sh,
-        label: ent.frames[f].shortLabel
-      });
-      if (curX + cellW + pad > maxRight) maxRight = curX + cellW + pad;
-      curX += cellW + gapX;
-    }
-    curY += sh + gapY + (labelH ? 0 : 1);
-  }
-  return { width: maxRight, height: Math.max(120, curY), slots, headers };
-}
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    SpriteAppCtrl.paintBgRect(ctx, 0, 0, canvas.width, canvas.height, state.bgMode);
 
-function renderSheet() {
-  if (!state.rom || !state.catalog) return;
+    const pal = SpriteAppCtrl.getCurrentPalette();
+    const palKey = SpriteAppCtrl.getCurrentPalKey();
 
-  const layout = buildSheetLayout();
-  state.slots = layout.slots;
-
-  const canvas = $("sheetCanvas");
-  if (canvas.width !== layout.width || canvas.height !== layout.height) {
-    canvas.width = layout.width;
-    canvas.height = layout.height;
-  }
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  paintBgRect(ctx, 0, 0, canvas.width, canvas.height, state.bgMode);
-
-  const pal = getCurrentPalette();
-  const palKey = getCurrentPalKey();
-
-  ctx.save();
-  ctx.font = "bold 11px monospace";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  for (const h of layout.headers) {
-    ctx.fillStyle = "rgba(0,0,0,0.75)";
-    ctx.fillText(h.text, h.x + 1, h.y + 1);
-    ctx.fillStyle = "#30d0ff";
-    ctx.fillText(h.text, h.x, h.y);
-  }
-  ctx.restore();
-
-  for (const sl of layout.slots) {
-    const sprCvs = state.spriteCache.getCanvas(sl.entry, sl.frameIdx, pal, palKey, { blink: state.blink });
-
-    if (state.ovBox) {
-      ctx.strokeStyle = "rgba(255,255,255,0.22)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(sl.x - 0.5, sl.y - 0.5, sl.w + 1, sl.h + 1);
-    }
-    ctx.drawImage(sprCvs, 0, 0, sl.entry.w, sl.entry.h, sl.x, sl.y, sl.w, sl.h);
-
-    if (state.ovGrid) {
-      const gStep = 8 * SHEET_SPR_SCALE;
-      ctx.strokeStyle = "rgba(255,255,255,0.22)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(sl.x + gStep + 0.5, sl.y);
-      ctx.lineTo(sl.x + gStep + 0.5, sl.y + sl.h);
-      for (let gy = gStep; gy < sl.h; gy += gStep) {
-        ctx.moveTo(sl.x, sl.y + gy + 0.5);
-        ctx.lineTo(sl.x + sl.w, sl.y + gy + 0.5);
-      }
-      ctx.stroke();
-    }
-
-    if (state.ovLabel) {
-      ctx.font = "10px monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      const lx = sl.x + sl.w / 2;
-      const ly = sl.y + sl.h + 1;
+    ctx.save();
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    for (const h of layout.headers) {
       ctx.fillStyle = "rgba(0,0,0,0.75)";
-      ctx.fillText(sl.label, lx + 1, ly + 1);
-      ctx.fillStyle = "#e0ecff";
-      ctx.fillText(sl.label, lx, ly);
+      ctx.fillText(h.text, h.x + 1, h.y + 1);
+      ctx.fillStyle = "#30d0ff";
+      ctx.fillText(h.text, h.x, h.y);
     }
-  }
+    ctx.restore();
 
-  applySheetZoom();
-  updateSheetHeader(layout);
-}
+    for (const sl of layout.slots) {
+      const sprCvs = state.spriteCache.getCanvas(sl.entry, sl.frameIdx, pal, palKey, { blink: state.blink });
 
-function applySheetZoom() {
-  const canvas = $("sheetCanvas");
-  if (!canvas.width || !canvas.height) return;
-  const scale = Number(state.zoom) || 1;
-  canvas.style.width = Math.max(1, Math.round(canvas.width * scale)) + "px";
-  canvas.style.height = Math.max(1, Math.round(canvas.height * scale)) + "px";
-  updateSlotCursors();
-}
-
-function updateSlotCursors() {
-  const canvas = $("sheetCanvas");
-  const selEl = $("slotSelected");
-  const hovEl = $("slotHover");
-  if (!canvas.width || !canvas.height) {
-    selEl.style.display = "none";
-    hovEl.style.display = "none";
-    return;
-  }
-  const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
-  const scaleY = (parseFloat(canvas.style.height) || canvas.height) / canvas.height;
-
-  const place = (el, slot) => {
-    if (!slot) { el.style.display = "none"; return; }
-    el.style.left = Math.round(slot.x * scaleX) - 2 + "px";
-    el.style.top = Math.round(slot.y * scaleY) - 2 + "px";
-    el.style.width = Math.round(slot.w * scaleX) + 4 + "px";
-    el.style.height = Math.round(slot.h * scaleY) + 4 + "px";
-    el.style.display = "block";
-  };
-
-  const selSlot = findSelectedSlot();
-  place(selEl, selSlot);
-  place(hovEl, (state.hoverSlot && state.hoverSlot !== selSlot) ? state.hoverSlot : null);
-}
-
-function scrollSelectedSlotIntoView() {
-  const viewport = $("viewport");
-  const canvas = $("sheetCanvas");
-  if (!viewport || !canvas || !canvas.width || !canvas.height) return;
-
-  const selSlot = findSelectedSlot();
-  if (!selSlot) return;
-
-  const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
-  const scaleY = (parseFloat(canvas.style.height) || canvas.height) / canvas.height;
-
-  const vpRect = viewport.getBoundingClientRect();
-  const canvasRect = canvas.getBoundingClientRect();
-
-  const vpTop = vpRect.top + viewport.clientTop;
-  const vpBottom = vpTop + viewport.clientHeight;
-  const vpLeft = vpRect.left + viewport.clientLeft;
-  const vpRight = vpLeft + viewport.clientWidth;
-
-  const sTop = canvasRect.top + selSlot.boxY * scaleY;
-  const sBottom = canvasRect.top + (selSlot.boxY + selSlot.boxH + (state.ovLabel ? 13 : 2)) * scaleY;
-  const sLeft = canvasRect.left + (state.layoutMode === "frames" && selSlot.frameIdx === 0 ? 0 : selSlot.boxX * scaleX);
-  const sRight = canvasRect.left + (selSlot.boxX + selSlot.boxW) * scaleX;
-
-  const marginTop = Math.max(14, Math.round(18 * scaleY));
-  const marginBottom = Math.max(8, Math.round(6 * scaleY));
-  const marginX = Math.max(8, Math.round(6 * scaleX));
-
-  if (sTop - marginTop < vpTop) {
-    viewport.scrollTop = Math.max(0, viewport.scrollTop + (sTop - marginTop - vpTop));
-  } else if (sBottom + marginBottom > vpBottom) {
-    viewport.scrollTop += (sBottom + marginBottom - vpBottom);
-  }
-
-  if (sLeft - marginX < vpLeft) {
-    viewport.scrollLeft = Math.max(0, viewport.scrollLeft + (sLeft - marginX - vpLeft));
-  } else if (sRight + marginX > vpRight) {
-    viewport.scrollLeft += (sRight + marginX - vpRight);
-  }
-}
-
-function updateSheetHeader(layout) {
-  const ent = getSelectedEntry();
-  const catName = getCatLabel(state.cat);
-  const modeName = (state.layoutMode === "rep") ? "代表一覧" : "全コマ展開";
-  $("sheetTitle").textContent = `${catName} [${modeName}] (${layout.slots.length}コマ)` + (ent ? ` / 選択: ${ent.name}` : "");
-  $("sheetDim").textContent = `${layout.width}×${layout.height}px`;
-}
-
-/* ---------- 拡大プレビュー・アニメーション・プレーン分解 ---------- */
-
-function renderPreviewAndDetails({ updateMaskTest = true } = {}) {
-  if (!state.rom) return;
-  const ent = getSelectedEntry();
-  if (!ent) return;
-  const fr = getSelectedFrame(ent);
-  const pal = getCurrentPalette();
-  const palKey = getCurrentPalKey();
-
-  const pvCanvas = $("previewCanvas");
-  const scale = state.previewScale;
-  pvCanvas.width = ent.w * scale;
-  pvCanvas.height = ent.h * scale;
-  const ctx = pvCanvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  paintBgRect(ctx, 0, 0, pvCanvas.width, pvCanvas.height, state.bgMode);
-
-  const sprCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink });
-  ctx.drawImage(sprCvs, 0, 0, ent.w, ent.h, 0, 0, pvCanvas.width, pvCanvas.height);
-
-  if (state.ovGrid) {
-    ctx.strokeStyle = "rgba(255,255,255,0.28)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(8 * scale + 0.5, 0);
-    ctx.lineTo(8 * scale + 0.5, pvCanvas.height);
-    for (let y = 8; y < ent.h; y += 8) {
-      ctx.moveTo(0, y * scale + 0.5);
-      ctx.lineTo(pvCanvas.width, y * scale + 0.5);
-    }
-    ctx.stroke();
-  }
-
-  const pvTxt = `コマ ${fr.frameIdx + 1}/${ent.frames.length} (${fr.label})`;
-  $("pvFrameTxt").textContent = pvTxt;
-  $("pvFrameTxt").title = pvTxt;
-
-  // 方向・攻撃ボタン同期（データ駆動: SpritePoseResolver）
-  const ds = SpritePoseResolver.getDirSystem(ent);
-  $("dirRow").style.visibility = ent.hasDir ? "visible" : "hidden";
-  $("btnPoseAttack").style.visibility = ent.hasAttack ? "visible" : "hidden";
-  if (ent.hasDir) {
-    document.querySelectorAll("#dirSeg button").forEach(b => {
-      const d = Number(b.dataset.dir);
-      b.textContent = ds.labels[d] || String(d);
-      b.title = `${getCatLabel(ent.cat)}向き: ${ds.labels[d] || d} (実機ビット ${hex2(ds.dirToHwBit[d] || 0)}H)`;
-      b.classList.toggle("active", d === state.dir);
-    });
-    $("btnPoseAttack").classList.toggle("active", state.poseAttack);
-  }
-
-  // プレーン分解表示
-  const strip = $("planeStrip");
-  strip.innerHTML = "";
-  const pScale = (ent.h > 16) ? 1 : 2;
-  for (let p = 0; p < fr.planes.length; p++) {
-    const item = document.createElement("div");
-    item.className = "plane-item";
-    const c = document.createElement("canvas");
-    c.width = ent.w * pScale;
-    c.height = ent.h * pScale;
-    const pctx = c.getContext("2d");
-    pctx.imageSmoothingEnabled = false;
-    pctx.fillStyle = "#080c18";
-    pctx.fillRect(0, 0, c.width, c.height);
-    const pCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink, onlyPlane: p });
-    pctx.drawImage(pCvs, 0, 0, ent.w, ent.h, 0, 0, c.width, c.height);
-
-    const lbl = document.createElement("span");
-    if (state.profile.version === "MSX1") {
-      const col = state.blink ? (fr.planes[p].blinkColor ?? fr.planes[p].color) : fr.planes[p].color;
-      lbl.textContent = `P${p}:${hex2(col)}H`;
-    } else {
-      lbl.textContent = (fr.planes.length > 1) ? `P${p}(CC=${p})` : "P0";
-    }
-    item.appendChild(c);
-    item.appendChild(lbl);
-    strip.appendChild(item);
-  }
-
-  // 詳細テーブル
-  const setTxt = (id, t) => { const el = $(id); el.textContent = t; el.title = t; };
-  $("si_catBadge").textContent = getCatLabel(ent.cat);
-  setTxt("si_name", ent.name);
-  setTxt("si_idFrame", `ID=${ent.hexId}H / ${fr.label}`);
-  setTxt("si_size", `${ent.w}×${ent.h}px / ${fr.planes.length}プレーン` + (state.profile.version === "MSX2" && fr.planes.length === 2 ? " (OR合成)" : ""));
-  const bankNum = Math.floor(fr.romOff / 0x2000);
-  const bankOff = fr.romOff % 0x2000;
-  setTxt("si_rom", `Bank ${bankNum} (${hex2(bankNum)}H) +${hex4(bankOff)}H (ROM ${hex5(fr.romOff)}H)`);
-
-  if (state.profile.version === "MSX2") {
-    const p0 = fr.planes[0];
-    const lineCols = Array.from(state.rom.subarray(p0.colOff, p0.colOff + 16), b => hex2(b & 0x0F)).join(" ");
-    setTxt("si_color", `P0行色: ${lineCols}`);
-  } else {
-    setTxt("si_color", ent.colorDesc);
-  }
-  setTxt("si_note", ent.note);
-
-  renderMasterPanel(ent);
-  if (updateMaskTest) renderMaskTest();
-}
-
-function syncDirAndPoseFromFrame(ent, frameIdx) {
-  const pose = SpritePoseResolver.syncPoseFromFrame(ent, frameIdx);
-  if (!ent || !ent.hasDir) return;
-  state.dir = pose.dirIdx;
-  state.poseAttack = pose.poseAttack;
-}
-
-function renderMasterPanel(ent) {
-  if (state.lastMasterUid === ent.uid) return;
-  state.lastMasterUid = ent.uid;
-  const box = $("masterContent");
-  box.innerHTML = "";
-  if (ent.cat === "enemy" || ent.cat === "bullet") {
-    const isBullet = (ent.cat === "bullet");
-    const pairEnt = isBullet
-      ? state.catalog.getEnemyForBullet(ent.id)
-      : state.catalog.getBulletForEnemyDef(ent.id);
-    const hasPair = !!pairEnt;
-    const bulletHex = isBullet ? ent.hexId : (pairEnt ? pairEnt.hexId : "--");
-    const enemyHex = isBullet ? (pairEnt ? pairEnt.hexId : "--") : ent.hexId;
-    const isRanged = ent.users.some(u => u.isRanged);
-    const kindLbl = isRanged ? "遠距離弾" : "近接効果";
-    const bossInfo = HYD3_SPRITE_DB.encounterRules.bossBullets[isBullet ? ent.id : (pairEnt ? pairEnt.id : -1)];
-    const bossLbl = bossInfo ? `＋${bossInfo.bossName}弾` : "";
-    $("masterWinTitle").textContent = isBullet
-      ? `弾・効果 ${bulletHex}H［${kindLbl}${bossLbl}］（敵スプライト ${enemyHex}H 用）（クリックで本体へ）`
-      : (hasPair
-          ? `敵スプライト ${enemyHex}H（弾・効果 ${bulletHex}H［${kindLbl}］）（クリックで弾へ）`
-          : `敵/NPCスプライト ${enemyHex}H（攻撃・弾なし）`);
-    $("masterWinSub").textContent = `該当 ${ent.users.length}種`;
-    if (ent.users.length === 0) {
-      box.innerHTML = `<div class="note">このスプライトを使用するキャラクターはありません。</div>`;
-      return;
-    }
-    const grid = document.createElement("div");
-    grid.className = "master-grid-cards";
-    for (const u of ent.users) {
-      const card = document.createElement("div");
-      card.className = "master-card" + (u.isNpc ? " is-npc" : (u.isGood ? " is-good" : ""));
-      const atkTag = u.isNpc ? "[NPC]" : `${u.isGood ? "[善" : "[敵"}・${u.isRanged ? "遠距離" : "近接"}]`;
-      const mapTxt = u.maps.length ? u.maps.join(", ") : "直接登場なし";
-      const dropTxt = HYD3_SPRITE_DB.formatDropInfo(u);
-      card.innerHTML = `
-        <div class="master-head">
-          <span>${hex2(u.mid)}H ${u.jp} (${u.en})</span>
-          <span style="color:var(--accent)">${atkTag}</span>
-        </div>
-        <div class="master-sub">
-          HP:${u.hp} / 攻:${u.atk} 防:${u.def} 腕:${u.str} 機:${u.agi} リーチ:${u.reach} / EXP:${u.exp} G:${u.gold}${dropTxt ? ` / 戦利品:${dropTxt}` : ""}<br>
-          出現: ${mapTxt}
-        </div>
-      `;
-      if (hasPair) {
-        card.style.cursor = "pointer";
-        card.title = isBullet
-          ? `クリックで敵本体のスプライト (${enemyHex}H) を表示`
-          : `クリックでこの敵の弾・効果 (${bulletHex}H: ${kindLbl}) を表示`;
-        card.addEventListener("mousedown", e => {
-          if (e.button !== 0) return;
-          switchToPairEntry(pairEnt);
-        });
+      if (state.ovBox) {
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sl.x - 0.5, sl.y - 0.5, sl.w + 1, sl.h + 1);
       }
-      grid.appendChild(card);
-    }
-    box.appendChild(grid);
-    return;
-  }
+      ctx.drawImage(sprCvs, 0, 0, sl.entry.w, sl.entry.h, sl.x, sl.y, sl.w, sl.h);
 
-  if (ent.cat === "player") {
-    $("masterWinTitle").textContent = `プレイヤー装備構成 ${ent.hexId}H（クリックで切替）`;
-    $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.playerConfigs.length}構成`;
-    const grid = document.createElement("div");
-    grid.className = "master-grid-2col";
-    for (const cfg of HYD3_SPRITE_DB.playerConfigs) {
-      const card = document.createElement("div");
-      card.className = "master-card" + (cfg.id === ent.id ? " is-sel" : "");
-      card.style.cursor = "pointer";
-      card.innerHTML = `<div class="master-head"><span>${cfg.name}</span></div>`;
-      card.addEventListener("mousedown", e => {
-        if (e.button !== 0) return;
-        const nextEnt = state.catalog.getPlayer(cfg.id);
-        if (!nextEnt) return;
-        setSelection(nextEnt, state.selectedFrameIdx);
-        syncAndRenderAll();
-        scrollSelectedSlotIntoView();
-      });
-      grid.appendChild(card);
-    }
-    box.appendChild(grid);
-    return;
-  }
-
-  if (ent.cat === "weapon") {
-    $("masterWinTitle").textContent = `武器 ${ent.id}: ${ent.shortName}（クリックで切替）`;
-    $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.weapons.length}種`;
-    const grid = document.createElement("div");
-    grid.className = "master-grid-2col";
-    for (const wDef of HYD3_SPRITE_DB.weapons) {
-      const card = document.createElement("div");
-      card.className = "master-card" + (wDef.num === ent.id ? " is-sel" : "");
-      card.style.cursor = "pointer";
-      card.innerHTML = `<div class="master-head"><span>${wDef.num}: ${wDef.name}</span></div>`;
-      card.addEventListener("mousedown", e => {
-        if (e.button !== 0) return;
-        const nextEnt = state.catalog.getWeapon(wDef.num);
-        if (!nextEnt) return;
-        setSelection(nextEnt, state.selectedFrameIdx);
-        syncAndRenderAll();
-        scrollSelectedSlotIntoView();
-      });
-      grid.appendChild(card);
-    }
-    box.appendChild(grid);
-    return;
-  }
-
-  $("masterWinTitle").textContent = "カテゴリ仕様メモ";
-  $("masterWinSub").textContent = getCatLabel(ent.cat);
-  const card = document.createElement("div");
-  card.className = "master-card";
-  card.innerHTML = `
-    <div class="master-head"><span>${ent.name}</span></div>
-    <div class="master-sub">${ent.note}<br>${ent.colorDesc}</div>
-  `;
-  box.appendChild(card);
-}
-
-/* ---------- 背景マスク遮蔽テスト (共通 SpriteMaskComposer 利用) ---------- */
-
-function getPickerCols() {
-  const winEl = $("winMaskTest");
-  if (!winEl || winEl.clientWidth <= 0) return 20;
-  const availW = winEl.clientWidth - 42;
-  if (availW >= 320) return 20;
-  return Math.max(8, Math.min(20, Math.floor(availW / 16)));
-}
-
-function renderMaskTest() {
-  if (!state.rom || !state.bgCache) return;
-  const ent = getSelectedEntry();
-  if (!ent) return;
-  const fr = getSelectedFrame(ent);
-
-  const groupIdx = state.maskBankGroup;
-  const timeKey = (state.profile.version === "MSX2") ? state.msx2TimeKey : "day";
-  const gfxBank = state.bgCache.getGfxBankByGroup(groupIdx);
-  const bgDecoded = state.bgCache.decodeBank(gfxBank);
-  const bgPal = state.bgCache.getPalette(groupIdx, timeKey);
-  const sprPal = getCurrentPalette();
-  const palKey = getCurrentPalKey();
-
-  const cols = getPickerCols();
-  const pickerSig = `${state.profile.version}:${groupIdx}:${timeKey}:${state.msx1PalMode}:${cols}:${state.maskTileChip}:${state.maskFloorChip}`;
-  if (state.lastPickerSig !== pickerSig) {
-    state.lastPickerSig = pickerSig;
-    const picker = $("bgTilePicker");
-    const pickerAtlas = state.bgCache.getPickerAtlas(groupIdx, timeKey, cols);
-    if (picker.width !== pickerAtlas.width || picker.height !== pickerAtlas.height) {
-      picker.width = pickerAtlas.width;
-      picker.height = pickerAtlas.height;
-    }
-    const pkCtx = picker.getContext("2d");
-    pkCtx.imageSmoothingEnabled = false;
-    pkCtx.fillStyle = "#05050a";
-    pkCtx.fillRect(0, 0, picker.width, picker.height);
-    pkCtx.drawImage(pickerAtlas, 0, 0);
-    if (state.maskFloorChip >= 0) {
-      const fx = (state.maskFloorChip % cols) * 16;
-      const fy = Math.floor(state.maskFloorChip / cols) * 16;
-      pkCtx.strokeStyle = "#30d0ff";
-      pkCtx.lineWidth = 2;
-      pkCtx.strokeRect(fx + 1, fy + 1, 14, 14);
-    }
-    const tx = (state.maskTileChip % cols) * 16;
-    const ty = Math.floor(state.maskTileChip / cols) * 16;
-    pkCtx.strokeStyle = "#ff40ff";
-    pkCtx.lineWidth = 2;
-    pkCtx.strokeRect(tx + 1, ty + 1, 14, 14);
-  }
-
-  const chip = state.maskTileChip;
-  const floorChip = state.maskFloorChip;
-  const mm = bgDecoded.maskMeta[chip];
-  const mTypeTxt = (mm.kind === "none") ? "透過" : (mm.kind === "foot" ? "足元<78H" : "全身>=78H");
-  const mtTxt = `対象 ${hex2(chip)}H (${mTypeTxt})`;
-  $("mt_chipBadge").textContent = mtTxt;
-  $("mt_chipBadge").title = mtTxt;
-  $("btnFloorClear").textContent = (floorChip >= 0) ? `外周:${hex2(floorChip)}H→無地` : "外周:無地";
-  $("btnFloorClear").classList.toggle("active", floorChip >= 0);
-  $("mt_ruleDesc").textContent = (ent.maskLowerMode === 0xFF)
-    ? "武器・弾(FFH): 上下とも M>=78H のみ遮蔽"
-    : (ent.isLarge
-        ? "大型(16×24): 1段目M>=78H(遮蔽時は2段目も適用) / 3段目 そのまま遮蔽"
-        : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽");
-
-  const bgCols = 4;
-  const bgRows = 4;
-  const baseW = bgCols * 16;
-  const baseH = bgRows * 16;
-  const compCanvas = offMaskCompCanvas;
-  if (compCanvas.width !== baseW || compCanvas.height !== baseH) {
-    compCanvas.width = baseW;
-    compCanvas.height = baseH;
-  }
-  const cctx = compCanvas.getContext("2d");
-  const cImg = cctx.createImageData(baseW, baseH);
-  const cd = cImg.data;
-
-  const cellChipAt = (c, r) => (c >= 1 && c <= 2 && r >= 1 && r <= 2) ? chip : floorChip;
-
-  for (let by = 0; by < bgRows; by++) {
-    for (let bx = 0; bx < bgCols; bx++) {
-      const cellC = cellChipAt(bx, by);
-      const tileIdx = (cellC >= 0) ? bgDecoded.tiles[cellC] : null;
-      for (let py = 0; py < 16; py++) {
-        for (let px = 0; px < 16; px++) {
-          const o = ((by * 16 + py) * baseW + (bx * 16 + px)) * 4;
-          if (tileIdx) {
-            const rgb = bgPal[tileIdx[py * 16 + px]];
-            cd[o] = rgb.r; cd[o + 1] = rgb.g; cd[o + 2] = rgb.b; cd[o + 3] = 255;
-          } else {
-            const chk = (((bx * 16 + px) >> 2) + ((by * 16 + py) >> 2)) & 1;
-            cd[o] = chk ? 12 : 18;
-            cd[o + 1] = chk ? 20 : 28;
-            cd[o + 2] = chk ? 44 : 58;
-            cd[o + 3] = 255;
-          }
+      if (state.ovGrid) {
+        const gStep = 8 * this.SPR_SCALE;
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sl.x + gStep + 0.5, sl.y);
+        ctx.lineTo(sl.x + gStep + 0.5, sl.y + sl.h);
+        for (let gy = gStep; gy < sl.h; gy += gStep) {
+          ctx.moveTo(sl.x, sl.y + gy + 0.5);
+          ctx.lineTo(sl.x + sl.w, sl.y + gy + 0.5);
         }
+        ctx.stroke();
+      }
+
+      if (state.ovLabel) {
+        ctx.font = "10px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        const lx = sl.x + sl.w / 2;
+        const ly = sl.y + sl.h + 1;
+        ctx.fillStyle = "rgba(0,0,0,0.75)";
+        ctx.fillText(sl.label, lx + 1, ly + 1);
+        ctx.fillStyle = "#e0ecff";
+        ctx.fillText(sl.label, lx, ly);
       }
     }
-  }
-  cctx.putImageData(cImg, 0, 0);
 
-  let sprRow;
-  if (!ent.isLarge) {
-    sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? 0 : 1);
-  } else {
-    // 大型(16×24: sr=0..1が上半身、sr=2が足元):
-    //   head: sr=0..1(上半身16×16)が中央の対象チップ(row 1..2)に重なる (sprRow=1)
-    //   full: sr=1(胴体)とsr=2(足元)が中央の対象チップ(row 1..2)に重なる (sprRow=0)
-    //   foot: sr=2(足元16×8)のみが中央の対象チップ上段(row 1)に重なる (sprRow=-1)
-    sprRow = (state.maskPos === "head") ? 1 : (state.maskPos === "foot" ? -1 : 0);
-  }
+    this.applyZoom();
+    this.updateHeader(layout);
+  },
 
-  const dec = state.spriteCache.getDecoded(ent, fr.frameIdx, sprPal, palKey, { blink: state.blink });
-  const masked = SpriteMaskComposer.applyMaskToScaledRgba(
-    dec,
-    (colCell, sr) => {
-      if (ent.isLarge && sr === 3) return { m: 0xC8 };
-      const gr = sprRow + sr;
-      if (gr < 0 || gr >= bgRows) return null;
-      const cId = cellChipAt(1 + colCell, gr);
-      return (cId >= 0) ? bgDecoded.maskMeta[cId] : null;
-    },
-    m => (bgDecoded.maskMeta[m] ? bgDecoded.maskMeta[m].bytes : SpriteMaskComposer.FULL_TRANSPARENT_BYTES),
-    {
-      scale: 2,
-      enabled: state.maskEnable,
-      maskLowerMode: ent.maskLowerMode,
-      highlightOccluded: state.maskOverlay
-    }
-  );
+  applyZoom() {
+    const canvas = $("sheetCanvas");
+    if (!canvas.width || !canvas.height) return;
+    const scale = Number(state.zoom) || 1;
+    canvas.style.width = Math.max(1, Math.round(canvas.width * scale)) + "px";
+    canvas.style.height = Math.max(1, Math.round(canvas.height * scale)) + "px";
+    this.updateCursors();
+  },
 
-  const tmpSpr = offMaskSprCanvas;
-  if (tmpSpr.width !== masked.w || tmpSpr.height !== masked.h) {
-    tmpSpr.width = masked.w;
-    tmpSpr.height = masked.h;
-  }
-  tmpSpr.getContext("2d").putImageData(new ImageData(masked.rgba, masked.w, masked.h), 0, 0);
-  cctx.drawImage(tmpSpr, 16, sprRow * 16);
+  findSelectedSlotIndex() {
+    let idx = state.slots.findIndex(
+      s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx
+    );
+    if (idx < 0) idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid);
+    return idx;
+  },
 
-  cctx.strokeStyle = "rgba(255,64,255,0.45)";
-  cctx.lineWidth = 1;
-  cctx.strokeRect(16.5, 16.5, 31, 31);
+  findSelectedSlot() {
+    const idx = this.findSelectedSlotIndex();
+    return idx >= 0 ? state.slots[idx] : null;
+  },
 
-  const out = $("maskTestCanvas");
-  const zoom = 2;
-  out.width = baseW * zoom;
-  out.height = baseH * zoom;
-  const octx = out.getContext("2d");
-  octx.imageSmoothingEnabled = false;
-  octx.drawImage(compCanvas, 0, 0, out.width, out.height);
-}
-
-/* ---------- カラーパレット表示 ---------- */
-
-function renderPaletteBar() {
-  if (!state.rom) return;
-  const pal = getCurrentPalette();
-  const pg = $("palGrid");
-  pg.innerHTML = "";
-  for (let c = 0; c < 16; c++) {
-    const p = pal[c];
-    const d = document.createElement("div");
-    d.className = "swatch";
-    d.style.backgroundColor = `rgb(${p.r},${p.g},${p.b})`;
-    d.textContent = c.toString(16).toUpperCase();
-    d.title = `色 ${c} (${hex2(c)}H): ${p.rawLabel} / RGB(${p.r}, ${p.g}, ${p.b})`;
-    pg.appendChild(d);
-  }
-  if (state.profile.version === "MSX1") {
-    const prof = MSX1_PALETTE_PROFILES[state.msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
-    $("palInfoTxt").textContent = `MSX1 固定16色 (${prof.label})`;
-  } else {
-    const tName = { day: "昼", dusk: "朝夕", night: "夜" }[state.msx2TimeKey];
-    $("palInfoTxt").textContent = `MSX2 GFX組${state.msx2GfxGroup} (${tName})`;
-  }
-}
-
-/* ---------- アニメーション制御 (SpritePoseResolver 経由) ---------- */
-
-function stopAnim() {
-  if (state.animTimerId !== null) {
-    clearInterval(state.animTimerId);
-    state.animTimerId = null;
-  }
-  state.animPlaying = false;
-  $("btnPlay").textContent = "▶ 再生";
-  $("btnPlay").classList.remove("active");
-}
-
-function stepAnim() {
-  const ent = getSelectedEntry();
-  if (!ent || ent.frames.length <= 1) return;
-  state.animStep++;
-  const nextFrame = SpritePoseResolver.stepAnimation(ent, {
-    animMode: state.animMode,
-    animStep: state.animStep,
-    dirIdx: state.dir,
-    poseAttack: state.poseAttack,
-    currentFrameIdx: state.selectedFrameIdx
-  });
-  if (nextFrame === state.selectedFrameIdx) return;
-  state.selectedFrameIdx = nextFrame;
-  renderPreviewAndDetails();
-  updateSlotCursors();
-}
-
-function startAnim() {
-  stopAnim();
-  state.animPlaying = true;
-  $("btnPlay").textContent = "⏸ 停止";
-  $("btnPlay").classList.add("active");
-  state.animTimerId = setInterval(stepAnim, state.animSpeed);
-}
-
-function toggleAnim() {
-  if (!state.rom) return;
-  if (state.animPlaying) stopAnim();
-  else startAnim();
-}
-
-/* ---------- レスポンシブ・UI同期 ---------- */
-
-function updateResponsiveLayout() {
-  const grid = document.querySelector(".main-grid");
-  if (!grid) return false;
-  const gridW = Math.max(0, window.innerWidth - 34);
-  if (gridW <= 0) return false;
-  const isStacked = gridW < 760;
-  const isStackedTwoCol = isStacked && (gridW >= 620);
-  grid.classList.toggle("stacked", isStacked);
-  grid.classList.toggle("stacked-2col", isStackedTwoCol);
-
-  let isWideSide = false;
-  if (!isStacked && gridW >= 1040) {
-    const subcol1 = $("sideSubcol1");
-    const subcol2 = $("sideSubcol2");
-    const shellEl = document.querySelector(".shell");
-    const pg = $("palGrid");
-    const pickerWrapEl = document.querySelector(".chip-picker-wrap");
-    if (subcol1 && subcol2 && shellEl && subcol1.offsetHeight > 0 && subcol2.offsetHeight > 0) {
-      const gridRect = grid.getBoundingClientRect();
-      const shellRect = shellEl.getBoundingClientRect();
-      const mainGridTop = Math.ceil(gridRect.top + window.scrollY);
-      const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - gridRect.bottom));
-      const availSideH = Math.floor(window.innerHeight - mainGridTop - belowMainGrid - 2);
-      const palH = pg ? pg.offsetHeight : 0;
-      const pickerWrapH = pickerWrapEl ? pickerWrapEl.offsetHeight : 0;
-      const fullPickerWrapH = 160 + 8;
-      const subcol1FullH = subcol1.offsetHeight - palH + 17;
-      const subcol2FullH = subcol2.offsetHeight - pickerWrapH + fullPickerWrapH;
-      const singleColSideH = subcol1FullH + 7 + subcol2FullH;
-      isWideSide = (singleColSideH + 2 > availSideH);
-    }
-  }
-  grid.classList.toggle("wide-side", isWideSide);
-  const winPal = $("winPalette");
-  const pg = $("palGrid");
-  if (winPal && pg) {
-    const availW = Math.max(0, winPal.clientWidth - 20);
-    pg.classList.toggle("pal-16", availW >= 320);
-  }
-  return true;
-}
-
-function syncViewportHeight() {
-  const viewerEl = $("viewer");
-  const canvasWinEl = document.querySelector(".canvas-win");
-  const mainGridEl = document.querySelector(".main-grid");
-  const shellEl = document.querySelector(".shell");
-  if (!viewerEl || viewerEl.classList.contains("hidden") || !canvasWinEl || !mainGridEl || !shellEl) {
-    return false;
-  }
-
-  const isStacked = mainGridEl.classList.contains("stacked");
-  const canvasRect = canvasWinEl.getBoundingClientRect();
-  const mainGridRect = mainGridEl.getBoundingClientRect();
-  const shellRect = shellEl.getBoundingClientRect();
-
-  const canvasTop = Math.ceil(canvasRect.top + window.scrollY);
-  const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - mainGridRect.bottom));
-  const fullFitH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
-  const edgeFitH = Math.floor(window.innerHeight - canvasTop - 2);
-
-  const pickerWrapEl = document.querySelector(".chip-picker-wrap");
-  const pickerCanvas = $("bgTilePicker");
-  if (pickerWrapEl && pickerCanvas && pickerCanvas.height > 0) {
-    const fullWrapH = pickerCanvas.height + 8;
-    const minWrapH = 16 * 3 + 8;
-    const wrapRect = pickerWrapEl.getBoundingClientRect();
-    const wrapTop = Math.ceil(wrapRect.top + window.scrollY);
-    const availWrapH = isStacked
-      ? Math.floor(window.innerHeight - 230)
-      : Math.floor(window.innerHeight - wrapTop - belowMainGrid - 10);
-    const targetWrapH = Math.min(fullWrapH, Math.max(minWrapH, availWrapH));
-    const baseWrapW = pickerCanvas.width + 8;
-    if (targetWrapH < fullWrapH) {
-      pickerWrapEl.style.maxHeight = targetWrapH + "px";
-      pickerWrapEl.style.overflowY = "auto";
-      pickerWrapEl.style.width = baseWrapW + "px";
-      const sbW = Math.max(0, pickerWrapEl.offsetWidth - pickerWrapEl.clientWidth - 2);
-      pickerWrapEl.style.width = (baseWrapW + sbW) + "px";
-    } else {
-      pickerWrapEl.style.maxHeight = "";
-      pickerWrapEl.style.overflowY = "hidden";
-      pickerWrapEl.style.width = baseWrapW + "px";
-    }
-  }
-
-  const winMaster = $("winMaster");
-  const masterReserveH = (winMaster && winMaster.offsetHeight > 0) ? (winMaster.offsetHeight + 7) : 0;
-
-  let targetH;
-  if (isStacked) {
-    targetH = Math.max(220, Math.min(460, edgeFitH - masterReserveH));
-  } else {
-    const sideColEl = document.querySelector(".side-col");
-    const sideH = (sideColEl && sideColEl.offsetHeight > 0) ? sideColEl.offsetHeight : 0;
-    const leftFitH = fullFitH - masterReserveH;
-    targetH = (sideH > fullFitH)
-      ? Math.max(220, Math.min(sideH, edgeFitH) - masterReserveH)
-      : Math.max(220, leftFitH);
-  }
-
-  const nextPx = targetH + "px";
-  if (canvasWinEl.style.height !== nextPx) {
-    canvasWinEl.style.height = nextPx;
-    return true;
-  }
-  return false;
-}
-
-function relayoutAndRenderSheet() {
-  if (!state.rom) return;
-  updateResponsiveLayout();
-  renderMaskTest();
-  syncViewportHeight();
-  renderSheet();
-}
-
-function syncControls() {
-  document.querySelectorAll("#catSeg button").forEach(b => b.classList.toggle("active", b.dataset.cat === state.cat));
-  document.querySelectorAll("#layoutSeg button").forEach(b => b.classList.toggle("active", b.dataset.layout === state.layoutMode));
-  document.querySelectorAll("#zoomSeg button").forEach(b => b.classList.toggle("active", b.dataset.zoom === state.zoom));
-  document.querySelectorAll("#bgSeg button").forEach(b => b.classList.toggle("active", b.dataset.bg === state.bgMode));
-  document.querySelectorAll("#timeSeg button").forEach(b => b.classList.toggle("active", b.dataset.time === state.msx2TimeKey));
-  document.querySelectorAll("#mtPosSeg button").forEach(b => b.classList.toggle("active", b.dataset.pos === state.maskPos));
-
-  $("btnOvBox").classList.toggle("active", state.ovBox);
-  $("btnOvGrid").classList.toggle("active", state.ovGrid);
-  $("btnOvLabel").classList.toggle("active", state.ovLabel);
-  $("btnBlink").classList.toggle("active", state.blink);
-  $("btnMaskOverlay").classList.toggle("active", state.maskOverlay);
-  $("chkMaskEnable").checked = state.maskEnable;
-
-  const isMsx1 = !!(state.profile && state.profile.version === "MSX1");
-  $("selMsx1Pal").classList.toggle("hidden", !isMsx1);
-  $("msx2PalCtrl").classList.toggle("hidden", isMsx1);
-  $("selMsx1Pal").value = state.msx1PalMode;
-  $("selGfxGroup").value = String(state.msx2GfxGroup);
-  $("selMaskBank").value = String(state.maskBankGroup);
-  $("selPreviewScale").value = String(state.previewScale);
-  $("selAnimMode").value = state.animMode;
-  $("selAnimSpeed").value = String(state.animSpeed);
-}
-
-function syncAndRenderAll() {
-  if (!state.rom) return;
-  syncControls();
-  renderPaletteBar();
-  renderPreviewAndDetails({ updateMaskTest: false });
-  relayoutAndRenderSheet();
-}
-
-function setStatus(text, type = "") {
-  const el = $("statusMsg");
-  el.textContent = text;
-  el.title = text;
-  el.className = "msg" + (type ? (" " + type) : "");
-}
-
-const CAT_ORDER = ["all", ...HYD3_SPRITE_DB.categoryOrder];
-const ZOOM_LEVELS = ["0.5", "1", "1.5", "2"];
-const MSX1_PAL_ORDER = Object.keys(MSX1_PALETTE_PROFILES);
-const MSX2_GFX_GROUP_COUNT = 7;
-
-function setCategory(nextCat) {
-  if (!state.rom || state.cat === nextCat) return;
-  state.cat = nextCat;
-  const list = state.catalog.getCategoryList(state.cat);
-  if (list.length > 0 && !list.some(e => e.uid === state.selectedUid)) {
-    setSelection(list[0], list[0].repFrameIdx ?? 0);
-  }
-  syncAndRenderAll();
-  scrollSelectedSlotIntoView();
-}
-
-function cycleCategory(delta = 1) {
-  if (!state.rom) return;
-  const idx = CAT_ORDER.indexOf(state.cat);
-  const nextCat = CAT_ORDER[(idx + delta + CAT_ORDER.length) % CAT_ORDER.length];
-  setCategory(nextCat);
-  setStatus(`カテゴリ: ${getCatLabel(nextCat)}`);
-}
-
-function setLayoutMode(nextMode) {
-  if (!state.rom || state.layoutMode === nextMode) return;
-  state.layoutMode = nextMode;
-  syncAndRenderAll();
-  scrollSelectedSlotIntoView();
-  setStatus(`展開モード: ${state.layoutMode === "rep" ? "代表一覧" : "全コマ展開"}`);
-}
-
-function toggleLayoutMode() {
-  if (!state.rom) return;
-  setLayoutMode(state.layoutMode === "rep" ? "frames" : "rep");
-}
-
-function setZoom(nextZoom) {
-  if (!state.rom || !ZOOM_LEVELS.includes(nextZoom) || state.zoom === nextZoom) return;
-  state.zoom = nextZoom;
-  syncControls();
-  relayoutAndRenderSheet();
-  scrollSelectedSlotIntoView();
-  setStatus(`一覧倍率: ${state.zoom}x`);
-}
-
-function stepZoom(delta) {
-  if (!state.rom) return;
-  const idx = ZOOM_LEVELS.indexOf(state.zoom);
-  const cur = idx >= 0 ? idx : 1;
-  const nextIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, cur + delta));
-  if (nextIdx === cur) return;
-  setZoom(ZOOM_LEVELS[nextIdx]);
-}
-
-function toggleBlink() {
-  if (!state.rom) return;
-  state.blink = !state.blink;
-  syncAndRenderAll();
-  setStatus(`点滅色表示: ${state.blink ? "ON" : "OFF"}`);
-}
-
-function cyclePalette(delta = 1) {
-  if (!state.rom) return;
-  if (state.profile.version === "MSX1") {
-    const idx = MSX1_PAL_ORDER.indexOf(state.msx1PalMode);
-    const nextMode = MSX1_PAL_ORDER[(idx + delta + MSX1_PAL_ORDER.length) % MSX1_PAL_ORDER.length];
-    state.msx1PalMode = nextMode;
-    if (state.bgCache) state.bgCache.setMsx1PaletteMode(nextMode);
-    syncAndRenderAll();
-    const label = (MSX1_PALETTE_PROFILES[nextMode] && MSX1_PALETTE_PROFILES[nextMode].label) || nextMode;
-    setStatus(`MSX1パレット: ${label}`);
-  } else {
-    state.msx2GfxGroup = (state.msx2GfxGroup + delta + MSX2_GFX_GROUP_COUNT) % MSX2_GFX_GROUP_COUNT;
-    syncAndRenderAll();
-    const opt = $("selGfxGroup").selectedOptions[0];
-    setStatus(`MSX2パレット組: ${opt ? opt.textContent : state.msx2GfxGroup}`);
-  }
-}
-
-function switchToPairEntry(pairEnt) {
-  if (!pairEnt) return;
-  if (state.cat !== "all" && state.cat !== pairEnt.cat) state.cat = pairEnt.cat;
-  setSelection(pairEnt, pairEnt.repFrameIdx ?? 0);
-  syncAndRenderAll();
-  scrollSelectedSlotIntoView();
-}
-
-function toggleEnemyBulletPair() {
-  if (!state.rom) return;
-  const ent = getSelectedEntry();
-  if (!ent) return;
-  if (ent.cat === "enemy") {
-    const bulletEnt = state.catalog.getBulletForEnemyDef(ent.id);
-    if (!bulletEnt) {
-      setStatus(`${ent.name} に対応する弾・効果はありません。`);
+  updateCursors() {
+    const canvas = $("sheetCanvas");
+    const selEl = $("slotSelected");
+    const hovEl = $("slotHover");
+    if (!canvas.width || !canvas.height) {
+      selEl.style.display = "none";
+      hovEl.style.display = "none";
       return;
     }
-    switchToPairEntry(bulletEnt);
-    setStatus(`弾・効果へ切替: ${bulletEnt.name}`);
-    return;
-  }
-  if (ent.cat === "bullet") {
-    const enemyEnt = state.catalog.getEnemyForBullet(ent.id);
-    if (!enemyEnt) return;
-    switchToPairEntry(enemyEnt);
-    setStatus(`敵本体へ切替: ${enemyEnt.name}`);
-    return;
-  }
-  if (ent.cat === "weapon" && (ent.pagePartCount || 1) > 1) {
-    const nextIdx = (state.selectedFrameIdx + 4) % ent.frames.length;
-    setSelection(ent, nextIdx);
-    renderPreviewAndDetails();
-    updateSlotCursors();
-    scrollSelectedSlotIntoView();
-    const fr = getSelectedFrame(ent);
-    setStatus(`${ent.shortName} 切替: ${fr ? fr.label : nextIdx}`);
-    return;
-  }
-  setStatus("敵/NPCまたは弾・効果を選択すると [S] で相互切替できます。");
-}
+    const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
+    const scaleY = (parseFloat(canvas.style.height) || canvas.height) / canvas.height;
 
-function toggleAttackPose() {
-  if (!state.rom) return;
-  const ent = getSelectedEntry();
-  if (!ent || !ent.hasAttack) {
-    setStatus("プレイヤーまたは敵/NPCを選択すると [A] で攻撃ポーズを切り替えられます。");
-    return;
-  }
-  state.poseAttack = !state.poseAttack;
-  state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
-    dirIdx: state.dir,
-    poseAttack: state.poseAttack,
-    walkStep: 0
-  });
-  renderPreviewAndDetails();
-  updateSlotCursors();
-  scrollSelectedSlotIntoView();
-  setStatus(`攻撃ポーズ: ${state.poseAttack ? "ON" : "OFF"}`);
-}
+    const place = (el, slot) => {
+      if (!slot) { el.style.display = "none"; return; }
+      el.style.left = Math.round(slot.x * scaleX) - 2 + "px";
+      el.style.top = Math.round(slot.y * scaleY) - 2 + "px";
+      el.style.width = Math.round(slot.w * scaleX) + 4 + "px";
+      el.style.height = Math.round(slot.h * scaleY) + 4 + "px";
+      el.style.display = "block";
+    };
 
-function stepFrame(delta) {
-  if (!state.rom) return;
-  const ent = getSelectedEntry();
-  if (!ent || ent.frames.length <= 1) return;
-  const nextIdx = (state.selectedFrameIdx + delta + ent.frames.length) % ent.frames.length;
-  setSelection(ent, nextIdx);
-  renderPreviewAndDetails();
-  updateSlotCursors();
-  scrollSelectedSlotIntoView();
-}
+    const selSlot = this.findSelectedSlot();
+    place(selEl, selSlot);
+    place(hovEl, (state.hoverSlot && state.hoverSlot !== selSlot) ? state.hoverSlot : null);
+  },
 
-function selectSlot(sl) {
-  if (!sl) return;
-  const uidChanged = (state.selectedUid !== sl.entry.uid);
-  if (!setSelection(sl.entry, sl.frameIdx)) return;
-  renderPreviewAndDetails();
-  if (uidChanged) {
+  scrollSelectedIntoView() {
+    const viewport = $("viewport");
+    const canvas = $("sheetCanvas");
+    if (!viewport || !canvas || !canvas.width || !canvas.height) return;
+
+    const selSlot = this.findSelectedSlot();
+    if (!selSlot) return;
+
+    const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
+    const scaleY = (parseFloat(canvas.style.height) || canvas.height) / canvas.height;
+
+    const vpRect = viewport.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
+
+    const vpTop = vpRect.top + viewport.clientTop;
+    const vpBottom = vpTop + viewport.clientHeight;
+    const vpLeft = vpRect.left + viewport.clientLeft;
+    const vpRight = vpLeft + viewport.clientWidth;
+
+    const sTop = canvasRect.top + selSlot.boxY * scaleY;
+    const sBottom = canvasRect.top + (selSlot.boxY + selSlot.boxH + (state.ovLabel ? 13 : 2)) * scaleY;
+    const sLeft = canvasRect.left + (state.layoutMode === "frames" && selSlot.frameIdx === 0 ? 0 : selSlot.boxX * scaleX);
+    const sRight = canvasRect.left + (selSlot.boxX + selSlot.boxW) * scaleX;
+
+    const marginTop = Math.max(14, Math.round(18 * scaleY));
+    const marginBottom = Math.max(8, Math.round(6 * scaleY));
+    const marginX = Math.max(8, Math.round(6 * scaleX));
+
+    if (sTop - marginTop < vpTop) {
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + (sTop - marginTop - vpTop));
+    } else if (sBottom + marginBottom > vpBottom) {
+      viewport.scrollTop += (sBottom + marginBottom - vpBottom);
+    }
+
+    if (sLeft - marginX < vpLeft) {
+      viewport.scrollLeft = Math.max(0, viewport.scrollLeft + (sLeft - marginX - vpLeft));
+    } else if (sRight + marginX > vpRight) {
+      viewport.scrollLeft += (sRight + marginX - vpRight);
+    }
+  },
+
+  updateHeader(layout) {
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    const catName = SpriteAppCtrl.getCatLabel(state.cat);
+    const modeName = (state.layoutMode === "rep") ? "代表一覧" : "全コマ展開";
+    $("sheetTitle").textContent = `${catName} [${modeName}] (${layout.slots.length}コマ)` + (ent ? ` / 選択: ${ent.name}` : "");
+    $("sheetDim").textContent = `${layout.width}×${layout.height}px`;
+  },
+
+  hitSlot(clientX, clientY) {
     const sheetCanvas = $("sheetCanvas");
-    if (syncViewportHeight()) renderSheet();
-    updateSheetHeader({ width: sheetCanvas.width, height: sheetCanvas.height, slots: state.slots });
-  }
-  updateSlotCursors();
-  scrollSelectedSlotIntoView();
-}
-
-function pickNearestSlotInRow(targetY, curCenterX, fallback) {
-  let bestSlot = fallback;
-  let bestDist = Infinity;
-  for (const s of state.slots) {
-    if (s.boxY !== targetY) continue;
-    const dist = Math.abs((s.boxX + s.boxW / 2) - curCenterX);
-    if (dist < bestDist) { bestDist = dist; bestSlot = s; }
-  }
-  return bestSlot;
-}
-
-function moveSlotSelection(key) {
-  if (!state.rom || state.slots.length === 0) return;
-  let idx = findSelectedSlotIndex();
-  if (idx < 0) idx = 0;
-  const curSlot = state.slots[idx];
-  let nextSlot = curSlot;
-  if (key === "ArrowLeft") {
-    nextSlot = state.slots[Math.max(0, idx - 1)];
-  } else if (key === "ArrowRight") {
-    nextSlot = state.slots[Math.min(state.slots.length - 1, idx + 1)];
-  } else {
-    const isUp = (key === "ArrowUp" || key === "PageUp");
-    const rowYs = Array.from(new Set(state.slots.map(s => s.boxY))).sort((a, b) => a - b);
-    const curRowIdx = rowYs.indexOf(curSlot.boxY);
-    let targetY = null;
-    if (key === "ArrowUp" || key === "ArrowDown") {
-      const nextRowIdx = curRowIdx + (isUp ? -1 : 1);
-      if (curRowIdx >= 0 && nextRowIdx >= 0 && nextRowIdx < rowYs.length) {
-        targetY = rowYs[nextRowIdx];
-      }
-    } else {
-      const viewport = $("viewport");
-      const canvas = $("sheetCanvas");
-      const scaleY = (canvas && canvas.height > 0)
-        ? (parseFloat(canvas.style.height) || canvas.height) / canvas.height
-        : 1;
-      const viewH = (viewport && viewport.clientHeight > 0) ? viewport.clientHeight : 0;
-      const rowSpan = curSlot.boxH + (state.ovLabel ? 14 : 3);
-      const pageLogicalH = Math.max(rowSpan, Math.floor(viewH / Math.max(0.1, scaleY)) - rowSpan);
-      if (isUp) {
-        const goalY = curSlot.boxY - pageLogicalH;
-        const cands = rowYs.filter(y => y < curSlot.boxY);
-        if (cands.length > 0) {
-          const within = cands.filter(y => y >= goalY);
-          targetY = within.length > 0 ? within[0] : cands[cands.length - 1];
-        }
-      } else {
-        const goalY = curSlot.boxY + pageLogicalH;
-        const cands = rowYs.filter(y => y > curSlot.boxY);
-        if (cands.length > 0) {
-          const within = cands.filter(y => y <= goalY);
-          targetY = within.length > 0 ? within[within.length - 1] : cands[0];
-        }
-      }
-    }
-    if (targetY !== null) {
-      nextSlot = pickNearestSlotInRow(targetY, curSlot.boxX + curSlot.boxW / 2, curSlot);
-    }
-  }
-  if (nextSlot !== curSlot) selectSlot(nextSlot);
-  scrollSelectedSlotIntoView();
-}
-
-const KEY_ACTIONS = {
-  " ": () => toggleAnim(),
-  "[": () => stepFrame(-1),
-  ",": () => stepFrame(-1),
-  "]": () => stepFrame(1),
-  ".": () => stepFrame(1),
-  p: e => cyclePalette(e.shiftKey ? -1 : 1),
-  s: () => toggleEnemyBulletPair(),
-  a: () => toggleAttackPose(),
-  e: () => toggleLayoutMode(),
-  c: e => cycleCategory(e.shiftKey ? -1 : 1),
-  f: () => toggleBlink(),
-  "+": () => stepZoom(1),
-  "=": () => stepZoom(1),
-  ";": () => stepZoom(1),
-  "-": () => stepZoom(-1)
-};
-const KEY_CODE_ACTIONS = {
-  Space: () => toggleAnim(),
-  NumpadAdd: () => stepZoom(1),
-  NumpadSubtract: () => stepZoom(-1)
-};
-
-/* ---------- PNG 書き出し & テーマ & ROM読込 ---------- */
-
-function saveSheetPng() {
-  if (!state.rom) return;
-  const canvas = $("sheetCanvas");
-  const ver = state.profile.version.toLowerCase();
-  const outName = `hydlide3_${ver}_sprites_${state.cat}_${state.layoutMode}.png`;
-  const a = document.createElement("a");
-  a.href = canvas.toDataURL("image/png");
-  a.download = outName;
-  a.click();
-  setStatus(`一覧PNGを保存しました: ${outName} (${canvas.width}×${canvas.height}px)`, "ok");
-}
-
-function saveSinglePng() {
-  if (!state.rom) return;
-  const ent = getSelectedEntry();
-  if (!ent) return;
-  const fr = getSelectedFrame(ent);
-  const pal = getCurrentPalette();
-  const palKey = getCurrentPalKey();
-  const sprCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink });
-
-  const scale = state.previewScale;
-  const out = document.createElement("canvas");
-  out.width = ent.w * scale;
-  out.height = ent.h * scale;
-  const ctx = out.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  const isTransparent = state.bgMode.startsWith("checker");
-  if (!isTransparent) {
-    paintBgRect(ctx, 0, 0, out.width, out.height, state.bgMode);
-  }
-  ctx.drawImage(sprCvs, 0, 0, ent.w, ent.h, 0, 0, out.width, out.height);
-
-  const ver = state.profile.version.toLowerCase();
-  const outName = `hydlide3_${ver}_${ent.cat}_${ent.hexId}_f${fr.frameIdx}.png`;
-  const a = document.createElement("a");
-  a.href = out.toDataURL("image/png");
-  a.download = outName;
-  a.click();
-  setStatus(`コマPNGを保存しました: ${outName} (${out.width}×${out.height}px${isTransparent ? " / 透過" : ""})`, "ok");
-}
-
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  $("btnTheme").textContent = (t === "light") ? "色:明" : "色:実機";
-  try { localStorage.setItem("hyd3_sprite_theme", t); } catch (_) {}
-}
-
-function initTheme() {
-  let t = "retro";
-  try {
-    const s = localStorage.getItem("hyd3_sprite_theme");
-    if (s === "light" || s === "retro") t = s;
-  } catch (_) {}
-  applyTheme(t);
-}
-
-function openRomFile(file) {
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const bytes = new Uint8Array(reader.result);
-      const profile = RomDetector.detect(bytes);
-      const wasLoaded = !!state.rom;
-
-      state.rom = bytes;
-      state.profile = profile;
-      state.fileName = file.name;
-      state.bgCache = new BgAndMaskCache(bytes, profile, state.msx1PalMode);
-      state.spriteCache = new SpriteCache(bytes, profile);
-      state.catalog = SpriteRomResolver.buildCatalog(bytes, profile);
-      state.lastMasterUid = "";
-      state.lastPickerSig = "";
-      if (!wasLoaded) {
-        state.selectedUid = "player:0";
-        state.dir = 1;
-        state.selectedFrameIdx = 2;
-        const d0 = state.bgCache.decodeBank(state.bgCache.getGfxBankByGroup(state.maskBankGroup));
-        const footIdx = d0.maskMeta.findIndex(m => m.kind === "foot");
-        state.maskTileChip = (footIdx >= 0) ? footIdx : 0x78;
-      } else {
-        const curEnt = state.catalog.getByUid(state.selectedUid);
-        if (!curEnt) setSelection(state.catalog.entries[0], 0);
-        else state.selectedFrameIdx = clampFrameIdx(curEnt, state.selectedFrameIdx);
-      }
-
-      const bdg = $("romBadge");
-      bdg.textContent = profile.label;
-      bdg.className = "bdg good";
-
-      $("drop").classList.add("compact");
-      $("dropBig").textContent = `読込中: ${file.name} (${profile.label} / ${bytes.length.toLocaleString()}B)`;
-      $("dropSub").textContent = "クリック／ドロップでROM変更";
-      $("btnPngSheet").disabled = false;
-      $("btnPngSingle").disabled = false;
-      $("viewer").classList.remove("hidden");
-
-      syncAndRenderAll();
-      scrollSelectedSlotIntoView();
-      setStatus(
-        wasLoaded
-          ? `ROMを切り替えました: ${file.name} [${profile.label}]`
-          : `ROMを読み込みました: ${file.name} [${profile.label}] — 全${state.catalog.entries.length}項目`,
-        "ok"
-      );
-    } catch (err) {
-      setStatus(err.message || "ROM読み込みに失敗しました。", "err");
-    }
-  };
-  reader.readAsArrayBuffer(file);
-}
-
-/* ============================================================================
- * ビューアー固有 3. 初期化・イベント接続
- * ============================================================================ */
-
-function initUI() {
-  initTheme();
-
-  $("btnTheme").addEventListener("click", () => {
-    applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
-    if (state.rom) relayoutAndRenderSheet();
-  });
-  $("btnPngSheet").addEventListener("click", saveSheetPng);
-  $("btnPngSingle").addEventListener("click", saveSinglePng);
-
-  document.querySelectorAll("#catSeg button").forEach(btn => {
-    btn.addEventListener("click", () => setCategory(btn.dataset.cat));
-  });
-
-  document.querySelectorAll("#layoutSeg button").forEach(btn => {
-    btn.addEventListener("click", () => setLayoutMode(btn.dataset.layout));
-  });
-
-  document.querySelectorAll("#zoomSeg button").forEach(btn => {
-    btn.addEventListener("click", () => setZoom(btn.dataset.zoom));
-  });
-
-  document.querySelectorAll("#bgSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      state.bgMode = btn.dataset.bg;
-      syncAndRenderAll();
-    });
-  });
-
-  $("btnOvBox").addEventListener("click", () => { state.ovBox = !state.ovBox; syncAndRenderAll(); });
-  $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRenderAll(); });
-  $("btnOvLabel").addEventListener("click", () => { state.ovLabel = !state.ovLabel; syncAndRenderAll(); scrollSelectedSlotIntoView(); });
-  $("btnBlink").addEventListener("click", toggleBlink);
-
-  $("selMsx1Pal").addEventListener("change", e => {
-    state.msx1PalMode = e.target.value;
-    if (state.bgCache) state.bgCache.setMsx1PaletteMode(state.msx1PalMode);
-    syncAndRenderAll();
-    e.target.blur();
-  });
-  $("selGfxGroup").addEventListener("change", e => {
-    state.msx2GfxGroup = Number(e.target.value);
-    syncAndRenderAll();
-    e.target.blur();
-  });
-  document.querySelectorAll("#timeSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      state.msx2TimeKey = btn.dataset.time;
-      syncAndRenderAll();
-    });
-  });
-
-  // 一覧キャンバス操作（プレス即時切替＆ドラッグ追従）
-  const sheetCanvas = $("sheetCanvas");
-  let isSheetDragging = false;
-  let lastDragSlot = null;
-  const hitSlot = (clientX, clientY) => {
     const rect = sheetCanvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const px = (clientX - rect.left) * (sheetCanvas.width / rect.width);
@@ -4235,208 +3126,1335 @@ function initUI() {
       }
     }
     return null;
-  };
+  },
 
-  sheetCanvas.addEventListener("mousedown", e => {
-    if (!state.rom || e.button !== 0) return;
-    e.preventDefault();
-    isSheetDragging = true;
-    const sl = hitSlot(e.clientX, e.clientY);
-    lastDragSlot = sl;
-    if (sl) {
-      state.hoverSlot = sl;
-      selectSlot(sl);
+  pickNearestSlotInRow(targetY, curCenterX, fallback) {
+    let bestSlot = fallback;
+    let bestDist = Infinity;
+    for (const s of state.slots) {
+      if (s.boxY !== targetY) continue;
+      const dist = Math.abs((s.boxX + s.boxW / 2) - curCenterX);
+      if (dist < bestDist) { bestDist = dist; bestSlot = s; }
     }
-  });
+    return bestSlot;
+  },
 
-  window.addEventListener("mousemove", e => {
-    if (!isSheetDragging) return;
-    if (e.buttons !== undefined && !(e.buttons & 1)) {
-      isSheetDragging = false;
-      lastDragSlot = null;
-      return;
-    }
-    const sl = hitSlot(e.clientX, e.clientY);
-    if (sl === lastDragSlot) return;
-    lastDragSlot = sl;
-    state.hoverSlot = sl;
-    if (sl) selectSlot(sl);
-    else updateSlotCursors();
-  });
-
-  window.addEventListener("mouseup", () => { isSheetDragging = false; lastDragSlot = null; });
-  window.addEventListener("blur", () => { isSheetDragging = false; lastDragSlot = null; });
-
-  sheetCanvas.addEventListener("mousemove", e => {
-    if (isSheetDragging) return;
-    const sl = hitSlot(e.clientX, e.clientY);
-    if (sl !== state.hoverSlot) {
-      state.hoverSlot = sl;
-      updateSlotCursors();
-    }
-  });
-  sheetCanvas.addEventListener("mouseleave", () => {
-    if (!isSheetDragging && state.hoverSlot) {
-      state.hoverSlot = null;
-      updateSlotCursors();
-    }
-  });
-
-  // プレビュー＆アニメ操作
-  $("btnPlay").addEventListener("click", toggleAnim);
-  $("btnFramePrev").addEventListener("click", () => stepFrame(-1));
-  $("btnFrameNext").addEventListener("click", () => stepFrame(1));
-  $("selPreviewScale").addEventListener("change", e => {
-    state.previewScale = Number(e.target.value);
-    renderPreviewAndDetails();
-    e.target.blur();
-  });
-  $("selAnimMode").addEventListener("change", e => {
-    state.animMode = e.target.value;
-    e.target.blur();
-  });
-  $("selAnimSpeed").addEventListener("change", e => {
-    state.animSpeed = Number(e.target.value);
-    if (state.animPlaying) startAnim();
-    e.target.blur();
-  });
-
-  document.querySelectorAll("#dirSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const ent = getSelectedEntry();
-      if (!ent) return;
-      state.dir = Number(btn.dataset.dir);
-      state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
-        dirIdx: state.dir,
-        poseAttack: state.poseAttack,
-        walkStep: 0
-      });
-      renderPreviewAndDetails();
-      updateSlotCursors();
-      scrollSelectedSlotIntoView();
-    });
-  });
-
-  $("btnPoseAttack").addEventListener("click", toggleAttackPose);
-
-  // 背景マスクテスト操作
-  $("chkMaskEnable").addEventListener("change", e => {
-    state.maskEnable = e.target.checked;
-    renderMaskTest();
-  });
-  $("selMaskBank").addEventListener("change", e => {
-    state.maskBankGroup = Number(e.target.value);
-    renderMaskTest();
-    e.target.blur();
-  });
-  document.querySelectorAll("#mtPosSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      state.maskPos = btn.dataset.pos;
-      syncControls();
-      renderMaskTest();
-    });
-  });
-  $("btnMaskOverlay").addEventListener("click", () => {
-    state.maskOverlay = !state.maskOverlay;
-    syncControls();
-    renderMaskTest();
-  });
-  $("btnFloorClear").addEventListener("click", () => {
-    state.maskFloorChip = -1;
-    renderMaskTest();
-  });
-
-  const bgPicker = $("bgTilePicker");
-  let pickerDragBtn = -1;
-  let lastPickedChip = -1;
-  const pickBgChipAt = (clientX, clientY, btn) => {
-    const rect = bgPicker.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const px = (clientX - rect.left) * (bgPicker.width / rect.width);
-    const py = (clientY - rect.top) * (bgPicker.height / rect.height);
-    if (px < 0 || py < 0 || px >= bgPicker.width || py >= bgPicker.height) return;
-    const cols = Math.max(1, Math.floor(bgPicker.width / 16));
-    const col = Math.floor(px / 16);
-    const row = Math.floor(py / 16);
-    const chip = row * cols + col;
-    if (chip < 0 || chip >= 200 || chip === lastPickedChip) return;
-    lastPickedChip = chip;
-    if (btn === 2) {
-      if (state.maskFloorChip !== chip) {
-        state.maskFloorChip = chip;
-        renderMaskTest();
+  moveSelection(key) {
+    if (!state.rom || state.slots.length === 0) return;
+    let idx = this.findSelectedSlotIndex();
+    if (idx < 0) idx = 0;
+    const curSlot = state.slots[idx];
+    let nextSlot = curSlot;
+    if (key === "ArrowLeft") {
+      nextSlot = state.slots[Math.max(0, idx - 1)];
+    } else if (key === "ArrowRight") {
+      nextSlot = state.slots[Math.min(state.slots.length - 1, idx + 1)];
+    } else {
+      const isUp = (key === "ArrowUp" || key === "PageUp");
+      const rowYs = Array.from(new Set(state.slots.map(s => s.boxY))).sort((a, b) => a - b);
+      const curRowIdx = rowYs.indexOf(curSlot.boxY);
+      let targetY = null;
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        const nextRowIdx = curRowIdx + (isUp ? -1 : 1);
+        if (curRowIdx >= 0 && nextRowIdx >= 0 && nextRowIdx < rowYs.length) {
+          targetY = rowYs[nextRowIdx];
+        }
+      } else {
+        const viewport = $("viewport");
+        const canvas = $("sheetCanvas");
+        const scaleY = (canvas && canvas.height > 0)
+          ? (parseFloat(canvas.style.height) || canvas.height) / canvas.height
+          : 1;
+        const viewH = (viewport && viewport.clientHeight > 0) ? viewport.clientHeight : 0;
+        const rowSpan = curSlot.boxH + (state.ovLabel ? 14 : 3);
+        const pageLogicalH = Math.max(rowSpan, Math.floor(viewH / Math.max(0.1, scaleY)) - rowSpan);
+        if (isUp) {
+          const goalY = curSlot.boxY - pageLogicalH;
+          const cands = rowYs.filter(y => y < curSlot.boxY);
+          if (cands.length > 0) {
+            const within = cands.filter(y => y >= goalY);
+            targetY = within.length > 0 ? within[0] : cands[cands.length - 1];
+          }
+        } else {
+          const goalY = curSlot.boxY + pageLogicalH;
+          const cands = rowYs.filter(y => y > curSlot.boxY);
+          if (cands.length > 0) {
+            const within = cands.filter(y => y <= goalY);
+            targetY = within.length > 0 ? within[within.length - 1] : cands[0];
+          }
+        }
       }
-    } else if (state.maskTileChip !== chip) {
-      state.maskTileChip = chip;
-      renderMaskTest();
+      if (targetY !== null) {
+        nextSlot = this.pickNearestSlotInRow(targetY, curSlot.boxX + curSlot.boxW / 2, curSlot);
+      }
     }
-  };
-  bgPicker.addEventListener("contextmenu", e => e.preventDefault());
-  bgPicker.addEventListener("mousedown", e => {
-    if (!state.rom || (e.button !== 0 && e.button !== 2)) return;
-    e.preventDefault();
-    pickerDragBtn = e.button;
-    lastPickedChip = -1;
-    pickBgChipAt(e.clientX, e.clientY, pickerDragBtn);
-  });
-  window.addEventListener("mousemove", e => {
-    if (pickerDragBtn < 0) return;
-    const held = (pickerDragBtn === 2) ? (e.buttons & 2) : (e.buttons & 1);
-    if (e.buttons !== undefined && !held) { pickerDragBtn = -1; lastPickedChip = -1; return; }
-    pickBgChipAt(e.clientX, e.clientY, pickerDragBtn);
-  });
-  window.addEventListener("mouseup", () => { pickerDragBtn = -1; lastPickedChip = -1; });
-  window.addEventListener("blur", () => { pickerDragBtn = -1; lastPickedChip = -1; });
+    if (nextSlot !== curSlot) SpriteAppCtrl.selectSlot(nextSlot);
+    this.scrollSelectedIntoView();
+  },
 
-  // キーボード操作
-  document.addEventListener("keydown", e => {
+  savePng() {
     if (!state.rom) return;
-    const tag = e.target && e.target.tagName;
-    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const canvas = $("sheetCanvas");
+    const ver = state.profile.version.toLowerCase();
+    const outName = `hydlide3_${ver}_sprites_${state.cat}_${state.layoutMode}.png`;
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = outName;
+    a.click();
+    SpriteAppCtrl.setStatus(`一覧PNGを保存しました: ${outName} (${canvas.width}×${canvas.height}px)`, "ok");
+  },
 
-    if (e.key >= "1" && e.key <= "7") {
-      setCategory(CAT_ORDER[Number(e.key) - 1]);
+  bindInput() {
+    const sheetCanvas = $("sheetCanvas");
+    let isSheetDragging = false;
+    let lastDragSlot = null;
+
+    sheetCanvas.addEventListener("mousedown", e => {
+      if (!state.rom || e.button !== 0) return;
+      e.preventDefault();
+      isSheetDragging = true;
+      const sl = this.hitSlot(e.clientX, e.clientY);
+      lastDragSlot = sl;
+      if (sl) {
+        state.hoverSlot = sl;
+        SpriteAppCtrl.selectSlot(sl);
+      }
+    });
+
+    window.addEventListener("mousemove", e => {
+      if (!isSheetDragging) return;
+      if (e.buttons !== undefined && !(e.buttons & 1)) {
+        isSheetDragging = false;
+        lastDragSlot = null;
+        return;
+      }
+      const sl = this.hitSlot(e.clientX, e.clientY);
+      if (sl === lastDragSlot) return;
+      lastDragSlot = sl;
+      state.hoverSlot = sl;
+      if (sl) SpriteAppCtrl.selectSlot(sl);
+      else this.updateCursors();
+    });
+
+    window.addEventListener("mouseup", () => { isSheetDragging = false; lastDragSlot = null; });
+    window.addEventListener("blur", () => { isSheetDragging = false; lastDragSlot = null; });
+
+    sheetCanvas.addEventListener("mousemove", e => {
+      if (isSheetDragging) return;
+      const sl = this.hitSlot(e.clientX, e.clientY);
+      if (sl !== state.hoverSlot) {
+        state.hoverSlot = sl;
+        this.updateCursors();
+      }
+    });
+    sheetCanvas.addEventListener("mouseleave", () => {
+      if (!isSheetDragging && state.hoverSlot) {
+        state.hoverSlot = null;
+        this.updateCursors();
+      }
+    });
+  }
+};
+
+/* ============================================================================
+ * ビューアー固有 4. 拡大プレビュー・プレーン分解・詳細・アニメ再生 (SpritePreviewCtrl)
+ * ============================================================================ */
+
+const SpritePreviewCtrl = {
+  render({ updateMaskTest = true } = {}) {
+    if (!state.rom) return;
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent) return;
+    const fr = SpriteAppCtrl.getSelectedFrame(ent);
+    const pal = SpriteAppCtrl.getCurrentPalette();
+    const palKey = SpriteAppCtrl.getCurrentPalKey();
+
+    const pvCanvas = $("previewCanvas");
+    const scale = state.previewScale;
+    pvCanvas.width = ent.w * scale;
+    pvCanvas.height = ent.h * scale;
+    const ctx = pvCanvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    SpriteAppCtrl.paintBgRect(ctx, 0, 0, pvCanvas.width, pvCanvas.height, state.bgMode);
+
+    const sprCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink });
+    ctx.drawImage(sprCvs, 0, 0, ent.w, ent.h, 0, 0, pvCanvas.width, pvCanvas.height);
+
+    if (state.ovGrid) {
+      ctx.strokeStyle = "rgba(255,255,255,0.28)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(8 * scale + 0.5, 0);
+      ctx.lineTo(8 * scale + 0.5, pvCanvas.height);
+      for (let y = 8; y < ent.h; y += 8) {
+        ctx.moveTo(0, y * scale + 0.5);
+        ctx.lineTo(pvCanvas.width, y * scale + 0.5);
+      }
+      ctx.stroke();
+    }
+
+    const pvTxt = `コマ ${fr.frameIdx + 1}/${ent.frames.length} (${fr.label})`;
+    $("pvFrameTxt").textContent = pvTxt;
+    $("pvFrameTxt").title = pvTxt;
+
+    // 方向・攻撃ボタン同期（データ駆動: SpritePoseResolver）
+    const ds = SpritePoseResolver.getDirSystem(ent);
+    $("dirRow").style.visibility = ent.hasDir ? "visible" : "hidden";
+    $("btnPoseAttack").style.visibility = ent.hasAttack ? "visible" : "hidden";
+    if (ent.hasDir) {
+      document.querySelectorAll("#dirSeg button").forEach(b => {
+        const d = Number(b.dataset.dir);
+        b.textContent = ds.labels[d] || String(d);
+        b.title = `${SpriteAppCtrl.getCatLabel(ent.cat)}向き: ${ds.labels[d] || d} (実機ビット ${hex2(ds.dirToHwBit[d] || 0)}H)`;
+        b.classList.toggle("active", d === state.dir);
+      });
+      $("btnPoseAttack").classList.toggle("active", state.poseAttack);
+    }
+
+    // プレーン分解表示
+    const strip = $("planeStrip");
+    strip.innerHTML = "";
+    const pScale = (ent.h > 16) ? 1 : 2;
+    for (let p = 0; p < fr.planes.length; p++) {
+      const item = document.createElement("div");
+      item.className = "plane-item";
+      const c = document.createElement("canvas");
+      c.width = ent.w * pScale;
+      c.height = ent.h * pScale;
+      const pctx = c.getContext("2d");
+      pctx.imageSmoothingEnabled = false;
+      pctx.fillStyle = "#080c18";
+      pctx.fillRect(0, 0, c.width, c.height);
+      const pCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink, onlyPlane: p });
+      pctx.drawImage(pCvs, 0, 0, ent.w, ent.h, 0, 0, c.width, c.height);
+
+      const lbl = document.createElement("span");
+      if (state.profile.version === "MSX1") {
+        const col = state.blink ? (fr.planes[p].blinkColor ?? fr.planes[p].color) : fr.planes[p].color;
+        lbl.textContent = `P${p}:${hex2(col)}H`;
+      } else {
+        lbl.textContent = (fr.planes.length > 1) ? `P${p}(CC=${p})` : "P0";
+      }
+      item.appendChild(c);
+      item.appendChild(lbl);
+      strip.appendChild(item);
+    }
+
+    // 詳細テーブル
+    const setTxt = (id, t) => { const el = $(id); el.textContent = t; el.title = t; };
+    $("si_catBadge").textContent = SpriteAppCtrl.getCatLabel(ent.cat);
+    setTxt("si_name", ent.name);
+    setTxt("si_idFrame", `ID=${ent.hexId}H / ${fr.label}`);
+    setTxt("si_size", `${ent.w}×${ent.h}px / ${fr.planes.length}プレーン` + (state.profile.version === "MSX2" && fr.planes.length === 2 ? " (OR合成)" : ""));
+    const bankNum = Math.floor(fr.romOff / 0x2000);
+    const bankOff = fr.romOff % 0x2000;
+    setTxt("si_rom", `Bank ${bankNum} (${hex2(bankNum)}H) +${hex4(bankOff)}H (ROM ${hex5(fr.romOff)}H)`);
+
+    if (state.profile.version === "MSX2") {
+      const p0 = fr.planes[0];
+      const lineCols = Array.from(state.rom.subarray(p0.colOff, p0.colOff + 16), b => hex2(b & 0x0F)).join(" ");
+      setTxt("si_color", `P0行色: ${lineCols}`);
+    } else {
+      setTxt("si_color", ent.colorDesc);
+    }
+    setTxt("si_note", ent.note);
+
+    this.renderMasterPanel(ent);
+    if (updateMaskTest) MaskTestView.render();
+  },
+
+  syncDirAndPoseFromFrame(ent, frameIdx) {
+    const pose = SpritePoseResolver.syncPoseFromFrame(ent, frameIdx);
+    if (!ent || !ent.hasDir) return;
+    state.dir = pose.dirIdx;
+    state.poseAttack = pose.poseAttack;
+  },
+
+  renderMasterPanel(ent) {
+    if (state.lastMasterUid === ent.uid) return;
+    state.lastMasterUid = ent.uid;
+    const box = $("masterContent");
+    box.innerHTML = "";
+    if (ent.cat === "enemy" || ent.cat === "bullet") {
+      const isBullet = (ent.cat === "bullet");
+      const pairEnt = isBullet
+        ? state.catalog.getEnemyForBullet(ent.id)
+        : state.catalog.getBulletForEnemyDef(ent.id);
+      const hasPair = !!pairEnt;
+      const bulletHex = isBullet ? ent.hexId : (pairEnt ? pairEnt.hexId : "--");
+      const enemyHex = isBullet ? (pairEnt ? pairEnt.hexId : "--") : ent.hexId;
+      const isRanged = ent.users.some(u => u.isRanged);
+      const kindLbl = isRanged ? "遠距離弾" : "近接効果";
+      const bossInfo = HYD3_SPRITE_DB.encounterRules.bossBullets[isBullet ? ent.id : (pairEnt ? pairEnt.id : -1)];
+      const bossLbl = bossInfo ? `＋${bossInfo.bossName}弾` : "";
+      $("masterWinTitle").textContent = isBullet
+        ? `弾・効果 ${bulletHex}H［${kindLbl}${bossLbl}］（敵スプライト ${enemyHex}H 用）（クリックで本体へ）`
+        : (hasPair
+            ? `敵スプライト ${enemyHex}H（弾・効果 ${bulletHex}H［${kindLbl}］）（クリックで弾へ）`
+            : `敵/NPCスプライト ${enemyHex}H（攻撃・弾なし）`);
+      $("masterWinSub").textContent = `該当 ${ent.users.length}種`;
+      if (ent.users.length === 0) {
+        box.innerHTML = `<div class="note">このスプライトを使用するキャラクターはありません。</div>`;
+        return;
+      }
+      const grid = document.createElement("div");
+      grid.className = "master-grid-cards";
+      for (const u of ent.users) {
+        const card = document.createElement("div");
+        card.className = "master-card" + (u.isNpc ? " is-npc" : (u.isGood ? " is-good" : ""));
+        const atkTag = u.isNpc ? "[NPC]" : `${u.isGood ? "[善" : "[敵"}・${u.isRanged ? "遠距離" : "近接"}]`;
+        const mapTxt = u.maps.length ? u.maps.join(", ") : "直接登場なし";
+        const dropTxt = HYD3_SPRITE_DB.formatDropInfo(u);
+        card.innerHTML = `
+          <div class="master-head">
+            <span>${hex2(u.mid)}H ${u.jp} (${u.en})</span>
+            <span style="color:var(--accent)">${atkTag}</span>
+          </div>
+          <div class="master-sub">
+            HP:${u.hp} / 攻:${u.atk} 防:${u.def} 腕:${u.str} 機:${u.agi} リーチ:${u.reach} / EXP:${u.exp} G:${u.gold}${dropTxt ? ` / 戦利品:${dropTxt}` : ""}<br>
+            出現: ${mapTxt}
+          </div>
+        `;
+        if (hasPair) {
+          card.style.cursor = "pointer";
+          card.title = isBullet
+            ? `クリックで敵本体のスプライト (${enemyHex}H) を表示`
+            : `クリックでこの敵の弾・効果 (${bulletHex}H: ${kindLbl}) を表示`;
+          card.addEventListener("mousedown", e => {
+            if (e.button !== 0) return;
+            SpriteAppCtrl.switchToPairEntry(pairEnt);
+          });
+        }
+        grid.appendChild(card);
+      }
+      box.appendChild(grid);
       return;
     }
-    const k = e.key.toLowerCase();
-    const action = (Object.prototype.hasOwnProperty.call(KEY_ACTIONS, k) && KEY_ACTIONS[k])
-      || (Object.prototype.hasOwnProperty.call(KEY_CODE_ACTIONS, e.code) && KEY_CODE_ACTIONS[e.code]);
-    if (action) {
-      e.preventDefault();
-      action(e);
+
+    if (ent.cat === "player") {
+      $("masterWinTitle").textContent = `プレイヤー装備構成 ${ent.hexId}H（クリックで切替）`;
+      $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.playerConfigs.length}構成`;
+      const grid = document.createElement("div");
+      grid.className = "master-grid-2col";
+      for (const cfg of HYD3_SPRITE_DB.playerConfigs) {
+        const card = document.createElement("div");
+        card.className = "master-card" + (cfg.id === ent.id ? " is-sel" : "");
+        card.style.cursor = "pointer";
+        card.innerHTML = `<div class="master-head"><span>${cfg.name}</span></div>`;
+        card.addEventListener("mousedown", e => {
+          if (e.button !== 0) return;
+          const nextEnt = state.catalog.getPlayer(cfg.id);
+          if (!nextEnt) return;
+          SpriteAppCtrl.setSelection(nextEnt, state.selectedFrameIdx);
+          SpriteAppCtrl.syncAndRenderAll();
+          SpriteSheetView.scrollSelectedIntoView();
+        });
+        grid.appendChild(card);
+      }
+      box.appendChild(grid);
       return;
     }
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(e.key)) {
-      e.preventDefault();
-      moveSlotSelection(e.key);
+
+    if (ent.cat === "weapon") {
+      $("masterWinTitle").textContent = `武器 ${ent.id}: ${ent.shortName}（クリックで切替）`;
+      $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.weapons.length}種`;
+      const grid = document.createElement("div");
+      grid.className = "master-grid-2col";
+      for (const wDef of HYD3_SPRITE_DB.weapons) {
+        const card = document.createElement("div");
+        card.className = "master-card" + (wDef.num === ent.id ? " is-sel" : "");
+        card.style.cursor = "pointer";
+        card.innerHTML = `<div class="master-head"><span>${wDef.num}: ${wDef.name}</span></div>`;
+        card.addEventListener("mousedown", e => {
+          if (e.button !== 0) return;
+          const nextEnt = state.catalog.getWeapon(wDef.num);
+          if (!nextEnt) return;
+          SpriteAppCtrl.setSelection(nextEnt, state.selectedFrameIdx);
+          SpriteAppCtrl.syncAndRenderAll();
+          SpriteSheetView.scrollSelectedIntoView();
+        });
+        grid.appendChild(card);
+      }
+      box.appendChild(grid);
+      return;
     }
-  });
 
-  window.addEventListener("resize", () => {
-    if (state.rom) relayoutAndRenderSheet();
-  });
+    $("masterWinTitle").textContent = "カテゴリ仕様メモ";
+    $("masterWinSub").textContent = SpriteAppCtrl.getCatLabel(ent.cat);
+    const card = document.createElement("div");
+    card.className = "master-card";
+    card.innerHTML = `
+      <div class="master-head"><span>${ent.name}</span></div>
+      <div class="master-sub">${ent.note}<br>${ent.colorDesc}</div>
+    `;
+    box.appendChild(card);
+  },
 
-  // ファイルドロップ・選択
-  const drop = $("drop"), fi = $("fileInput");
-  drop.addEventListener("click", () => fi.click());
-  fi.addEventListener("change", () => {
-    if (fi.files[0]) openRomFile(fi.files[0]);
-    fi.value = "";
-  });
-  ["dragover", "dragenter"].forEach(ev => {
-    document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); });
-  });
-  ["dragleave", "drop"].forEach(ev => {
-    document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); });
-  });
-  document.addEventListener("drop", e => {
-    const f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) openRomFile(f);
-  });
-}
+  renderPaletteBar() {
+    if (!state.rom) return;
+    const pal = SpriteAppCtrl.getCurrentPalette();
+    const pg = $("palGrid");
+    pg.innerHTML = "";
+    for (let c = 0; c < 16; c++) {
+      const p = pal[c];
+      const d = document.createElement("div");
+      d.className = "swatch";
+      d.style.backgroundColor = `rgb(${p.r},${p.g},${p.b})`;
+      d.textContent = c.toString(16).toUpperCase();
+      d.title = `色 ${c} (${hex2(c)}H): ${p.rawLabel} / RGB(${p.r}, ${p.g}, ${p.b})`;
+      pg.appendChild(d);
+    }
+    if (state.profile.version === "MSX1") {
+      const prof = MSX1_PALETTE_PROFILES[state.msx1PalMode] || MSX1_PALETTE_PROFILES.tms9918;
+      $("palInfoTxt").textContent = `MSX1 固定16色 (${prof.label})`;
+    } else {
+      const tName = { day: "昼", dusk: "朝夕", night: "夜" }[state.msx2TimeKey];
+      $("palInfoTxt").textContent = `MSX2 GFX組${state.msx2GfxGroup} (${tName})`;
+    }
+  },
 
-initUI();
+  stopAnim() {
+    if (state.animTimerId !== null) {
+      clearInterval(state.animTimerId);
+      state.animTimerId = null;
+    }
+    state.animPlaying = false;
+    $("btnPlay").textContent = "▶ 再生";
+    $("btnPlay").classList.remove("active");
+  },
+
+  stepAnim() {
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent || ent.frames.length <= 1) return;
+    state.animStep++;
+    const nextFrame = SpritePoseResolver.stepAnimation(ent, {
+      animMode: state.animMode,
+      animStep: state.animStep,
+      dirIdx: state.dir,
+      poseAttack: state.poseAttack,
+      currentFrameIdx: state.selectedFrameIdx
+    });
+    if (nextFrame === state.selectedFrameIdx) return;
+    state.selectedFrameIdx = nextFrame;
+    this.render();
+    SpriteSheetView.updateCursors();
+  },
+
+  startAnim() {
+    this.stopAnim();
+    state.animPlaying = true;
+    $("btnPlay").textContent = "⏸ 停止";
+    $("btnPlay").classList.add("active");
+    state.animTimerId = setInterval(() => this.stepAnim(), state.animSpeed);
+  },
+
+  toggleAnim() {
+    if (!state.rom) return;
+    if (state.animPlaying) this.stopAnim();
+    else this.startAnim();
+  },
+
+  setDir(dirIdx) {
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent) return;
+    state.dir = dirIdx;
+    state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+      dirIdx: state.dir,
+      poseAttack: state.poseAttack,
+      walkStep: 0
+    });
+    this.render();
+    SpriteSheetView.updateCursors();
+    SpriteSheetView.scrollSelectedIntoView();
+  },
+
+  toggleAttackPose() {
+    if (!state.rom) return;
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent || !ent.hasAttack) {
+      SpriteAppCtrl.setStatus("プレイヤーまたは敵/NPCを選択すると [A] で攻撃ポーズを切り替えられます。");
+      return;
+    }
+    state.poseAttack = !state.poseAttack;
+    state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+      dirIdx: state.dir,
+      poseAttack: state.poseAttack,
+      walkStep: 0
+    });
+    this.render();
+    SpriteSheetView.updateCursors();
+    SpriteSheetView.scrollSelectedIntoView();
+    SpriteAppCtrl.setStatus(`攻撃ポーズ: ${state.poseAttack ? "ON" : "OFF"}`);
+  },
+
+  stepFrame(delta) {
+    if (!state.rom) return;
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent || ent.frames.length <= 1) return;
+    const nextIdx = (state.selectedFrameIdx + delta + ent.frames.length) % ent.frames.length;
+    SpriteAppCtrl.setSelection(ent, nextIdx);
+    this.render();
+    SpriteSheetView.updateCursors();
+    SpriteSheetView.scrollSelectedIntoView();
+  },
+
+  saveSinglePng() {
+    if (!state.rom) return;
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent) return;
+    const fr = SpriteAppCtrl.getSelectedFrame(ent);
+    const pal = SpriteAppCtrl.getCurrentPalette();
+    const palKey = SpriteAppCtrl.getCurrentPalKey();
+    const sprCvs = state.spriteCache.getCanvas(ent, fr.frameIdx, pal, palKey, { blink: state.blink });
+
+    const scale = state.previewScale;
+    const out = document.createElement("canvas");
+    out.width = ent.w * scale;
+    out.height = ent.h * scale;
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    const isTransparent = state.bgMode.startsWith("checker");
+    if (!isTransparent) {
+      SpriteAppCtrl.paintBgRect(ctx, 0, 0, out.width, out.height, state.bgMode);
+    }
+    ctx.drawImage(sprCvs, 0, 0, ent.w, ent.h, 0, 0, out.width, out.height);
+
+    const ver = state.profile.version.toLowerCase();
+    const outName = `hydlide3_${ver}_${ent.cat}_${ent.hexId}_f${fr.frameIdx}.png`;
+    const a = document.createElement("a");
+    a.href = out.toDataURL("image/png");
+    a.download = outName;
+    a.click();
+    SpriteAppCtrl.setStatus(`コマPNGを保存しました: ${outName} (${out.width}×${out.height}px${isTransparent ? " / 透過" : ""})`, "ok");
+  },
+
+  bindInput() {
+    $("btnPlay").addEventListener("click", () => this.toggleAnim());
+    $("btnFramePrev").addEventListener("click", () => this.stepFrame(-1));
+    $("btnFrameNext").addEventListener("click", () => this.stepFrame(1));
+    $("selPreviewScale").addEventListener("change", e => {
+      state.previewScale = Number(e.target.value);
+      this.render();
+      e.target.blur();
+    });
+    $("selAnimMode").addEventListener("change", e => {
+      state.animMode = e.target.value;
+      e.target.blur();
+    });
+    $("selAnimSpeed").addEventListener("change", e => {
+      state.animSpeed = Number(e.target.value);
+      if (state.animPlaying) this.startAnim();
+      e.target.blur();
+    });
+    document.querySelectorAll("#dirSeg button").forEach(btn => {
+      btn.addEventListener("click", () => this.setDir(Number(btn.dataset.dir)));
+    });
+    $("btnPoseAttack").addEventListener("click", () => this.toggleAttackPose());
+  }
+};
+
+/* ============================================================================
+ * ビューアー固有 5. 4×4 背景マスク遮蔽テスト・BG チップピッカー (MaskTestView)
+ * ============================================================================ */
+
+const MaskTestView = {
+  offCompCanvas: document.createElement("canvas"),
+  offSprCanvas: document.createElement("canvas"),
+
+  getPickerCols() {
+    const winEl = $("winMaskTest");
+    if (!winEl || winEl.clientWidth <= 0) return 20;
+    const availW = winEl.clientWidth - 42;
+    if (availW >= 320) return 20;
+    return Math.max(8, Math.min(20, Math.floor(availW / 16)));
+  },
+
+  render() {
+    if (!state.rom || !state.bgCache) return;
+    const ent = SpriteAppCtrl.getSelectedEntry();
+    if (!ent) return;
+    const fr = SpriteAppCtrl.getSelectedFrame(ent);
+
+    const groupIdx = state.maskBankGroup;
+    const timeKey = (state.profile.version === "MSX2") ? state.msx2TimeKey : "day";
+    const gfxBank = state.bgCache.getGfxBankByGroup(groupIdx);
+    const bgDecoded = state.bgCache.decodeBank(gfxBank);
+    const bgPal = state.bgCache.getPalette(groupIdx, timeKey);
+    const sprPal = SpriteAppCtrl.getCurrentPalette();
+    const palKey = SpriteAppCtrl.getCurrentPalKey();
+
+    const cols = this.getPickerCols();
+    const pickerSig = `${state.profile.version}:${groupIdx}:${timeKey}:${state.msx1PalMode}:${cols}:${state.maskTileChip}:${state.maskFloorChip}`;
+    if (state.lastPickerSig !== pickerSig) {
+      state.lastPickerSig = pickerSig;
+      const picker = $("bgTilePicker");
+      const pickerAtlas = state.bgCache.getPickerAtlas(groupIdx, timeKey, cols);
+      if (picker.width !== pickerAtlas.width || picker.height !== pickerAtlas.height) {
+        picker.width = pickerAtlas.width;
+        picker.height = pickerAtlas.height;
+      }
+      const pkCtx = picker.getContext("2d");
+      pkCtx.imageSmoothingEnabled = false;
+      pkCtx.fillStyle = "#05050a";
+      pkCtx.fillRect(0, 0, picker.width, picker.height);
+      pkCtx.drawImage(pickerAtlas, 0, 0);
+      if (state.maskFloorChip >= 0) {
+        const fx = (state.maskFloorChip % cols) * 16;
+        const fy = Math.floor(state.maskFloorChip / cols) * 16;
+        pkCtx.strokeStyle = "#30d0ff";
+        pkCtx.lineWidth = 2;
+        pkCtx.strokeRect(fx + 1, fy + 1, 14, 14);
+      }
+      const tx = (state.maskTileChip % cols) * 16;
+      const ty = Math.floor(state.maskTileChip / cols) * 16;
+      pkCtx.strokeStyle = "#ff40ff";
+      pkCtx.lineWidth = 2;
+      pkCtx.strokeRect(tx + 1, ty + 1, 14, 14);
+    }
+
+    const chip = state.maskTileChip;
+    const floorChip = state.maskFloorChip;
+    const mm = bgDecoded.maskMeta[chip];
+    const mTypeTxt = (mm.kind === "none") ? "透過" : (mm.kind === "foot" ? "足元<78H" : "全身>=78H");
+    const mtTxt = `対象 ${hex2(chip)}H (${mTypeTxt})`;
+    $("mt_chipBadge").textContent = mtTxt;
+    $("mt_chipBadge").title = mtTxt;
+    $("btnFloorClear").textContent = (floorChip >= 0) ? `外周:${hex2(floorChip)}H→無地` : "外周:無地";
+    $("btnFloorClear").classList.toggle("active", floorChip >= 0);
+    $("mt_ruleDesc").textContent = (ent.maskLowerMode === 0xFF)
+      ? "武器・弾(FFH): 上下とも M>=78H のみ遮蔽"
+      : (ent.isLarge
+          ? "大型(16×24): 1段目M>=78H(遮蔽時は2段目も適用) / 3段目 そのまま遮蔽"
+          : "キャラ等(00H): 上段 M>=78Hのみ / 下段 そのまま遮蔽");
+
+    const bgCols = 4;
+    const bgRows = 4;
+    const baseW = bgCols * 16;
+    const baseH = bgRows * 16;
+    const compCanvas = this.offCompCanvas;
+    if (compCanvas.width !== baseW || compCanvas.height !== baseH) {
+      compCanvas.width = baseW;
+      compCanvas.height = baseH;
+    }
+    const cctx = compCanvas.getContext("2d");
+    const cImg = cctx.createImageData(baseW, baseH);
+    const cd = cImg.data;
+
+    const cellChipAt = (c, r) => (c >= 1 && c <= 2 && r >= 1 && r <= 2) ? chip : floorChip;
+
+    for (let by = 0; by < bgRows; by++) {
+      for (let bx = 0; bx < bgCols; bx++) {
+        const cellC = cellChipAt(bx, by);
+        const tileIdx = (cellC >= 0) ? bgDecoded.tiles[cellC] : null;
+        for (let py = 0; py < 16; py++) {
+          for (let px = 0; px < 16; px++) {
+            const o = ((by * 16 + py) * baseW + (bx * 16 + px)) * 4;
+            if (tileIdx) {
+              const rgb = bgPal[tileIdx[py * 16 + px]];
+              cd[o] = rgb.r; cd[o + 1] = rgb.g; cd[o + 2] = rgb.b; cd[o + 3] = 255;
+            } else {
+              const chk = (((bx * 16 + px) >> 2) + ((by * 16 + py) >> 2)) & 1;
+              cd[o] = chk ? 12 : 18;
+              cd[o + 1] = chk ? 20 : 28;
+              cd[o + 2] = chk ? 44 : 58;
+              cd[o + 3] = 255;
+            }
+          }
+        }
+      }
+    }
+    cctx.putImageData(cImg, 0, 0);
+
+    let sprRow;
+    if (!ent.isLarge) {
+      sprRow = (state.maskPos === "head") ? 2 : (state.maskPos === "foot" ? 0 : 1);
+    } else {
+      // 大型(16×24: sr=0..1が上半身、sr=2が足元):
+      //   head: sr=0..1(上半身16×16)が中央の対象チップ(row 1..2)に重なる (sprRow=1)
+      //   full: sr=1(胴体)とsr=2(足元)が中央の対象チップ(row 1..2)に重なる (sprRow=0)
+      //   foot: sr=2(足元16×8)のみが中央の対象チップ上段(row 1)に重なる (sprRow=-1)
+      sprRow = (state.maskPos === "head") ? 1 : (state.maskPos === "foot" ? -1 : 0);
+    }
+
+    const dec = state.spriteCache.getDecoded(ent, fr.frameIdx, sprPal, palKey, { blink: state.blink });
+    const masked = SpriteMaskComposer.applyMaskToScaledRgba(
+      dec,
+      (colCell, sr) => {
+        if (ent.isLarge && sr === 3) return { m: 0xC8 };
+        const gr = sprRow + sr;
+        if (gr < 0 || gr >= bgRows) return null;
+        const cId = cellChipAt(1 + colCell, gr);
+        return (cId >= 0) ? bgDecoded.maskMeta[cId] : null;
+      },
+      m => (bgDecoded.maskMeta[m] ? bgDecoded.maskMeta[m].bytes : SpriteMaskComposer.FULL_TRANSPARENT_BYTES),
+      {
+        scale: 2,
+        enabled: state.maskEnable,
+        maskLowerMode: ent.maskLowerMode,
+        highlightOccluded: state.maskOverlay
+      }
+    );
+
+    const tmpSpr = this.offSprCanvas;
+    if (tmpSpr.width !== masked.w || tmpSpr.height !== masked.h) {
+      tmpSpr.width = masked.w;
+      tmpSpr.height = masked.h;
+    }
+    tmpSpr.getContext("2d").putImageData(new ImageData(masked.rgba, masked.w, masked.h), 0, 0);
+    cctx.drawImage(tmpSpr, 16, sprRow * 16);
+
+    cctx.strokeStyle = "rgba(255,64,255,0.45)";
+    cctx.lineWidth = 1;
+    cctx.strokeRect(16.5, 16.5, 31, 31);
+
+    const out = $("maskTestCanvas");
+    const zoom = 2;
+    out.width = baseW * zoom;
+    out.height = baseH * zoom;
+    const octx = out.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(compCanvas, 0, 0, out.width, out.height);
+  },
+
+  bindInput() {
+    $("chkMaskEnable").addEventListener("change", e => {
+      state.maskEnable = e.target.checked;
+      this.render();
+    });
+    $("selMaskBank").addEventListener("change", e => {
+      state.maskBankGroup = Number(e.target.value);
+      this.render();
+      e.target.blur();
+    });
+    document.querySelectorAll("#mtPosSeg button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.maskPos = btn.dataset.pos;
+        SpriteAppCtrl.syncControls();
+        this.render();
+      });
+    });
+    $("btnMaskOverlay").addEventListener("click", () => {
+      state.maskOverlay = !state.maskOverlay;
+      SpriteAppCtrl.syncControls();
+      this.render();
+    });
+    $("btnFloorClear").addEventListener("click", () => {
+      state.maskFloorChip = -1;
+      this.render();
+    });
+
+    const bgPicker = $("bgTilePicker");
+    let pickerDragBtn = -1;
+    let lastPickedChip = -1;
+    const pickBgChipAt = (clientX, clientY, btn) => {
+      const rect = bgPicker.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const px = (clientX - rect.left) * (bgPicker.width / rect.width);
+      const py = (clientY - rect.top) * (bgPicker.height / rect.height);
+      if (px < 0 || py < 0 || px >= bgPicker.width || py >= bgPicker.height) return;
+      const cols = Math.max(1, Math.floor(bgPicker.width / 16));
+      const col = Math.floor(px / 16);
+      const row = Math.floor(py / 16);
+      const chip = row * cols + col;
+      if (chip < 0 || chip >= 200 || chip === lastPickedChip) return;
+      lastPickedChip = chip;
+      if (btn === 2) {
+        if (state.maskFloorChip !== chip) {
+          state.maskFloorChip = chip;
+          this.render();
+        }
+      } else if (state.maskTileChip !== chip) {
+        state.maskTileChip = chip;
+        this.render();
+      }
+    };
+    bgPicker.addEventListener("contextmenu", e => e.preventDefault());
+    bgPicker.addEventListener("mousedown", e => {
+      if (!state.rom || (e.button !== 0 && e.button !== 2)) return;
+      e.preventDefault();
+      pickerDragBtn = e.button;
+      lastPickedChip = -1;
+      pickBgChipAt(e.clientX, e.clientY, pickerDragBtn);
+    });
+    window.addEventListener("mousemove", e => {
+      if (pickerDragBtn < 0) return;
+      const held = (pickerDragBtn === 2) ? (e.buttons & 2) : (e.buttons & 1);
+      if (e.buttons !== undefined && !held) { pickerDragBtn = -1; lastPickedChip = -1; return; }
+      pickBgChipAt(e.clientX, e.clientY, pickerDragBtn);
+    });
+    window.addEventListener("mouseup", () => { pickerDragBtn = -1; lastPickedChip = -1; });
+    window.addEventListener("blur", () => { pickerDragBtn = -1; lastPickedChip = -1; });
+  }
+};
+
+/* ============================================================================
+ * ビューアー固有 6. 全体制御・操作アクション・テーマ・ROM読込・初期化 (SpriteAppCtrl)
+ * ============================================================================ */
+
+const SpriteAppCtrl = {
+  CAT_ORDER: ["all", ...HYD3_SPRITE_DB.categoryOrder],
+  ZOOM_LEVELS: ["0.5", "1", "1.5", "2"],
+  MSX1_PAL_ORDER: Object.keys(MSX1_PALETTE_PROFILES),
+  MSX2_GFX_GROUP_COUNT: 7,
+
+  KEY_ACTIONS: {
+    " ": () => SpritePreviewCtrl.toggleAnim(),
+    "[": () => SpritePreviewCtrl.stepFrame(-1),
+    ",": () => SpritePreviewCtrl.stepFrame(-1),
+    "]": () => SpritePreviewCtrl.stepFrame(1),
+    ".": () => SpritePreviewCtrl.stepFrame(1),
+    p: e => SpriteAppCtrl.cyclePalette(e.shiftKey ? -1 : 1),
+    s: () => SpriteAppCtrl.toggleEnemyBulletPair(),
+    a: () => SpritePreviewCtrl.toggleAttackPose(),
+    e: () => SpriteAppCtrl.toggleLayoutMode(),
+    c: e => SpriteAppCtrl.cycleCategory(e.shiftKey ? -1 : 1),
+    f: () => SpriteAppCtrl.toggleBlink(),
+    "+": () => SpriteAppCtrl.stepZoom(1),
+    "=": () => SpriteAppCtrl.stepZoom(1),
+    ";": () => SpriteAppCtrl.stepZoom(1),
+    "-": () => SpriteAppCtrl.stepZoom(-1)
+  },
+  KEY_CODE_ACTIONS: {
+    Space: () => SpritePreviewCtrl.toggleAnim(),
+    NumpadAdd: () => SpriteAppCtrl.stepZoom(1),
+    NumpadSubtract: () => SpriteAppCtrl.stepZoom(-1)
+  },
+
+  getCatLabel(cat) {
+    if (cat === "all") return "すべて";
+    return (HYD3_SPRITE_DB.categorySchemas[cat] && HYD3_SPRITE_DB.categorySchemas[cat].label) || cat;
+  },
+
+  getCurrentPalette() {
+    if (!state.bgCache) return [];
+    return state.bgCache.getSpritePalette(state.msx2GfxGroup, state.msx2TimeKey);
+  },
+
+  getCurrentPalKey() {
+    if (!state.profile) return "";
+    return (state.profile.version === "MSX1")
+      ? `msx1:${state.msx1PalMode}`
+      : `msx2:${state.msx2GfxGroup}:${state.msx2TimeKey}`;
+  },
+
+  getSelectedEntry() {
+    if (!state.catalog) return null;
+    return state.catalog.getByUid(state.selectedUid) || state.catalog.entries[0] || null;
+  },
+
+  clampFrameIdx(entry, frameIdx) {
+    if (!entry || entry.frames.length === 0) return 0;
+    return Math.max(0, Math.min(entry.frames.length - 1, frameIdx));
+  },
+
+  getSelectedFrame(entry) {
+    if (!entry) return null;
+    return entry.frames[this.clampFrameIdx(entry, state.selectedFrameIdx)];
+  },
+
+  setSelection(entry, frameIdx, { syncPose = true } = {}) {
+    if (!entry) return false;
+    const nextIdx = this.clampFrameIdx(entry, frameIdx);
+    const changed = (state.selectedUid !== entry.uid) || (state.selectedFrameIdx !== nextIdx);
+    state.selectedUid = entry.uid;
+    state.selectedFrameIdx = nextIdx;
+    if (syncPose) SpritePreviewCtrl.syncDirAndPoseFromFrame(entry, nextIdx);
+    return changed;
+  },
+
+  paintBgRect(ctx, x, y, w, h, bgMode) {
+    if (bgMode === "black") {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(x, y, w, h);
+    } else if (bgMode === "gray") {
+      ctx.fillStyle = "#5a6270";
+      ctx.fillRect(x, y, w, h);
+    } else if (bgMode === "green") {
+      ctx.fillStyle = "#186828";
+      ctx.fillRect(x, y, w, h);
+    } else {
+      const isLight = (bgMode === "checker-light");
+      const cOdd = isLight ? "#4e5668" : "#242838";
+      const cEven = isLight ? "#626c82" : "#383e54";
+      const step = 8;
+      for (let yy = 0; yy < h; yy += step) {
+        for (let xx = 0; xx < w; xx += step) {
+          const odd = (((xx / step) + (yy / step)) & 1) !== 0;
+          ctx.fillStyle = odd ? cOdd : cEven;
+          ctx.fillRect(x + xx, y + yy, Math.min(step, w - xx), Math.min(step, h - yy));
+        }
+      }
+    }
+  },
+
+  setStatus(text, type = "") {
+    const el = $("statusMsg");
+    el.textContent = text;
+    el.title = text;
+    el.className = "msg" + (type ? (" " + type) : "");
+  },
+
+  updateResponsiveLayout() {
+    const grid = document.querySelector(".main-grid");
+    if (!grid) return false;
+    const gridW = Math.max(0, window.innerWidth - 34);
+    if (gridW <= 0) return false;
+    const isStacked = gridW < 760;
+    const isStackedTwoCol = isStacked && (gridW >= 620);
+    grid.classList.toggle("stacked", isStacked);
+    grid.classList.toggle("stacked-2col", isStackedTwoCol);
+
+    let isWideSide = false;
+    if (!isStacked && gridW >= 1040) {
+      const subcol1 = $("sideSubcol1");
+      const subcol2 = $("sideSubcol2");
+      const shellEl = document.querySelector(".shell");
+      const pg = $("palGrid");
+      const pickerWrapEl = document.querySelector(".chip-picker-wrap");
+      if (subcol1 && subcol2 && shellEl && subcol1.offsetHeight > 0 && subcol2.offsetHeight > 0) {
+        const gridRect = grid.getBoundingClientRect();
+        const shellRect = shellEl.getBoundingClientRect();
+        const mainGridTop = Math.ceil(gridRect.top + window.scrollY);
+        const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - gridRect.bottom));
+        const availSideH = Math.floor(window.innerHeight - mainGridTop - belowMainGrid - 2);
+        const palH = pg ? pg.offsetHeight : 0;
+        const pickerWrapH = pickerWrapEl ? pickerWrapEl.offsetHeight : 0;
+        const fullPickerWrapH = 160 + 8;
+        const subcol1FullH = subcol1.offsetHeight - palH + 17;
+        const subcol2FullH = subcol2.offsetHeight - pickerWrapH + fullPickerWrapH;
+        const singleColSideH = subcol1FullH + 7 + subcol2FullH;
+        isWideSide = (singleColSideH + 2 > availSideH);
+      }
+    }
+    grid.classList.toggle("wide-side", isWideSide);
+    const winPal = $("winPalette");
+    const pg = $("palGrid");
+    if (winPal && pg) {
+      const availW = Math.max(0, winPal.clientWidth - 20);
+      pg.classList.toggle("pal-16", availW >= 320);
+    }
+    return true;
+  },
+
+  syncViewportHeight() {
+    const viewerEl = $("viewer");
+    const canvasWinEl = document.querySelector(".canvas-win");
+    const mainGridEl = document.querySelector(".main-grid");
+    const shellEl = document.querySelector(".shell");
+    if (!viewerEl || viewerEl.classList.contains("hidden") || !canvasWinEl || !mainGridEl || !shellEl) {
+      return false;
+    }
+
+    const isStacked = mainGridEl.classList.contains("stacked");
+    const canvasRect = canvasWinEl.getBoundingClientRect();
+    const mainGridRect = mainGridEl.getBoundingClientRect();
+    const shellRect = shellEl.getBoundingClientRect();
+
+    const canvasTop = Math.ceil(canvasRect.top + window.scrollY);
+    const belowMainGrid = Math.max(0, Math.ceil(shellRect.bottom - mainGridRect.bottom));
+    const fullFitH = Math.floor(window.innerHeight - canvasTop - belowMainGrid - 2);
+    const edgeFitH = Math.floor(window.innerHeight - canvasTop - 2);
+
+    const pickerWrapEl = document.querySelector(".chip-picker-wrap");
+    const pickerCanvas = $("bgTilePicker");
+    if (pickerWrapEl && pickerCanvas && pickerCanvas.height > 0) {
+      const fullWrapH = pickerCanvas.height + 8;
+      const minWrapH = 16 * 3 + 8;
+      const wrapRect = pickerWrapEl.getBoundingClientRect();
+      const wrapTop = Math.ceil(wrapRect.top + window.scrollY);
+      const availWrapH = isStacked
+        ? Math.floor(window.innerHeight - 230)
+        : Math.floor(window.innerHeight - wrapTop - belowMainGrid - 10);
+      const targetWrapH = Math.min(fullWrapH, Math.max(minWrapH, availWrapH));
+      const baseWrapW = pickerCanvas.width + 8;
+      if (targetWrapH < fullWrapH) {
+        pickerWrapEl.style.maxHeight = targetWrapH + "px";
+        pickerWrapEl.style.overflowY = "auto";
+        pickerWrapEl.style.width = baseWrapW + "px";
+        const sbW = Math.max(0, pickerWrapEl.offsetWidth - pickerWrapEl.clientWidth - 2);
+        pickerWrapEl.style.width = (baseWrapW + sbW) + "px";
+      } else {
+        pickerWrapEl.style.maxHeight = "";
+        pickerWrapEl.style.overflowY = "hidden";
+        pickerWrapEl.style.width = baseWrapW + "px";
+      }
+    }
+
+    const winMaster = $("winMaster");
+    const masterReserveH = (winMaster && winMaster.offsetHeight > 0) ? (winMaster.offsetHeight + 7) : 0;
+
+    let targetH;
+    if (isStacked) {
+      targetH = Math.max(220, Math.min(460, edgeFitH - masterReserveH));
+    } else {
+      const sideColEl = document.querySelector(".side-col");
+      const sideH = (sideColEl && sideColEl.offsetHeight > 0) ? sideColEl.offsetHeight : 0;
+      const leftFitH = fullFitH - masterReserveH;
+      targetH = (sideH > fullFitH)
+        ? Math.max(220, Math.min(sideH, edgeFitH) - masterReserveH)
+        : Math.max(220, leftFitH);
+    }
+
+    const nextPx = targetH + "px";
+    if (canvasWinEl.style.height !== nextPx) {
+      canvasWinEl.style.height = nextPx;
+      return true;
+    }
+    return false;
+  },
+
+  relayoutAndRenderSheet() {
+    if (!state.rom) return;
+    this.updateResponsiveLayout();
+    MaskTestView.render();
+    this.syncViewportHeight();
+    SpriteSheetView.render();
+  },
+
+  syncControls() {
+    document.querySelectorAll("#catSeg button").forEach(b => b.classList.toggle("active", b.dataset.cat === state.cat));
+    document.querySelectorAll("#layoutSeg button").forEach(b => b.classList.toggle("active", b.dataset.layout === state.layoutMode));
+    document.querySelectorAll("#zoomSeg button").forEach(b => b.classList.toggle("active", b.dataset.zoom === state.zoom));
+    document.querySelectorAll("#bgSeg button").forEach(b => b.classList.toggle("active", b.dataset.bg === state.bgMode));
+    document.querySelectorAll("#timeSeg button").forEach(b => b.classList.toggle("active", b.dataset.time === state.msx2TimeKey));
+    document.querySelectorAll("#mtPosSeg button").forEach(b => b.classList.toggle("active", b.dataset.pos === state.maskPos));
+
+    $("btnOvBox").classList.toggle("active", state.ovBox);
+    $("btnOvGrid").classList.toggle("active", state.ovGrid);
+    $("btnOvLabel").classList.toggle("active", state.ovLabel);
+    $("btnBlink").classList.toggle("active", state.blink);
+    $("btnMaskOverlay").classList.toggle("active", state.maskOverlay);
+    $("chkMaskEnable").checked = state.maskEnable;
+
+    const isMsx1 = !!(state.profile && state.profile.version === "MSX1");
+    $("selMsx1Pal").classList.toggle("hidden", !isMsx1);
+    $("msx2PalCtrl").classList.toggle("hidden", isMsx1);
+    $("selMsx1Pal").value = state.msx1PalMode;
+    $("selGfxGroup").value = String(state.msx2GfxGroup);
+    $("selMaskBank").value = String(state.maskBankGroup);
+    $("selPreviewScale").value = String(state.previewScale);
+    $("selAnimMode").value = state.animMode;
+    $("selAnimSpeed").value = String(state.animSpeed);
+  },
+
+  syncAndRenderAll() {
+    if (!state.rom) return;
+    this.syncControls();
+    SpritePreviewCtrl.renderPaletteBar();
+    SpritePreviewCtrl.render({ updateMaskTest: false });
+    this.relayoutAndRenderSheet();
+  },
+
+  setCategory(nextCat) {
+    if (!state.rom || state.cat === nextCat) return;
+    state.cat = nextCat;
+    const list = state.catalog.getCategoryList(state.cat);
+    if (list.length > 0 && !list.some(e => e.uid === state.selectedUid)) {
+      this.setSelection(list[0], list[0].repFrameIdx ?? 0);
+    }
+    this.syncAndRenderAll();
+    SpriteSheetView.scrollSelectedIntoView();
+  },
+
+  cycleCategory(delta = 1) {
+    if (!state.rom) return;
+    const idx = this.CAT_ORDER.indexOf(state.cat);
+    const nextCat = this.CAT_ORDER[(idx + delta + this.CAT_ORDER.length) % this.CAT_ORDER.length];
+    this.setCategory(nextCat);
+    this.setStatus(`カテゴリ: ${this.getCatLabel(nextCat)}`);
+  },
+
+  setLayoutMode(nextMode) {
+    if (!state.rom || state.layoutMode === nextMode) return;
+    state.layoutMode = nextMode;
+    this.syncAndRenderAll();
+    SpriteSheetView.scrollSelectedIntoView();
+    this.setStatus(`展開モード: ${state.layoutMode === "rep" ? "代表一覧" : "全コマ展開"}`);
+  },
+
+  toggleLayoutMode() {
+    if (!state.rom) return;
+    this.setLayoutMode(state.layoutMode === "rep" ? "frames" : "rep");
+  },
+
+  setZoom(nextZoom) {
+    if (!state.rom || !this.ZOOM_LEVELS.includes(nextZoom) || state.zoom === nextZoom) return;
+    state.zoom = nextZoom;
+    this.syncControls();
+    this.relayoutAndRenderSheet();
+    SpriteSheetView.scrollSelectedIntoView();
+    this.setStatus(`一覧倍率: ${state.zoom}x`);
+  },
+
+  stepZoom(delta) {
+    if (!state.rom) return;
+    const idx = this.ZOOM_LEVELS.indexOf(state.zoom);
+    const cur = idx >= 0 ? idx : 1;
+    const nextIdx = Math.max(0, Math.min(this.ZOOM_LEVELS.length - 1, cur + delta));
+    if (nextIdx === cur) return;
+    this.setZoom(this.ZOOM_LEVELS[nextIdx]);
+  },
+
+  toggleBlink() {
+    if (!state.rom) return;
+    state.blink = !state.blink;
+    this.syncAndRenderAll();
+    this.setStatus(`点滅色表示: ${state.blink ? "ON" : "OFF"}`);
+  },
+
+  cyclePalette(delta = 1) {
+    if (!state.rom) return;
+    if (state.profile.version === "MSX1") {
+      const idx = this.MSX1_PAL_ORDER.indexOf(state.msx1PalMode);
+      const nextMode = this.MSX1_PAL_ORDER[(idx + delta + this.MSX1_PAL_ORDER.length) % this.MSX1_PAL_ORDER.length];
+      state.msx1PalMode = nextMode;
+      if (state.bgCache) state.bgCache.setMsx1PaletteMode(nextMode);
+      this.syncAndRenderAll();
+      const label = (MSX1_PALETTE_PROFILES[nextMode] && MSX1_PALETTE_PROFILES[nextMode].label) || nextMode;
+      this.setStatus(`MSX1パレット: ${label}`);
+    } else {
+      state.msx2GfxGroup = (state.msx2GfxGroup + delta + this.MSX2_GFX_GROUP_COUNT) % this.MSX2_GFX_GROUP_COUNT;
+      this.syncAndRenderAll();
+      const opt = $("selGfxGroup").selectedOptions[0];
+      this.setStatus(`MSX2パレット組: ${opt ? opt.textContent : state.msx2GfxGroup}`);
+    }
+  },
+
+  switchToPairEntry(pairEnt) {
+    if (!pairEnt) return;
+    if (state.cat !== "all" && state.cat !== pairEnt.cat) state.cat = pairEnt.cat;
+    this.setSelection(pairEnt, pairEnt.repFrameIdx ?? 0);
+    this.syncAndRenderAll();
+    SpriteSheetView.scrollSelectedIntoView();
+  },
+
+  toggleEnemyBulletPair() {
+    if (!state.rom) return;
+    const ent = this.getSelectedEntry();
+    if (!ent) return;
+    if (ent.cat === "enemy") {
+      const bulletEnt = state.catalog.getBulletForEnemyDef(ent.id);
+      if (!bulletEnt) {
+        this.setStatus(`${ent.name} に対応する弾・効果はありません。`);
+        return;
+      }
+      this.switchToPairEntry(bulletEnt);
+      this.setStatus(`弾・効果へ切替: ${bulletEnt.name}`);
+      return;
+    }
+    if (ent.cat === "bullet") {
+      const enemyEnt = state.catalog.getEnemyForBullet(ent.id);
+      if (!enemyEnt) return;
+      this.switchToPairEntry(enemyEnt);
+      this.setStatus(`敵本体へ切替: ${enemyEnt.name}`);
+      return;
+    }
+    if (ent.cat === "weapon" && (ent.pagePartCount || 1) > 1) {
+      const nextIdx = (state.selectedFrameIdx + 4) % ent.frames.length;
+      this.setSelection(ent, nextIdx);
+      SpritePreviewCtrl.render();
+      SpriteSheetView.updateCursors();
+      SpriteSheetView.scrollSelectedIntoView();
+      const fr = this.getSelectedFrame(ent);
+      this.setStatus(`${ent.shortName} 切替: ${fr ? fr.label : nextIdx}`);
+      return;
+    }
+    this.setStatus("敵/NPCまたは弾・効果を選択すると [S] で相互切替できます。");
+  },
+
+  selectSlot(sl) {
+    if (!sl) return;
+    const uidChanged = (state.selectedUid !== sl.entry.uid);
+    if (!this.setSelection(sl.entry, sl.frameIdx)) return;
+    SpritePreviewCtrl.render();
+    if (uidChanged) {
+      const sheetCanvas = $("sheetCanvas");
+      if (this.syncViewportHeight()) SpriteSheetView.render();
+      SpriteSheetView.updateHeader({ width: sheetCanvas.width, height: sheetCanvas.height, slots: state.slots });
+    }
+    SpriteSheetView.updateCursors();
+    SpriteSheetView.scrollSelectedIntoView();
+  },
+
+  applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    $("btnTheme").textContent = (t === "light") ? "色:明" : "色:実機";
+    try { localStorage.setItem("hyd3_sprite_theme", t); } catch (_) {}
+  },
+
+  initTheme() {
+    let t = "retro";
+    try {
+      const s = localStorage.getItem("hyd3_sprite_theme");
+      if (s === "light" || s === "retro") t = s;
+    } catch (_) {}
+    this.applyTheme(t);
+  },
+
+  openRomFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const bytes = new Uint8Array(reader.result);
+        const profile = RomDetector.detect(bytes);
+        const wasLoaded = !!state.rom;
+
+        state.rom = bytes;
+        state.profile = profile;
+        state.fileName = file.name;
+        state.bgCache = new BgAndMaskCache(bytes, profile, state.msx1PalMode);
+        state.spriteCache = new SpriteCache(bytes, profile);
+        state.catalog = SpriteRomResolver.buildCatalog(bytes, profile);
+        state.lastMasterUid = "";
+        state.lastPickerSig = "";
+        if (!wasLoaded) {
+          state.selectedUid = "player:0";
+          state.dir = 1;
+          state.selectedFrameIdx = 2;
+          const d0 = state.bgCache.decodeBank(state.bgCache.getGfxBankByGroup(state.maskBankGroup));
+          const footIdx = d0.maskMeta.findIndex(m => m.kind === "foot");
+          state.maskTileChip = (footIdx >= 0) ? footIdx : 0x78;
+        } else {
+          const curEnt = state.catalog.getByUid(state.selectedUid);
+          if (!curEnt) this.setSelection(state.catalog.entries[0], 0);
+          else state.selectedFrameIdx = this.clampFrameIdx(curEnt, state.selectedFrameIdx);
+        }
+
+        const bdg = $("romBadge");
+        bdg.textContent = profile.label;
+        bdg.className = "bdg good";
+
+        $("drop").classList.add("compact");
+        $("dropBig").textContent = `読込中: ${file.name} (${profile.label} / ${bytes.length.toLocaleString()}B)`;
+        $("dropSub").textContent = "クリック／ドロップでROM変更";
+        $("btnPngSheet").disabled = false;
+        $("btnPngSingle").disabled = false;
+        $("viewer").classList.remove("hidden");
+
+        this.syncAndRenderAll();
+        SpriteSheetView.scrollSelectedIntoView();
+        this.setStatus(
+          wasLoaded
+            ? `ROMを切り替えました: ${file.name} [${profile.label}]`
+            : `ROMを読み込みました: ${file.name} [${profile.label}] — 全${state.catalog.entries.length}項目`,
+          "ok"
+        );
+      } catch (err) {
+        this.setStatus(err.message || "ROM読み込みに失敗しました。", "err");
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  },
+
+  bindTopAndControlInputs() {
+    $("btnTheme").addEventListener("click", () => {
+      this.applyTheme(document.documentElement.dataset.theme === "light" ? "retro" : "light");
+      if (state.rom) this.relayoutAndRenderSheet();
+    });
+    $("btnPngSheet").addEventListener("click", () => SpriteSheetView.savePng());
+    $("btnPngSingle").addEventListener("click", () => SpritePreviewCtrl.saveSinglePng());
+
+    document.querySelectorAll("#catSeg button").forEach(btn => {
+      btn.addEventListener("click", () => this.setCategory(btn.dataset.cat));
+    });
+    document.querySelectorAll("#layoutSeg button").forEach(btn => {
+      btn.addEventListener("click", () => this.setLayoutMode(btn.dataset.layout));
+    });
+    document.querySelectorAll("#zoomSeg button").forEach(btn => {
+      btn.addEventListener("click", () => this.setZoom(btn.dataset.zoom));
+    });
+    document.querySelectorAll("#bgSeg button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.bgMode = btn.dataset.bg;
+        this.syncAndRenderAll();
+      });
+    });
+
+    $("btnOvBox").addEventListener("click", () => { state.ovBox = !state.ovBox; this.syncAndRenderAll(); });
+    $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; this.syncAndRenderAll(); });
+    $("btnOvLabel").addEventListener("click", () => { state.ovLabel = !state.ovLabel; this.syncAndRenderAll(); SpriteSheetView.scrollSelectedIntoView(); });
+    $("btnBlink").addEventListener("click", () => this.toggleBlink());
+
+    $("selMsx1Pal").addEventListener("change", e => {
+      state.msx1PalMode = e.target.value;
+      if (state.bgCache) state.bgCache.setMsx1PaletteMode(state.msx1PalMode);
+      this.syncAndRenderAll();
+      e.target.blur();
+    });
+    $("selGfxGroup").addEventListener("change", e => {
+      state.msx2GfxGroup = Number(e.target.value);
+      this.syncAndRenderAll();
+      e.target.blur();
+    });
+    document.querySelectorAll("#timeSeg button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.msx2TimeKey = btn.dataset.time;
+        this.syncAndRenderAll();
+      });
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.rom) this.relayoutAndRenderSheet();
+    });
+  },
+
+  bindKeyboardInput() {
+    document.addEventListener("keydown", e => {
+      if (!state.rom) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key >= "1" && e.key <= "7") {
+        this.setCategory(this.CAT_ORDER[Number(e.key) - 1]);
+        return;
+      }
+      const k = e.key.toLowerCase();
+      const action = (Object.prototype.hasOwnProperty.call(this.KEY_ACTIONS, k) && this.KEY_ACTIONS[k])
+        || (Object.prototype.hasOwnProperty.call(this.KEY_CODE_ACTIONS, e.code) && this.KEY_CODE_ACTIONS[e.code]);
+      if (action) {
+        e.preventDefault();
+        action(e);
+        return;
+      }
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(e.key)) {
+        e.preventDefault();
+        SpriteSheetView.moveSelection(e.key);
+      }
+    });
+  },
+
+  bindFileDropInput() {
+    const drop = $("drop"), fi = $("fileInput");
+    drop.addEventListener("click", () => fi.click());
+    fi.addEventListener("change", () => {
+      if (fi.files[0]) this.openRomFile(fi.files[0]);
+      fi.value = "";
+    });
+    ["dragover", "dragenter"].forEach(ev => {
+      document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); });
+    });
+    ["dragleave", "drop"].forEach(ev => {
+      document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); });
+    });
+    document.addEventListener("drop", e => {
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) this.openRomFile(f);
+    });
+  },
+
+  init() {
+    this.initTheme();
+    this.bindTopAndControlInputs();
+    SpriteSheetView.bindInput();
+    SpritePreviewCtrl.bindInput();
+    MaskTestView.bindInput();
+    this.bindKeyboardInput();
+    this.bindFileDropInput();
+  }
+};
+
+SpriteAppCtrl.init();
 </script>
 </body>
 </html>
