@@ -23,7 +23,7 @@
 
 > [!NOTE] **関連ツール**
 >
-> **ブラウザ＆openMSX 用ツール**
+> **■ ブラウザ＆openMSX 用ツール ■**
 >
 > [**MSX1/2版 ハイドライド3 PACセーブデータエディタ**](https://uniskie.github.io/MSX_GAME_TOOL/MEGA_UTIL/html/hydlide3_pac_editor.html)  
 > WEBブラウザ単体で動作
@@ -45,7 +45,9 @@
 > WEBブラウザ単体で動作（512KB MSX2版 `.rom` 対応）
 > ... [[説明書](ReadMe_hydlide3_bitmap_viewer.md)]
 >
-> **後期ロットPLUSパッチ**
+> ---
+>
+> **■ 後期ロットPLUSパッチ ■**
 >
 > [ハイドライド3 後期ロット解析 & パッチツール](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/HYDLIDE3_Rev2_Patch/)  
 > 前期ロットに後期ロット化+追加修正パッチをあてる

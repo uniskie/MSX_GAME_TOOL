@@ -2,8 +2,8 @@
 
 ## 実機向けツール
 
- ハイドライド３、ガリウスの迷宮、パロディウス、F1-SPIRIT  
- 対応の状態セーブロードツール（MSX実機向け）
+ [ハイドライド３](./README_HYDLIDE3.md)、[ガリウスの迷宮/パロディウス/F1-SPIRIT/その他コナミ](./README_KONAMI.md)  
+ 対応の状態セーブロード支援ツール（MSX実機向け）
 
 - ディスクイメージ：[MEGA-UTL.dsk](MEGA-UTL.dsk)
 - [Files](https://github.com/uniskie/MSX_GAME_TOOL/tree/main/MEGA_UTIL/FILES/)
@@ -36,22 +36,22 @@ WEBブラウザ単体で動作（512KB MSX2版 `.rom` 対応）
 以下のゲームの状態保存・復帰などを出来るようにするツールです。  
 
 - `HYDLIDE3.BAS`  
-  ...「ハイドライド3」補助ツール  
+  ...「ハイドライド3」補助ツール ... [説明書](./README_HYDLIDE3.md)
 
 - `GALIOUS.BAS`  
-  ...「ガリウスの迷宮」補助ツール  
+  ...「ガリウスの迷宮」補助ツール ... [説明書](./README_KONAMI.md)
 
 - `GRADIUS2.BAS`  
-  ...「グラディウス2」補助ツール  
+  ...「グラディウス2」補助ツール ... [説明書](./README_KONAMI.md)
 
 - `F1SPIRIT.BAS`  
-  ...「F1-SPIRIT」補助ツール  
+  ...「F1-SPIRIT」補助ツール ... [説明書](./README_KONAMI.md)
 
 - `PARODIUS.BAS`  
-  ...「パロディウス」補助ツール  
+  ...「パロディウス」補助ツール ... [説明書](./README_KONAMI.md)
 
 - `KONAMI.BAS`  
-  ...コナミ後期MSX1ソフト汎用クイックセーブロードツール  
+  ...コナミ後期MSX1ソフト汎用クイックセーブロードツール ... [説明書](./README_KONAMI.md)
 
 処理乗っ取り系のツールなので、  
 ROMカートリッジを挿さずに電源にBASICを起動し、  
@@ -67,22 +67,22 @@ ROMカートリッジを挿さずに電源にBASICを起動し、
 
 - `GAL-MUS.BAS`  
   ...「ガリウスの迷宮」JUKE-BOX (サウンドテスト)  
-  ... ※`SAVE-MUS.BAS`でゲーム`ROMからGAL-MUS.OBJ`を作成しておく必要があります。
+  ... ※`SAVE-MUS.BAS`でゲームROMから`GAL-MUS.OBJ`を作成しておく必要があります。
 
 - `GRA2-MUS.BAS`  
   ...「グラディウス2」JUKE-BOX (サウンドテスト)  
-  ... ※`SAVE-MUS.BAS`でゲーム`ROMからGRA2-MUS.OBJ`を作成しておく必要があります。
+  ... ※`SAVE-MUS.BAS`でゲームROMから`GRA2-MUS.OBJ`を作成しておく必要があります。
 
 - `F1SP-MUS.BAS`  
   ...「F1-SPIRIT」JUKE-BOX (サウンドテスト)  
-  ... ※`SAVE-MUS.BAS`でゲーム`ROMからF1SP-MUS.OBJ`を作成しておく必要があります。
+  ... ※`SAVE-MUS.BAS`でゲームROMから`F1SP-MUS.OBJ`を作成しておく必要があります。
 
 - `PARO-MUS.BAS`  
   ...「パロディウス」JUKE-BOX (サウンドテスト)  
-  ... ※`SAVE-MUS.BAS`でゲーム`ROMからPARO-MUS.OBJ`を作成しておく必要があります。
+  ... ※`SAVE-MUS.BAS`でゲームROMから`PARO-MUS.OBJ`を作成しておく必要があります。
 
 - `SAVE-MUS.BAS`  
-  ... ROMからJUKE-BOX用バイナリファイル作成を作成するツール  
+  ... ROMからJUKE-BOX用バイナリファイルを作成するツール  
   ... 「ガリウスの迷宮」「パロディウス」「F1-SPIRIT」用
 
 ## 再配布等  
@@ -96,7 +96,7 @@ ROMカートリッジを挿さずに電源にBASICを起動し、
 ---  
 ## ロムカートリッジの《後挿し》について  
 
-PAUSEがある機種はを押した状態で挿すと比較的安全ですが、  
+PAUSEがある機種はPAUSEを押した状態で挿すと比較的安全ですが、  
 信号の状態によってはそれでもたまに暴走しますし、  
 意図しない電流により破損の危険性があります。  
 
@@ -120,7 +120,7 @@ PAUSEがある機種はを押した状態で挿すと比較的安全ですが、
 ## `HYDLIDE3.BAS`  
 
 ここでは概要のみ。  
-詳細は [README_HYDLIDE3.MD](./README_HYDLIDE3.MD) 参照。  
+詳細は [README_HYDLIDE3.md](./README_HYDLIDE3.md) 参照。  
 
 - MSX1版/MSX2版両対応  
 - MSX1/2/2+/turboR対応  
@@ -156,17 +156,16 @@ PAUSEがある機種はを押した状態で挿すと比較的安全ですが、
 ## `GALIOUS.BAS` / `GRADIUS2.BAS` / `F1SPIRIT.BAS` / `PARODIUS.BAS` /`KONAMI.BAS`  
 
 ここでは概要のみ。  
-詳細は [README_KONAMI.MD](./README_KONAMI.MD) 参照。  
+詳細は [README_KONAMI.md](./README_KONAMI.md) 参照。  
 
 - MSX2/2+/turboR対応  
 - 要：RAM64KB/VRAM128KB  
-- MSX1/2/2+/turboR対応  
 - MSX-DOS1/MSX-DOS2対応  
 
 ※ VRAMに状態セーブするため、MSX2/VRAM128KB以上が必要です。  
 ※ MSX1には非対応です。  
 
-■ 利用の目的  
+### 利用の目的
 
 - 新10倍が無くてもステートセーブロードできるようにするツールです。  
 
@@ -175,7 +174,7 @@ PAUSEがある機種はを押した状態で挿すと比較的安全ですが、
 それらがある人には不要です。  
 
 ---  
-## ■【重要】新10倍と似非SD/SCSIを使う場合の注意 【ディスク破壊の可能性】  
+## 【重要】新10倍と似非SD/SCSIを使う場合の注意 【ディスク破壊の可能性】
 
 MSX-DOS2カーネルを改造したSD/SCSI環境（1ChipMSXや似非SCSI環境）についての注意です。  
 
@@ -191,7 +190,7 @@ MSX-DOS2カーネルを改造したSD/SCSI環境（1ChipMSXや似非SCSI環境�
 
 OCM（1ChipMSX）に初期状態で組み込まれているSDカードドライバとの相性は特に悪い様子で、OCMでもNextorを使うと平気なようです。  
 
-NextorのIDEドライバははMegaSDのものが使用できます。  
+NextorのIDEドライバはMegaSDのものが使用できます。  
 （OCMのSDBIOS機能を利用するなどして変更可能です）  
 
 1ChipMSXではなく、MegaSDカートリッジの場合は  
@@ -200,7 +199,7 @@ NextorのIDEドライバははMegaSDのものが使用できます。
 
 （※ 他にも新10倍と相性の悪い組み合わせがあるかもしれません。）  
 
-心配な場合は、新10倍ではなこちらの
+心配な場合は、新10倍ではなくこちらの
 `GALIOUS.BAS`
 `GRADIUS2.BAS`
 `F1SPIRIT.BAS`
@@ -267,7 +266,7 @@ Bytes   SHA1                                     Name
 
 ## ソースファイル
 
-srcフォルダにマシン後プログラムのソースが入っています。  
+srcフォルダにマシン語プログラムのソースが入っています。  
 AILZ80ASMを使用してWindows上でクロスアセンブルしています。  
 （使用アセンブラをTNIASMからAILZ80ASMに変更しました。）  
 MAKEALL.BATで一括ビルド可能です。  
@@ -278,19 +277,18 @@ AILZ80ASM v1.0.29 以上を使用してください。
 [AILZ80ASM](https://github.com/AILight/AILZ80ASM)
 
 ### 共用  
-- `BIOS-DEF.ASM` ... BIOS系シンボル定義（使用しているもののみ）  
+- `BIOS-DEF.ASM` ... BIOS関連のエントリ・シンボル・ワークエリア定義  
 - `EX-BIOS.ASM` ... 共用している処理まとめ  
 - `CHGSLT.ASM`  ... スロット処理まとめ  
 - `KJ-VDP.ASM`  ... screen5/7へ漢字表示  
 - `MOJI-24.ASM` ... screen2/4へ文字表示  
-- `KONAMI8K.ASM` ... KONAMI 8Kバンク/SCC/コナミゲームID取得  
-- `BIOS-DEF.ASM` ... BIOS関連のエントリやワークエリア定義  
-- `PAC-TOOL.ASM` ... Pana Amusement Cartridge関連
-- `KONAMI8K.ASM` ... コナミ共通（ROMバンクやSCC関連）
+- `PAC-TOOL.ASM` ... Pana Amusement Cartridge関連  
+- `KONAMI8K.ASM` ... コナミ共通（KONAMI 8Kバンク・SCC・コナミゲームID取得）
 
 ### `HYDLIDE3.BAS`用  
 - `HYDLIDE3.ASM`  ... 起動処理
 - `HYD3-EXP.ASM`  ... 拡張ポーズ処理
+- `HYD3-DEF.ASM`  ... 共通定義
 - `HYD3CHAR.BAS`  ... キャラクターデータ改造ツール
 
 ### `GALIOUS.BAS`用  
@@ -397,6 +395,6 @@ AILZ80ASM v1.0.29 以上を使用してください。
     FMPAC/PACがあればそちらのSRAMを読み書きするように対応。  
   - `HYD3CHAR.BAS`のバグ修正（アイテム選択で左カーソルが反応しない問題）  
 - 2020/08/19  
-  - `HYD3CHAR.BAS`のバグ修正（マシン後書き込みアドレス計算がずれる問題）  
+  - `HYD3CHAR.BAS`のバグ修正（マシン語書き込みアドレス計算がずれる問題）  
 - 2020/08/10  
   - 初版  
