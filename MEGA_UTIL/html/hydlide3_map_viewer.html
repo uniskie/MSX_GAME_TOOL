@@ -4208,6 +4208,7 @@ const GameMsgScenarios = {
     "5:1":  { nameSysId: 0x02A, slotD: 0 },
     "17:1": { nameSysId: 0x106, slotD: 0 }
   },
+  BUY_LIMITS: [0x0E, 0x09, 0x09, 0x06, 0x02, 0x00, 0x00, 0x04],
   DUMMY_SELL_ITEMS: [0x00, 0x01, 0x02, 0x0E, 0x14, 0x19, 0x1D, 0x1F, 0x2B, 0x2D],
 
   _makeFacHeader(kindSysId, nameSysId, slotD, optExtraTexts = [], opts = {}) {
@@ -4411,6 +4412,18 @@ const GameMsgScenarios = {
     };
   },
 
+  // 他ウィンドウ同様 ROM から座標を読まず固定値で描くため、パッチ修正後の位置 (b=4, 文字b=0x0A) を固定採用
+  _makeFullInventoryLayer(midSysId) {
+    return {
+      windows: [{ b: 4, c: 0x5E, d: 0x13, e: 0x26, bg: 2 }],
+      texts: [
+        { sysId: midSysId, b: 0x0A, c: 0x0A, fg: 7, bg: 2 },
+        { sysId: 0xEF, b: "chain", fg: 7, bg: 2 },
+        { sysId: 0xF0, b: 0x0A, c: 0x0B, fg: 7, bg: 2 }
+      ]
+    };
+  },
+
   openChestPrompt(itemId = -1, trapId = 0, itemName = "空箱", opts = {}) {
     if (!state.msgCatalog) return;
     const isEmpty = (itemId < 0);
@@ -4434,6 +4447,9 @@ const GameMsgScenarios = {
           texts: opts.revealSysIds.map((sysId, i) => ({ sysId, b: 0x0E, c: 0x0A + i, fg: 7, bg: 1 }))
         }
       : this._makeChestGetLayer(midSysId);
+    const fullLayer = (!isEmpty && !(opts.revealSysIds && opts.revealSysIds.length > 0))
+      ? this._makeFullInventoryLayer(0x58 + itemId)
+      : null;
     const noTrapLayer = {
       windows: [{ b: 4, c: 0x7E, d: 17, e: 0x24, bg: 1 }],
       texts: [{ sysId: 0x4B, b: 0x0A, c: 0x0E, fg: 7, bg: 1 }]
@@ -4461,12 +4477,17 @@ const GameMsgScenarios = {
         onSelect: idx => {
           if (idx === 2) { GameMsgWindow.close(); return; }
           const bgLayers = [...footLayers, promptBgLayer, makeChoiceStaticLayer(idx)];
+          const mkResPages = (resLayer, firstTitle = getTitle) => {
+            const pages = [
+              { title: firstTitle, layers: [...bgLayers, resLayer] },
+              { title: finalTitle, layers: [...bgLayers, resLayer, getLayer] }
+            ];
+            if (fullLayer) pages.push({ title: "宝箱 (満杯時・4440H)", layers: [...bgLayers, resLayer, fullLayer] });
+            return pages;
+          };
           if (!trapId) {
             GameMsgWindow.open({
-              pages: [
-                { title: getTitle, layers: [...bgLayers, noTrapLayer] },
-                { title: finalTitle, layers: [...bgLayers, noTrapLayer, getLayer] }
-              ],
+              pages: mkResPages(noTrapLayer),
               onClose: onResultClose
             });
             return;
@@ -4482,10 +4503,7 @@ const GameMsgScenarios = {
               ]
             };
             GameMsgWindow.open({
-              pages: [
-                { title: () => `宝箱・罠発動 (${trapName})`, layers: [...bgLayers, trapLayer] },
-                { title: finalTitle, layers: [...bgLayers, trapLayer, getLayer] }
-              ],
+              pages: mkResPages(trapLayer, () => `宝箱・罠発動 (${trapName})`),
               onClose: onResultClose
             });
             return;
@@ -4499,10 +4517,7 @@ const GameMsgScenarios = {
             ]
           };
           GameMsgWindow.open({
-            pages: [
-              { title: () => `宝箱・罠解除 (${trapName})`, layers: [...bgLayers, disarmLayer] },
-              { title: finalTitle, layers: [...bgLayers, disarmLayer, getLayer] }
-            ],
+            pages: mkResPages(disarmLayer, () => `宝箱・罠解除 (${trapName})`),
             onClose: onResultClose
           });
         }
@@ -4542,6 +4557,10 @@ const GameMsgScenarios = {
     const pages = (altItemId >= 0)
       ? [mkPage(pid, " (T&Eパック使用済)"), mkPage(altItemId, " (T&Eパック未使用)")]
       : [mkPage(pid)];
+    pages.push({
+      title: () => `足もと入手 (${state.msgCatalog.getSysText(0x58 + pid)} / 満杯時・4440H)`,
+      layers: [...footLayers, this._makeFullInventoryLayer(0x58 + pid)]
+    });
     GameMsgWindow.open({ pages });
   },
 
@@ -4895,6 +4914,20 @@ const GameMsgScenarios = {
       const { listWin, hdrTxt, menuDef } = makeListSpec(isSell);
       const bsLayer = makeBuySellLayer(isSell);
       const listBgLayer = this._makeStaticMenuLayer(listWin, menuDef, selItemIdx, [hdrTxt]);
+      if (isSell && (itemId === 0x2B || (itemId >= 0x2D && itemId <= 0x32) || itemId >= 0x3A)) {
+        const unsellLayer = {
+          windows: [{ b: 1, c: 0x86, d: 0x10, e: 0x14, bg: 2 }],
+          texts: [{ sysId: 0xE2, b: 4, c: 0x0E, fg: 7, bg: 2 }]
+        };
+        GameMsgWindow.open({
+          pages: [{
+            title: () => `${shopName()} (${state.msgCatalog.getSysText(0x58 + itemId)} / 売却不可)`,
+            layers: bsLayer ? [hdr, bsLayer, listBgLayer, unsellLayer] : [hdr, listBgLayer, unsellLayer]
+          }],
+          onClose: reason => { if (reason === "confirm") openList(true); }
+        });
+        return;
+      }
       const confirmLayer = {
         windows: [isSell ? { b: 4, c: 0x72, d: 19, e: 0x1E, bg: 1 } : { b: 4, c: 0x68, d: 19, e: 0x32, bg: 1 }],
         texts: isSell ? [
@@ -4926,6 +4959,22 @@ const GameMsgScenarios = {
           onSelect: idx => {
             if (idx === 0) {
               const nm = state.msgCatalog.getSysText(0x58 + itemId);
+              if (!isSell && itemId >= 0x1D && itemId <= 0x24) {
+                const limit = this.BUY_LIMITS[itemId - 0x1D];
+                const overLayer = {
+                  windows: [{ b: 4, c: 0x68, d: 0x0D, e: 0x16, bg: 2 }],
+                  texts: [{ sysId: 0x147, b: 0x0A, c: 0x0B, fg: 7, bg: 2 }]
+                };
+                UiToast.show(`${nm}: 購入シミュレーション ($${price.toLocaleString()}) / 所持上限超過プレビュー`, "sys", TIMER.toastDefaultMs);
+                GameMsgWindow.open({
+                  pages: [{
+                    title: () => `${shopName()} (${nm} / 所持上限超過: >${limit}個)`,
+                    layers: bsLayer ? [hdr, bsLayer, listBgLayer, overLayer] : [hdr, listBgLayer, overLayer]
+                  }],
+                  onClose: reason => { if (reason === "confirm") openList(false); }
+                });
+                return;
+              }
               UiToast.show(`${nm}: ${isSell ? "売却" : "購入"}シミュレーション ($${price.toLocaleString()})`, "sys", TIMER.toastDefaultMs);
             }
             openList(isSell);
@@ -4998,6 +5047,25 @@ const GameMsgScenarios = {
     oilSpring() { this.openOilSpring(); return true; },
     terminal(ma) { this.openTerminal(!!ma.isPalace); return true; },
     talk(ma) { GameMsgWindow.openSimpleTalk(ma.talkIds, ma.title || "メッセージ", !!ma.withHeader); return true; },
+    fairy() {
+      if (!state.msgCatalog) return false;
+      GameMsgWindow.open({
+        pages: [
+          {
+            title: "妖精 (発見)",
+            layers: [
+              ...this._makeFootInspectLayers(),
+              {
+                windows: [{ b: 6, c: 0x5E, d: 17, e: 0x26, bg: 1 }],
+                texts: [{ sysId: 0x144, b: 0x0E, c: 0x0B, fg: 7, bg: 1 }]
+              }
+            ]
+          },
+          GameMsgWindow.makeTalkPage(0x117, { title: "妖精" })
+        ]
+      });
+      return true;
+    },
     towerEvSwitch() {
       this.openTowerEvSwitch(() => {
         const sp = GIMMICK_SPECS.find(g => g.key === "towerEvOpen");
@@ -6309,8 +6377,8 @@ const MAP_ANNOT_DB = {
     { key: 0x33, disp: 0x49, nth: 1, cat: "info", badge: "着", title: "雲の石 落下着地地点",
       detail: "天空のお城 (06H/01H) から雲の石使用で落下した際の着地位置" },
     { key: 0x33, disp: 0x49, nth: 2, staticOnly: true, when: ctx => !ctx.waterCastleBridge,
-      cat: "event", badge: "橋", kind: "接触+道具", title: "水のお城前（暗証カード）",
-      detail: "暗証カード使用で水路に橋が架かる（未架設時は警告メッセージ／特殊切替「橋架設後」で開通確認可）" },
+      cat: "event", badge: "橋", kind: "接触+道具", title: "水のお城前（暗証カード）", toastSysId: 0xA5, toastNote: "水のお城前・暗証カード",
+      detail: "暗証カード使用で水路に橋が架かる（未架設時は警告 00A5H／特殊切替「橋架設後」で開通確認可）" },
     { key: 0x33, anchorDisp: 0x49, anchorNth: 2, dx: 0, dy: -3, spanCols: 2, spanRows: 3, when: ctx => !!ctx.waterCastleBridge,
       cat: "info", badge: "橋", kind: "架設済", title: "水のお城前の橋（架設後）",
       detail: "暗証カード使用／水のお城脱出時の自動架設 (56AAH) により 49H#2 のイベント判定が消え、上 2×3 マス (dy=-3..-1) が壁解除＋橋チップ(64H)へ変化して通行可能" },
@@ -6871,7 +6939,7 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x1D, key: 0x05, findChip: 0x14, findNth: 1, dir: 0x02, floor: 2, label: "時のとびら B2F 05H" } },
     { key: 0x06, disp: 0x03, cat: "event", badge: "妖", kind: "接触+足もと", title: "妖精のいる場所",
       detail: "接触で合図音(09H)／足もと調査で妖精同行フラグ (D03FH=1) 取得",
-      msgAction: { type: "talk", talkIds: [0x117], title: "妖精" } }
+      msgAction: { type: "fairy" } }
   ],
 
   0x1F: [ // 時のとびら B4F
@@ -14648,7 +14716,7 @@ const SingleSim = {
       }
     }
 
-    // 2. 攻撃消去後のランダム NPC (専用進入) / 固定 NPC (元位置 1 秒点滅復活)
+    // 2. 攻撃消去後のランダム NPC (専用進入) / 固定 NPC (元位置 0.5 秒点滅復活)
     const suppressNightNpc = isNightNpcMap(this.mapId) && (state.timeKey === "night" || this.npcNight || this.nightLeaving);
     if (!suppressNightNpc && state.npcMode !== "none") {
       for (const sl of this.slots) {
@@ -16526,7 +16594,7 @@ const SidePanelUI = {
     txtCol.appendChild(det);
 
     if (!isEnemy && state.msgCatalog) {
-      const previewId = (actor.eventId === 0x69 && state.gimmicks.castleVaultOpen) ? 0x134 : (actor.eventId ?? 0x02);
+      const previewId = actor.eventId ?? 0x02;
       const talkTxt = state.msgCatalog.getTalkText(previewId).replace(/\n/g, " ");
       if (talkTxt) {
         const tLine = document.createElement("div");
@@ -19099,6 +19167,14 @@ const PlayerCtrl = {
         ? `${sysTxt}\n(${note})`
         : `${first.title} — ${first.detail.split("\n")[0]}`;
       UiToast.show(msg, sysTxt ? "sys-warn" : "trap", TIMER.toastEventMs);
+      return;
+    }
+    const sysTxt = (first.toastSysId !== null && first.toastSysId !== undefined && state.msgCatalog)
+      ? state.msgCatalog.getSysText(first.toastSysId)
+      : "";
+    if (sysTxt) {
+      const note = first.toastNote || first.title;
+      UiToast.show(`${sysTxt}\n(${note})`, "sys", TIMER.toastEventMs);
       return;
     }
     UiToast.show(`${first.title} — ${first.detail.split("\n")[0]}`, "event", TIMER.toastEventMs);
