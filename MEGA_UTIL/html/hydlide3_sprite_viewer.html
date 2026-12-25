@@ -681,7 +681,7 @@
   <div class="topbar">
     <div class="brand-wrap">
       <div class="brand">ハイドライド3 スプライトビューアー</div>
-      <a class="btn-link" href="../ReadMe_hydlide3_sprite_viewer.md" target="_blank" rel="noopener noreferrer" title="ハイドライド3 スプライトビューアーの説明書を別タブで開く">説明書</a>
+      <a class="btn-link" href="ReadMe_hydlide3_sprite_viewer.md" target="_blank" rel="noopener noreferrer" title="ハイドライド3 スプライトビューアーの説明書を別タブで開く">説明書</a>
       <span class="bdg" id="romBadge">ROM未読込</span>
     </div>
     <div class="top-btns">
@@ -719,18 +719,18 @@
         <div class="ctrl-grp">
           <span class="ctrl-lbl">展開</span>
           <div class="seg" id="layoutSeg">
-            <button data-layout="rep" class="active" title="各スプライトの代表コマ（通常先頭等）を並べて表示">代表一覧</button>
-            <button data-layout="frames" title="選択中カテゴリ（または現在選択対象）の全コマを横展開して表示">全コマ展開</button>
+            <button data-layout="rep" class="active" title="各スプライトの代表コマ（通常先頭等）を並べて表示 [E]">代表一覧</button>
+            <button data-layout="frames" title="選択中カテゴリ（または現在選択対象）の全コマを横展開して表示 [E]">全コマ展開</button>
           </div>
         </div>
 
         <div class="ctrl-grp">
           <span class="ctrl-lbl">倍率</span>
           <div class="seg" id="zoomSeg">
-            <button data-zoom="0.5" title="実機等倍(16×16)">0.5x</button>
-            <button data-zoom="1" class="active" title="一覧標準(32×32 / 2倍ピクセル)">1x</button>
-            <button data-zoom="1.5">1.5x</button>
-            <button data-zoom="2">2x</button>
+            <button data-zoom="0.5" title="実機等倍(16×16) [-/+]">0.5x</button>
+            <button data-zoom="1" class="active" title="一覧標準(32×32 / 2倍ピクセル) [-/+]">1x</button>
+            <button data-zoom="1.5" title="1.5倍表示 [-/+]">1.5x</button>
+            <button data-zoom="2" title="2倍表示 [-/+]">2x</button>
           </div>
         </div>
 
@@ -750,7 +750,7 @@
           <button id="btnOvBox" class="mini active" title="各スプライト枠を表示">枠線</button>
           <button id="btnOvGrid" class="mini" title="8×8 ドット単位の補助グリッドを表示">8px格子</button>
           <button id="btnOvLabel" class="mini active" title="ID・番号ラベルを表示">番号</button>
-          <button id="btnBlink" class="mini" title="被弾・ダメージ点滅色（状態 bit7=1）を再現">点滅色</button>
+          <button id="btnBlink" class="mini" title="被弾・ダメージ点滅色（状態 bit7=1）を再現 [F]">点滅色</button>
         </div>
       </div>
     </div>
@@ -829,7 +829,7 @@
                     <button data-dir="2" class="mini">左</button>
                     <button data-dir="3" class="mini">右</button>
                   </div>
-                  <button id="btnPoseAttack" class="mini" title="攻撃/別ポーズ (bit3=1) 切替">攻撃</button>
+                  <button id="btnPoseAttack" class="mini" title="攻撃/別ポーズ (bit3=1) 切替 [A]">攻撃</button>
                 </div>
               </div>
             </div>
@@ -858,13 +858,13 @@
               <span>カラーパレット</span>
               <span class="win-title-ctrl">
                 <span class="sub hidden" id="palInfoTxt">---</span>
-                <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時のカラーパレットを切り替えます" style="height:18px; font-size:10.5px; padding:0 3px;">
+                <select id="selMsx1Pal" class="hidden" title="MSX1版ROM表示時のカラーパレットを切り替えます [P]" style="height:18px; font-size:10.5px; padding:0 3px;">
                   <option value="tms9918">TMS9918</option>
                   <option value="v9938">V9938</option>
                   <option value="pal_repro">PAL再現</option>
                 </select>
                 <span id="msx2PalCtrl" class="win-title-ctrl hidden">
-                  <select id="selGfxGroup" title="MSX2版パレット参照先のグラフィックバンクを選択" style="height:18px; font-size:10.5px; padding:0 3px; max-width:124px;">
+                  <select id="selGfxGroup" title="MSX2版パレット参照先のグラフィックバンクを選択 [P]" style="height:18px; font-size:10.5px; padding:0 3px; max-width:124px;">
                     <option value="0">0: 地上 / 異次元</option>
                     <option value="1">1: 街 / 城</option>
                     <option value="2">2: 塔 / 天空の街</option>
@@ -2761,7 +2761,7 @@ class BgBankDecoder {
 const $ = id => document.getElementById(id);
 
 /* ============================================================================
- * 8. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
+ * ビューアー固有 1. 背景タイル＆マスク展開キャッシュ（マスクテスト＆MSX2パレット共用）
  * ============================================================================ */
 
 class BgAndMaskCache extends BgBankDecoder {
@@ -2783,7 +2783,7 @@ class BgAndMaskCache extends BgBankDecoder {
 }
 
 /* ============================================================================
- * 9. スプライトビューアー UI・描画・アニメ制御
+ * ビューアー固有 2. 状態管理・選択ヘルパー・描画・アニメ制御
  * ============================================================================ */
 
 const state = {
@@ -2857,10 +2857,37 @@ function getSelectedEntry() {
   return state.catalog.getByUid(state.selectedUid) || state.catalog.entries[0] || null;
 }
 
+function clampFrameIdx(entry, frameIdx) {
+  if (!entry || entry.frames.length === 0) return 0;
+  return Math.max(0, Math.min(entry.frames.length - 1, frameIdx));
+}
+
 function getSelectedFrame(entry) {
   if (!entry) return null;
-  const idx = Math.max(0, Math.min(entry.frames.length - 1, state.selectedFrameIdx));
-  return entry.frames[idx];
+  return entry.frames[clampFrameIdx(entry, state.selectedFrameIdx)];
+}
+
+function findSelectedSlotIndex() {
+  let idx = state.slots.findIndex(
+    s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx
+  );
+  if (idx < 0) idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid);
+  return idx;
+}
+
+function findSelectedSlot() {
+  const idx = findSelectedSlotIndex();
+  return idx >= 0 ? state.slots[idx] : null;
+}
+
+function setSelection(entry, frameIdx, { syncPose = true } = {}) {
+  if (!entry) return false;
+  const nextIdx = clampFrameIdx(entry, frameIdx);
+  const changed = (state.selectedUid !== entry.uid) || (state.selectedFrameIdx !== nextIdx);
+  state.selectedUid = entry.uid;
+  state.selectedFrameIdx = nextIdx;
+  if (syncPose) syncDirAndPoseFromFrame(entry, nextIdx);
+  return changed;
 }
 
 function paintBgRect(ctx, x, y, w, h, bgMode) {
@@ -3099,9 +3126,7 @@ function updateSlotCursors() {
     el.style.display = "block";
   };
 
-  const selSlot = state.slots.find(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx)
-               || state.slots.find(s => s.entry.uid === state.selectedUid)
-               || null;
+  const selSlot = findSelectedSlot();
   place(selEl, selSlot);
   place(hovEl, (state.hoverSlot && state.hoverSlot !== selSlot) ? state.hoverSlot : null);
 }
@@ -3111,9 +3136,7 @@ function scrollSelectedSlotIntoView() {
   const canvas = $("sheetCanvas");
   if (!viewport || !canvas || !canvas.width || !canvas.height) return;
 
-  const selSlot = state.slots.find(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx)
-               || state.slots.find(s => s.entry.uid === state.selectedUid)
-               || null;
+  const selSlot = findSelectedSlot();
   if (!selSlot) return;
 
   const scaleX = (parseFloat(canvas.style.width) || canvas.width) / canvas.width;
@@ -3159,7 +3182,7 @@ function updateSheetHeader(layout) {
 
 /* ---------- 拡大プレビュー・アニメーション・プレーン分解 ---------- */
 
-function renderPreviewAndDetails() {
+function renderPreviewAndDetails({ updateMaskTest = true } = {}) {
   if (!state.rom) return;
   const ent = getSelectedEntry();
   if (!ent) return;
@@ -3258,7 +3281,7 @@ function renderPreviewAndDetails() {
   setTxt("si_note", ent.note);
 
   renderMasterPanel(ent);
-  renderMaskTest();
+  if (updateMaskTest) renderMaskTest();
 }
 
 function syncDirAndPoseFromFrame(ent, frameIdx) {
@@ -3320,12 +3343,7 @@ function renderMasterPanel(ent) {
           : `クリックでこの敵の弾・効果 (${bulletHex}H: ${kindLbl}) を表示`;
         card.addEventListener("mousedown", e => {
           if (e.button !== 0) return;
-          if (state.cat !== "all" && state.cat !== pairEnt.cat) state.cat = pairEnt.cat;
-          state.selectedUid = pairEnt.uid;
-          state.selectedFrameIdx = pairEnt.repFrameIdx ?? 0;
-          syncDirAndPoseFromFrame(pairEnt, state.selectedFrameIdx);
-          syncAndRenderAll();
-          scrollSelectedSlotIntoView();
+          switchToPairEntry(pairEnt);
         });
       }
       grid.appendChild(card);
@@ -3346,7 +3364,9 @@ function renderMasterPanel(ent) {
       card.innerHTML = `<div class="master-head"><span>${cfg.name}</span></div>`;
       card.addEventListener("mousedown", e => {
         if (e.button !== 0) return;
-        state.selectedUid = `player:${cfg.id}`;
+        const nextEnt = state.catalog.getPlayer(cfg.id);
+        if (!nextEnt) return;
+        setSelection(nextEnt, state.selectedFrameIdx);
         syncAndRenderAll();
         scrollSelectedSlotIntoView();
       });
@@ -3368,7 +3388,9 @@ function renderMasterPanel(ent) {
       card.innerHTML = `<div class="master-head"><span>${wDef.num}: ${wDef.name}</span></div>`;
       card.addEventListener("mousedown", e => {
         if (e.button !== 0) return;
-        state.selectedUid = `weapon:${wDef.num}`;
+        const nextEnt = state.catalog.getWeapon(wDef.num);
+        if (!nextEnt) return;
+        setSelection(nextEnt, state.selectedFrameIdx);
         syncAndRenderAll();
         scrollSelectedSlotIntoView();
       });
@@ -3761,10 +3783,9 @@ function syncControls() {
 
 function syncAndRenderAll() {
   if (!state.rom) return;
-  updateResponsiveLayout();
   syncControls();
   renderPaletteBar();
-  renderPreviewAndDetails();
+  renderPreviewAndDetails({ updateMaskTest: false });
   relayoutAndRenderSheet();
 }
 
@@ -3774,6 +3795,259 @@ function setStatus(text, type = "") {
   el.title = text;
   el.className = "msg" + (type ? (" " + type) : "");
 }
+
+const CAT_ORDER = ["all", ...HYD3_SPRITE_DB.categoryOrder];
+const ZOOM_LEVELS = ["0.5", "1", "1.5", "2"];
+const MSX1_PAL_ORDER = Object.keys(MSX1_PALETTE_PROFILES);
+const MSX2_GFX_GROUP_COUNT = 7;
+
+function setCategory(nextCat) {
+  if (!state.rom || state.cat === nextCat) return;
+  state.cat = nextCat;
+  const list = state.catalog.getCategoryList(state.cat);
+  if (list.length > 0 && !list.some(e => e.uid === state.selectedUid)) {
+    setSelection(list[0], list[0].repFrameIdx ?? 0);
+  }
+  syncAndRenderAll();
+  scrollSelectedSlotIntoView();
+}
+
+function cycleCategory(delta = 1) {
+  if (!state.rom) return;
+  const idx = CAT_ORDER.indexOf(state.cat);
+  const nextCat = CAT_ORDER[(idx + delta + CAT_ORDER.length) % CAT_ORDER.length];
+  setCategory(nextCat);
+  setStatus(`カテゴリ: ${getCatLabel(nextCat)}`);
+}
+
+function setLayoutMode(nextMode) {
+  if (!state.rom || state.layoutMode === nextMode) return;
+  state.layoutMode = nextMode;
+  syncAndRenderAll();
+  scrollSelectedSlotIntoView();
+  setStatus(`展開モード: ${state.layoutMode === "rep" ? "代表一覧" : "全コマ展開"}`);
+}
+
+function toggleLayoutMode() {
+  if (!state.rom) return;
+  setLayoutMode(state.layoutMode === "rep" ? "frames" : "rep");
+}
+
+function setZoom(nextZoom) {
+  if (!state.rom || !ZOOM_LEVELS.includes(nextZoom) || state.zoom === nextZoom) return;
+  state.zoom = nextZoom;
+  syncControls();
+  relayoutAndRenderSheet();
+  scrollSelectedSlotIntoView();
+  setStatus(`一覧倍率: ${state.zoom}x`);
+}
+
+function stepZoom(delta) {
+  if (!state.rom) return;
+  const idx = ZOOM_LEVELS.indexOf(state.zoom);
+  const cur = idx >= 0 ? idx : 1;
+  const nextIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, cur + delta));
+  if (nextIdx === cur) return;
+  setZoom(ZOOM_LEVELS[nextIdx]);
+}
+
+function toggleBlink() {
+  if (!state.rom) return;
+  state.blink = !state.blink;
+  syncAndRenderAll();
+  setStatus(`点滅色表示: ${state.blink ? "ON" : "OFF"}`);
+}
+
+function cyclePalette(delta = 1) {
+  if (!state.rom) return;
+  if (state.profile.version === "MSX1") {
+    const idx = MSX1_PAL_ORDER.indexOf(state.msx1PalMode);
+    const nextMode = MSX1_PAL_ORDER[(idx + delta + MSX1_PAL_ORDER.length) % MSX1_PAL_ORDER.length];
+    state.msx1PalMode = nextMode;
+    if (state.bgCache) state.bgCache.setMsx1PaletteMode(nextMode);
+    syncAndRenderAll();
+    const label = (MSX1_PALETTE_PROFILES[nextMode] && MSX1_PALETTE_PROFILES[nextMode].label) || nextMode;
+    setStatus(`MSX1パレット: ${label}`);
+  } else {
+    state.msx2GfxGroup = (state.msx2GfxGroup + delta + MSX2_GFX_GROUP_COUNT) % MSX2_GFX_GROUP_COUNT;
+    syncAndRenderAll();
+    const opt = $("selGfxGroup").selectedOptions[0];
+    setStatus(`MSX2パレット組: ${opt ? opt.textContent : state.msx2GfxGroup}`);
+  }
+}
+
+function switchToPairEntry(pairEnt) {
+  if (!pairEnt) return;
+  if (state.cat !== "all" && state.cat !== pairEnt.cat) state.cat = pairEnt.cat;
+  setSelection(pairEnt, pairEnt.repFrameIdx ?? 0);
+  syncAndRenderAll();
+  scrollSelectedSlotIntoView();
+}
+
+function toggleEnemyBulletPair() {
+  if (!state.rom) return;
+  const ent = getSelectedEntry();
+  if (!ent) return;
+  if (ent.cat === "enemy") {
+    const bulletEnt = state.catalog.getBulletForEnemyDef(ent.id);
+    if (!bulletEnt) {
+      setStatus(`${ent.name} に対応する弾・効果はありません。`);
+      return;
+    }
+    switchToPairEntry(bulletEnt);
+    setStatus(`弾・効果へ切替: ${bulletEnt.name}`);
+    return;
+  }
+  if (ent.cat === "bullet") {
+    const enemyEnt = state.catalog.getEnemyForBullet(ent.id);
+    if (!enemyEnt) return;
+    switchToPairEntry(enemyEnt);
+    setStatus(`敵本体へ切替: ${enemyEnt.name}`);
+    return;
+  }
+  if (ent.cat === "weapon" && (ent.pagePartCount || 1) > 1) {
+    const nextIdx = (state.selectedFrameIdx + 4) % ent.frames.length;
+    setSelection(ent, nextIdx);
+    renderPreviewAndDetails();
+    updateSlotCursors();
+    scrollSelectedSlotIntoView();
+    const fr = getSelectedFrame(ent);
+    setStatus(`${ent.shortName} 切替: ${fr ? fr.label : nextIdx}`);
+    return;
+  }
+  setStatus("敵/NPCまたは弾・効果を選択すると [S] で相互切替できます。");
+}
+
+function toggleAttackPose() {
+  if (!state.rom) return;
+  const ent = getSelectedEntry();
+  if (!ent || !ent.hasAttack) {
+    setStatus("プレイヤーまたは敵/NPCを選択すると [A] で攻撃ポーズを切り替えられます。");
+    return;
+  }
+  state.poseAttack = !state.poseAttack;
+  state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
+    dirIdx: state.dir,
+    poseAttack: state.poseAttack,
+    walkStep: 0
+  });
+  renderPreviewAndDetails();
+  updateSlotCursors();
+  scrollSelectedSlotIntoView();
+  setStatus(`攻撃ポーズ: ${state.poseAttack ? "ON" : "OFF"}`);
+}
+
+function stepFrame(delta) {
+  if (!state.rom) return;
+  const ent = getSelectedEntry();
+  if (!ent || ent.frames.length <= 1) return;
+  const nextIdx = (state.selectedFrameIdx + delta + ent.frames.length) % ent.frames.length;
+  setSelection(ent, nextIdx);
+  renderPreviewAndDetails();
+  updateSlotCursors();
+  scrollSelectedSlotIntoView();
+}
+
+function selectSlot(sl) {
+  if (!sl) return;
+  const uidChanged = (state.selectedUid !== sl.entry.uid);
+  if (!setSelection(sl.entry, sl.frameIdx)) return;
+  renderPreviewAndDetails();
+  if (uidChanged) {
+    const sheetCanvas = $("sheetCanvas");
+    if (syncViewportHeight()) renderSheet();
+    updateSheetHeader({ width: sheetCanvas.width, height: sheetCanvas.height, slots: state.slots });
+  }
+  updateSlotCursors();
+  scrollSelectedSlotIntoView();
+}
+
+function pickNearestSlotInRow(targetY, curCenterX, fallback) {
+  let bestSlot = fallback;
+  let bestDist = Infinity;
+  for (const s of state.slots) {
+    if (s.boxY !== targetY) continue;
+    const dist = Math.abs((s.boxX + s.boxW / 2) - curCenterX);
+    if (dist < bestDist) { bestDist = dist; bestSlot = s; }
+  }
+  return bestSlot;
+}
+
+function moveSlotSelection(key) {
+  if (!state.rom || state.slots.length === 0) return;
+  let idx = findSelectedSlotIndex();
+  if (idx < 0) idx = 0;
+  const curSlot = state.slots[idx];
+  let nextSlot = curSlot;
+  if (key === "ArrowLeft") {
+    nextSlot = state.slots[Math.max(0, idx - 1)];
+  } else if (key === "ArrowRight") {
+    nextSlot = state.slots[Math.min(state.slots.length - 1, idx + 1)];
+  } else {
+    const isUp = (key === "ArrowUp" || key === "PageUp");
+    const rowYs = Array.from(new Set(state.slots.map(s => s.boxY))).sort((a, b) => a - b);
+    const curRowIdx = rowYs.indexOf(curSlot.boxY);
+    let targetY = null;
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      const nextRowIdx = curRowIdx + (isUp ? -1 : 1);
+      if (curRowIdx >= 0 && nextRowIdx >= 0 && nextRowIdx < rowYs.length) {
+        targetY = rowYs[nextRowIdx];
+      }
+    } else {
+      const viewport = $("viewport");
+      const canvas = $("sheetCanvas");
+      const scaleY = (canvas && canvas.height > 0)
+        ? (parseFloat(canvas.style.height) || canvas.height) / canvas.height
+        : 1;
+      const viewH = (viewport && viewport.clientHeight > 0) ? viewport.clientHeight : 0;
+      const rowSpan = curSlot.boxH + (state.ovLabel ? 14 : 3);
+      const pageLogicalH = Math.max(rowSpan, Math.floor(viewH / Math.max(0.1, scaleY)) - rowSpan);
+      if (isUp) {
+        const goalY = curSlot.boxY - pageLogicalH;
+        const cands = rowYs.filter(y => y < curSlot.boxY);
+        if (cands.length > 0) {
+          const within = cands.filter(y => y >= goalY);
+          targetY = within.length > 0 ? within[0] : cands[cands.length - 1];
+        }
+      } else {
+        const goalY = curSlot.boxY + pageLogicalH;
+        const cands = rowYs.filter(y => y > curSlot.boxY);
+        if (cands.length > 0) {
+          const within = cands.filter(y => y <= goalY);
+          targetY = within.length > 0 ? within[within.length - 1] : cands[0];
+        }
+      }
+    }
+    if (targetY !== null) {
+      nextSlot = pickNearestSlotInRow(targetY, curSlot.boxX + curSlot.boxW / 2, curSlot);
+    }
+  }
+  if (nextSlot !== curSlot) selectSlot(nextSlot);
+  scrollSelectedSlotIntoView();
+}
+
+const KEY_ACTIONS = {
+  " ": () => toggleAnim(),
+  "[": () => stepFrame(-1),
+  ",": () => stepFrame(-1),
+  "]": () => stepFrame(1),
+  ".": () => stepFrame(1),
+  p: e => cyclePalette(e.shiftKey ? -1 : 1),
+  s: () => toggleEnemyBulletPair(),
+  a: () => toggleAttackPose(),
+  e: () => toggleLayoutMode(),
+  c: e => cycleCategory(e.shiftKey ? -1 : 1),
+  f: () => toggleBlink(),
+  "+": () => stepZoom(1),
+  "=": () => stepZoom(1),
+  ";": () => stepZoom(1),
+  "-": () => stepZoom(-1)
+};
+const KEY_CODE_ACTIONS = {
+  Space: () => toggleAnim(),
+  NumpadAdd: () => stepZoom(1),
+  NumpadSubtract: () => stepZoom(-1)
+};
 
 /* ---------- PNG 書き出し & テーマ & ROM読込 ---------- */
 
@@ -3857,9 +4131,10 @@ function openRomFile(file) {
         const d0 = state.bgCache.decodeBank(state.bgCache.getGfxBankByGroup(state.maskBankGroup));
         const footIdx = d0.maskMeta.findIndex(m => m.kind === "foot");
         state.maskTileChip = (footIdx >= 0) ? footIdx : 0x78;
-      } else if (!state.catalog.getByUid(state.selectedUid)) {
-        state.selectedUid = state.catalog.entries[0].uid;
-        state.selectedFrameIdx = 0;
+      } else {
+        const curEnt = state.catalog.getByUid(state.selectedUid);
+        if (!curEnt) setSelection(state.catalog.entries[0], 0);
+        else state.selectedFrameIdx = clampFrameIdx(curEnt, state.selectedFrameIdx);
       }
 
       const bdg = $("romBadge");
@@ -3889,7 +4164,7 @@ function openRomFile(file) {
 }
 
 /* ============================================================================
- * 10. 初期化・イベント接続
+ * ビューアー固有 3. 初期化・イベント接続
  * ============================================================================ */
 
 function initUI() {
@@ -3903,35 +4178,15 @@ function initUI() {
   $("btnPngSingle").addEventListener("click", saveSinglePng);
 
   document.querySelectorAll("#catSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      if (state.cat === btn.dataset.cat) return;
-      state.cat = btn.dataset.cat;
-      const list = state.catalog.getCategoryList(state.cat);
-      if (list.length > 0 && !list.some(e => e.uid === state.selectedUid)) {
-        state.selectedUid = list[0].uid;
-        state.selectedFrameIdx = list[0].repFrameIdx ?? 0;
-        syncDirAndPoseFromFrame(list[0], state.selectedFrameIdx);
-      }
-      syncAndRenderAll();
-      scrollSelectedSlotIntoView();
-    });
+    btn.addEventListener("click", () => setCategory(btn.dataset.cat));
   });
 
   document.querySelectorAll("#layoutSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      state.layoutMode = btn.dataset.layout;
-      syncAndRenderAll();
-      scrollSelectedSlotIntoView();
-    });
+    btn.addEventListener("click", () => setLayoutMode(btn.dataset.layout));
   });
 
   document.querySelectorAll("#zoomSeg button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      state.zoom = btn.dataset.zoom;
-      syncControls();
-      relayoutAndRenderSheet();
-      scrollSelectedSlotIntoView();
-    });
+    btn.addEventListener("click", () => setZoom(btn.dataset.zoom));
   });
 
   document.querySelectorAll("#bgSeg button").forEach(btn => {
@@ -3944,11 +4199,11 @@ function initUI() {
   $("btnOvBox").addEventListener("click", () => { state.ovBox = !state.ovBox; syncAndRenderAll(); });
   $("btnOvGrid").addEventListener("click", () => { state.ovGrid = !state.ovGrid; syncAndRenderAll(); });
   $("btnOvLabel").addEventListener("click", () => { state.ovLabel = !state.ovLabel; syncAndRenderAll(); scrollSelectedSlotIntoView(); });
-  $("btnBlink").addEventListener("click", () => { state.blink = !state.blink; syncAndRenderAll(); });
+  $("btnBlink").addEventListener("click", toggleBlink);
 
   $("selMsx1Pal").addEventListener("change", e => {
     state.msx1PalMode = e.target.value;
-    if (state.bgCache) state.bgCache.msx1PalMode = state.msx1PalMode;
+    if (state.bgCache) state.bgCache.setMsx1PaletteMode(state.msx1PalMode);
     syncAndRenderAll();
     e.target.blur();
   });
@@ -3980,23 +4235,6 @@ function initUI() {
       }
     }
     return null;
-  };
-
-  const selectSlot = sl => {
-    if (!sl) return;
-    const uidChanged = (state.selectedUid !== sl.entry.uid);
-    const frameChanged = (state.selectedFrameIdx !== sl.frameIdx);
-    if (!uidChanged && !frameChanged) return;
-    state.selectedUid = sl.entry.uid;
-    state.selectedFrameIdx = sl.frameIdx;
-    syncDirAndPoseFromFrame(sl.entry, sl.frameIdx);
-    renderPreviewAndDetails();
-    if (uidChanged) {
-      if (syncViewportHeight()) renderSheet();
-      updateSheetHeader({ width: sheetCanvas.width, height: sheetCanvas.height, slots: state.slots });
-    }
-    updateSlotCursors();
-    scrollSelectedSlotIntoView();
   };
 
   sheetCanvas.addEventListener("mousedown", e => {
@@ -4046,24 +4284,8 @@ function initUI() {
 
   // プレビュー＆アニメ操作
   $("btnPlay").addEventListener("click", toggleAnim);
-  $("btnFramePrev").addEventListener("click", () => {
-    const ent = getSelectedEntry();
-    if (!ent) return;
-    state.selectedFrameIdx = (state.selectedFrameIdx - 1 + ent.frames.length) % ent.frames.length;
-    syncDirAndPoseFromFrame(ent, state.selectedFrameIdx);
-    renderPreviewAndDetails();
-    updateSlotCursors();
-    scrollSelectedSlotIntoView();
-  });
-  $("btnFrameNext").addEventListener("click", () => {
-    const ent = getSelectedEntry();
-    if (!ent) return;
-    state.selectedFrameIdx = (state.selectedFrameIdx + 1) % ent.frames.length;
-    syncDirAndPoseFromFrame(ent, state.selectedFrameIdx);
-    renderPreviewAndDetails();
-    updateSlotCursors();
-    scrollSelectedSlotIntoView();
-  });
+  $("btnFramePrev").addEventListener("click", () => stepFrame(-1));
+  $("btnFrameNext").addEventListener("click", () => stepFrame(1));
   $("selPreviewScale").addEventListener("change", e => {
     state.previewScale = Number(e.target.value);
     renderPreviewAndDetails();
@@ -4095,19 +4317,7 @@ function initUI() {
     });
   });
 
-  $("btnPoseAttack").addEventListener("click", () => {
-    const ent = getSelectedEntry();
-    if (!ent || !ent.hasAttack) return;
-    state.poseAttack = !state.poseAttack;
-    state.selectedFrameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
-      dirIdx: state.dir,
-      poseAttack: state.poseAttack,
-      walkStep: 0
-    });
-    renderPreviewAndDetails();
-    updateSlotCursors();
-    scrollSelectedSlotIntoView();
-  });
+  $("btnPoseAttack").addEventListener("click", toggleAttackPose);
 
   // 背景マスクテスト操作
   $("chkMaskEnable").addEventListener("change", e => {
@@ -4183,71 +4393,23 @@ function initUI() {
     if (!state.rom) return;
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    if (e.key === " " || e.code === "Space") {
-      e.preventDefault();
-      toggleAnim();
-      return;
-    }
-    if (e.key === "[" || e.key === ",") {
-      e.preventDefault();
-      $("btnFramePrev").click();
-      return;
-    }
-    if (e.key === "]" || e.key === ".") {
-      e.preventDefault();
-      $("btnFrameNext").click();
-      return;
-    }
-    const catKeys = ["all", ...HYD3_SPRITE_DB.categoryOrder];
     if (e.key >= "1" && e.key <= "7") {
-      const nextCat = catKeys[Number(e.key) - 1];
-      const btn = document.querySelector(`#catSeg button[data-cat="${nextCat}"]`);
-      if (btn) btn.click();
+      setCategory(CAT_ORDER[Number(e.key) - 1]);
       return;
     }
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && state.slots.length > 0) {
+    const k = e.key.toLowerCase();
+    const action = (Object.prototype.hasOwnProperty.call(KEY_ACTIONS, k) && KEY_ACTIONS[k])
+      || (Object.prototype.hasOwnProperty.call(KEY_CODE_ACTIONS, e.code) && KEY_CODE_ACTIONS[e.code]);
+    if (action) {
       e.preventDefault();
-      let idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid && s.frameIdx === state.selectedFrameIdx);
-      if (idx < 0) idx = state.slots.findIndex(s => s.entry.uid === state.selectedUid);
-      if (idx < 0) idx = 0;
-
-      const curSlot = state.slots[idx];
-      let nextSlot = curSlot;
-
-      if (e.key === "ArrowLeft") {
-        nextSlot = state.slots[Math.max(0, idx - 1)];
-      } else if (e.key === "ArrowRight") {
-        nextSlot = state.slots[Math.min(state.slots.length - 1, idx + 1)];
-      } else {
-        const isUp = (e.key === "ArrowUp");
-        let targetY = isUp ? -Infinity : Infinity;
-        for (const s of state.slots) {
-          if (isUp) {
-            if (s.boxY < curSlot.boxY && s.boxY > targetY) targetY = s.boxY;
-          } else {
-            if (s.boxY > curSlot.boxY && s.boxY < targetY) targetY = s.boxY;
-          }
-        }
-        if (Number.isFinite(targetY)) {
-          const curCenterX = curSlot.boxX + curSlot.boxW / 2;
-          let bestDist = Infinity;
-          for (const s of state.slots) {
-            if (s.boxY === targetY) {
-              const dist = Math.abs((s.boxX + s.boxW / 2) - curCenterX);
-              if (dist < bestDist) {
-                bestDist = dist;
-                nextSlot = s;
-              }
-            }
-          }
-        }
-      }
-
-      if (nextSlot !== curSlot) {
-        selectSlot(nextSlot);
-      }
-      scrollSelectedSlotIntoView();
+      action(e);
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(e.key)) {
+      e.preventDefault();
+      moveSlotSelection(e.key);
     }
   });
 
