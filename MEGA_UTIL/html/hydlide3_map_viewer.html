@@ -463,7 +463,7 @@
     white-space:pre-line;
     overflow-wrap:anywhere;
     pointer-events:none;
-    z-index:10;
+    z-index:30;
     opacity:0;
     transform:translateX(calc(-100% - 16px));
     transition:transform .20s cubic-bezier(.22,.82,.32,1), opacity .18s ease;
@@ -1141,6 +1141,9 @@
     align-items:center;
     justify-content:space-between;
     gap:8px;
+    width:0;
+    min-width:100%;
+    height:24px;
     font-size:11.5px;
     font-weight:700;
     color:var(--title);
@@ -1148,10 +1151,17 @@
     padding-bottom:3px;
     flex-shrink:0;
   }
+  #gameMsgTitle{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
   .game-msg-head-r{
     display:inline-flex;
     align-items:center;
     gap:6px;
+    flex-shrink:0;
   }
   #gameMsgZoomSeg button{
     font-size:10.5px;
@@ -1182,8 +1192,20 @@
     align-items:center;
     justify-content:space-between;
     gap:8px;
+    width:0;
+    min-width:100%;
+    height:22px;
     font-size:10.5px;
     color:var(--muted);
+    flex-shrink:0;
+  }
+  #gameMsgHint{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  #btnGameMsgNext{
     flex-shrink:0;
   }
   .note{font-size:10.5px; color:var(--muted); margin-top:4px; line-height:1.4}
@@ -1374,7 +1396,7 @@
                   <canvas id="gameMsgCanvas" width="352" height="352"></canvas>
                 </div>
                 <div class="game-msg-foot">
-                  <span id="gameMsgHint">[Enter/Space] 決定  [Esc] 閉じる</span>
+                  <span id="gameMsgHint">[Space] 決定  [Enter/Esc] 閉じる</span>
                   <button id="btnGameMsgNext" class="mini primary">次へ</button>
                 </div>
               </div>
@@ -1400,14 +1422,14 @@
               <button data-dir="4" class="mini">←</button>
               <button data-dir="8" class="mini">→</button>
             </div>
-            <button id="btnPlayerAttack" class="mini" title="攻撃を実行（近接武器表示・飛び道具発射 / Zキー、街以外のエリアでイベントなし時はSpaceも可 / 押しっぱなしで連射モード対応）">攻撃[Z]</button>
+            <button id="btnPlayerAttack" class="mini" title="攻撃を実行（近接武器表示・飛び道具発射 / Zキー、街以外のエリアではSpaceも可 / 押しっぱなしで連射モード対応）">攻撃[Z]</button>
             <label class="chk-inline" title="戦士の石相当：ONのとき攻撃キー (Z / Space) または攻撃ボタン押しっぱなしで自動連射します">
               <input type="checkbox" id="chkPlayerRapid" checked>連射
             </label>
             <label class="chk-inline" title="ON: 実機準拠2.5D当たり判定（Shift+カーソルキーで一時的にすり抜け可 / Xキーで切替） / OFF: 常時壁すり抜け自由歩行">
               <input type="checkbox" id="chkPlayerCollision" checked>当たり判定
             </label>
-            <label class="chk-inline" title="ON: 足元左下で階段・出入口・ワープを踏んだ時に自動で移動先へ遷移（ショップ・施設も自動開始） / OFF: 遷移せず通知のみ（Space/Enterで手動実行可 / Jキーで切替）">
+            <label class="chk-inline" title="ON: 足元左下で階段・出入口・ワープを踏んだ時に自動で移動先へ遷移（ショップ・施設も自動開始） / OFF: 遷移せず通知のみ（Enterで手動実行、街の店・施設はSpaceも可 / Jキーで切替）">
               <input type="checkbox" id="chkPlayerAutoWarp" checked>自動遷移
             </label>
           </div>
@@ -3936,6 +3958,8 @@ const GameMsgWindow = {
     $("gameMsgOverlay").classList.remove("hidden");
     this.applyZoom();
     this._syncAnim();
+    const curPg = this.getCurrentPage();
+    if (curPg && curPg.onEnter) curPg.onEnter();
     this.render();
   },
 
@@ -3967,7 +3991,8 @@ const GameMsgWindow = {
     const curPg = this.getCurrentPage();
     const animDone = !(curPg && curPg.animMaxStep && this.animStep < curPg.animMaxStep);
     let chainPos = { b: 4, c: 4 };
-    for (const tx of (layer.texts || [])) {
+    const texts = (typeof layer.texts === "function") ? layer.texts() : (layer.texts || []);
+    for (const tx of texts) {
       if (tx.afterAnim && !animDone) continue;
       let bytes = tx.bytes || null;
       let startC = tx.c;
@@ -4004,7 +4029,7 @@ const GameMsgWindow = {
         RomFontRenderer.drawRawBytes(ctx, cc, bytes, bx, cy, isSel ? 2 : 7, 1, { fillBg: !!m.fillBg });
         const px = (bx - 2) * 8;
         const py = (cy * 10 - 8) * 2;
-        this.hitBoxes.push({ idx, x0: px, y0: py, x1: px + (cols > 1 ? 132 : 84), y1: py + 18 });
+        this.hitBoxes.push({ idx, x0: px, y0: py, x1: px + (cols > 1 ? 132 : 200), y1: py + 18 });
       });
     }
   },
@@ -4024,16 +4049,24 @@ const GameMsgWindow = {
     for (const ly of layers) this._drawLayer(ctx, cc, ly, lang);
 
     const total = this.scene.pages ? this.scene.pages.length : 1;
-    $("gameMsgTitle").textContent = (typeof pg.title === "function") ? pg.title(lang) : (pg.title || "メッセージ");
+    const titleStr = (typeof pg.title === "function") ? pg.title(lang) : (pg.title || "メッセージ");
+    const titleEl = $("gameMsgTitle");
+    titleEl.textContent = titleStr;
+    titleEl.title = titleStr;
     $("gameMsgPageInfo").textContent = total > 1 ? `(${this.pageIdx + 1}/${total})` : "";
     const btnNext = $("btnGameMsgNext");
     const activeMenu = this._getActiveMenu(pg);
     const hasMenu = !!(activeMenu && activeMenu.items && activeMenu.items.length > 0);
-    btnNext.classList.toggle("hidden", !hasMenu && total <= 1);
-    btnNext.textContent = hasMenu ? "決定" : (this.pageIdx + 1 < total ? "次へ ▶" : "閉じる");
-    $("gameMsgHint").textContent = hasMenu
+    const hasNextPage = (this.pageIdx + 1 < total);
+    btnNext.classList.remove("hidden", "is-invisible");
+    btnNext.disabled = false;
+    btnNext.textContent = pg.nextBtnText || (hasMenu ? "決定" : (hasNextPage ? "次へ ▶" : "閉じる"));
+    const hintStr = pg.hintText || (hasMenu
       ? "[↑↓←→] 選択  [Space] 決定  [Enter/Esc] 戻る/閉じる"
-      : (total > 1 ? "[Space] 次へ  [Enter/Esc] 閉じる" : "[Space/Enter/Esc] 閉じる");
+      : (hasNextPage ? "[Space] 次へ  [Enter/Esc] 閉じる" : "[Space/Enter/Esc] 閉じる"));
+    const hintEl = $("gameMsgHint");
+    hintEl.textContent = hintStr;
+    hintEl.title = hintStr;
   },
 
   confirmOrNext() {
@@ -4043,6 +4076,10 @@ const GameMsgWindow = {
       this._stopAnim();
       this.animStep = pg.animMaxStep;
       this.render();
+      return;
+    }
+    if (pg.onConfirm) {
+      pg.onConfirm();
       return;
     }
     const m = this._getActiveMenu(pg);
@@ -4055,6 +4092,8 @@ const GameMsgWindow = {
       this.pageIdx++;
       this.selIdx = 0;
       this._syncAnim();
+      const nextPg = this.getCurrentPage();
+      if (nextPg && nextPg.onEnter) nextPg.onEnter();
       this.render();
     } else {
       this.close("confirm");
@@ -4064,6 +4103,7 @@ const GameMsgWindow = {
   handleKeyDown(e) {
     if (!this.isOpen()) return false;
     const pg = this.getCurrentPage();
+    if (pg && pg.onKeyDown && pg.onKeyDown(e)) return true;
     const m = this._getActiveMenu(pg);
     const k = e.key;
     if (k === "Backspace") {
@@ -4177,27 +4217,33 @@ const GameMsgWindow = {
     ];
   },
 
-  openSimpleTalk(talkIds, title = "メッセージ", withHeader = true) {
+  openSimpleTalk(talkIds, title = "メッセージ", withHeader = true, opts = {}) {
     const ids = Array.isArray(talkIds) ? talkIds : [talkIds];
-    this.open({
-      pages: ids.map(id => this.makeTalkPage(id, { title, headerSysId: withHeader ? 0xA6 : undefined }))
+    const pages = ids.map((id, idx) => {
+      const pg = this.makeTalkPage(id, { title, headerSysId: withHeader ? 0xA6 : undefined });
+      if (idx === ids.length - 1) {
+        if (opts.nextBtnText) pg.nextBtnText = opts.nextBtnText;
+        if (opts.hintText) pg.hintText = opts.hintText;
+      }
+      return pg;
     });
+    this.open({ pages, onClose: opts.onClose });
   }
 };
 
 const GameMsgScenarios = {
   SHOP_DEFS: {
-    "2:5":   { nameSysId: 0x102, kindSysId: 0xA2, canSell: true,  slotD: 1, items: [0x19, 0x1A, 0x1D, 0x1E, 0x1F, 0x21, 0x2B, 0x2C, 0x2D] },
-    "2:7":   { nameSysId: 0x103, kindSysId: 0xA1, canSell: false, slotD: 0,
+    "2:5":   { nameSysId: 0x102, kindSysId: 0xA2, canSell: true,  dayOnly: true,  slotD: 1, items: [0x19, 0x1A, 0x1D, 0x1E, 0x1F, 0x21, 0x2B, 0x2C, 0x2D] },
+    "2:7":   { nameSysId: 0x103, kindSysId: 0xA1, canSell: false, dayOnly: true,  slotD: 0,
                items: [0x00, 0x01, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x14, 0x15],
                altGimmick: "bakuretsuResell",
                altItems: [0x00, 0x01, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x13, 0x14, 0x15] },
-    "3:7":   { nameSysId: 0x108, kindSysId: 0xA1, canSell: false, slotD: 1, items: [0x02, 0x03, 0x08, 0x09, 0x10, 0x16, 0x1B, 0x1D, 0x20, 0x28, 0x2B, 0x2D] },
-    "5:2":   { nameSysId: 0x109, kindSysId: 0xA2, canSell: true,  slotD: 0,
+    "3:7":   { nameSysId: 0x108, kindSysId: 0xA1, canSell: false, dayOnly: true,  slotD: 1, items: [0x02, 0x03, 0x08, 0x09, 0x10, 0x16, 0x1B, 0x1D, 0x20, 0x28, 0x2B, 0x2D] },
+    "5:2":   { nameSysId: 0x109, kindSysId: 0xA2, canSell: true,  dayOnly: true,  slotD: 0,
                items: [0x11, 0x17, 0x1B, 0x1E, 0x1F, 0x21, 0x24, 0x29, 0x2B, 0x2E, 0x44],
                altGimmick: "nyajiraResell",
                altItems: [0x11, 0x17, 0x18, 0x1B, 0x1E, 0x1F, 0x21, 0x24, 0x29, 0x2B, 0x2E, 0x44] },
-    "17:10": { nameSysId: 0x107, kindSysId: 0xA2, canSell: true,  slotD: 1,
+    "17:10": { nameSysId: 0x107, kindSysId: 0xA2, canSell: true,  dayOnly: false, slotD: 1,
                items: [0x0E, 0x0F, 0x1D, 0x1E, 0x20, 0x23, 0x26, 0x27, 0x2B, 0x2E],
                altGimmick: "pochiResellBug",
                altItems: [0x11, 0x17, 0x18, 0x1B, 0x1E, 0x1F, 0x21, 0x24, 0x29, 0x2B, 0x2E, 0x44] }
@@ -4237,6 +4283,28 @@ const GameMsgScenarios = {
     return { windows: [win], texts: [...extraTexts, ...itemTexts] };
   },
 
+  _makeYesNoStaticLayer(selIdx) {
+    return this._makeStaticMenuLayer(
+      { b: 0x11, c: 0x0D, d: 6, e: 0x20, bg: 1 },
+      { b: 0x24, c: 2, sysIds: [0x1B, 0x1C] },
+      selIdx
+    );
+  },
+
+  _makeShortExpLayer() {
+    return {
+      windows: [{ b: 4, c: 0x52, d: 16, e: 0x18, bg: 2 }],
+      texts: [{ sysId: 0x11D, b: 0x0A, c: 9, fg: 7, bg: 2 }]
+    };
+  },
+
+  _makeNoMoneyLayer() {
+    return {
+      windows: [{ b: 3, c: 0x70, d: 11, e: 0x18, bg: 2 }],
+      texts: [{ sysId: 0x2B, b: 8, c: 0x0C, fg: 7, bg: 2 }]
+    };
+  },
+
   NPC_TALK_SCENARIOS: {
     0x5A: {
       kind: "yesno",
@@ -4267,7 +4335,8 @@ const GameMsgScenarios = {
     0xDC: {
       kind: "yesno",
       onYesDirect() {
-        UiToast.show(`${state.msgCatalog.getSysText(0x58 + 31)} を入手 (ダミー)`, "sys", TIMER.toastDefaultMs);
+        const msg = `${state.msgCatalog.getSysText(0x35)}${state.msgCatalog.getSysText(0x58 + 31)}${state.msgCatalog.getSysText(0x08)}`;
+        UiToast.show(msg, "sys", TIMER.toastDefaultMs);
       }
     },
     0xF1: {
@@ -4492,16 +4561,16 @@ const GameMsgScenarios = {
             });
             return;
           }
+          const trapSysId = 0xC4 + Math.max(0, Math.min(5, trapId - 1));
+          const trapLayer = {
+            windows: [{ b: 4, c: 0x7E, d: 17, e: 0x24, bg: 2 }],
+            texts: [
+              { sysId: 0x50, b: 0x0A, c: 0x0D, fg: 7, bg: 2 },
+              { sysId: trapSysId, b: 0x0A, c: 0x0E, fg: 7, bg: 2 },
+              { sysId: 0xCA, b: "chain", fg: 7, bg: 2 }
+            ]
+          };
           if (idx === 0) {
-            const trapSysId = 0xC4 + Math.max(0, Math.min(5, trapId - 1));
-            const trapLayer = {
-              windows: [{ b: 4, c: 0x7E, d: 17, e: 0x24, bg: 2 }],
-              texts: [
-                { sysId: 0x50, b: 0x0A, c: 0x0D, fg: 7, bg: 2 },
-                { sysId: trapSysId, b: 0x0A, c: 0x0E, fg: 7, bg: 2 },
-                { sysId: 0xCA, b: "chain", fg: 7, bg: 2 }
-              ]
-            };
             GameMsgWindow.open({
               pages: mkResPages(trapLayer, () => `宝箱・罠発動 (${trapName})`),
               onClose: onResultClose
@@ -4516,10 +4585,22 @@ const GameMsgScenarios = {
               { sysId: 0xC2, b: "chain", fg: 7, bg: 1 }
             ]
           };
-          GameMsgWindow.open({
-            pages: mkResPages(disarmLayer, () => `宝箱・罠解除 (${trapName})`),
-            onClose: onResultClose
-          });
+          const disarmFailLayer = {
+            windows: [{ b: 4, c: 0x7E, d: 17, e: 0x24, bg: 2 }],
+            texts: [
+              { sysId: 0x50, b: 0x0A, c: 0x0D, fg: 7, bg: 2 },
+              { sysId: 0xC1, b: 0x0A, c: 0x0E, fg: 7, bg: 2 },
+              { sysId: 0xC3, b: "chain", fg: 7, bg: 2 }
+            ]
+          };
+          const disarmPages = [
+            { title: () => `宝箱・罠解除成功 (${trapName})`, layers: [...bgLayers, disarmLayer] },
+            { title: () => `宝箱・罠解除失敗 (${trapName})`, layers: [...bgLayers, disarmFailLayer] },
+            { title: () => `宝箱・解除失敗→罠発動 (${trapName})`, layers: [...bgLayers, trapLayer] },
+            { title: finalTitle, layers: [...bgLayers, disarmLayer, getLayer] }
+          ];
+          if (fullLayer) disarmPages.push({ title: "宝箱 (満杯時・4440H)", layers: [...bgLayers, disarmLayer, fullLayer] });
+          GameMsgWindow.open({ pages: disarmPages, onClose: onResultClose });
         }
       }
     };
@@ -4639,19 +4720,24 @@ const GameMsgScenarios = {
         items: yesNoMenuDef.sysIds.map(sysId => ({ sysId })),
         onSelect: idx => {
           if (idx !== 0) { GameMsgWindow.close(); return; }
+          const bgLayers = [...footLayers, msgLayer, yesNoStaticLayer];
           GameMsgWindow.open({
-            pages: [{
-              title: () => `オイルの泉 (${state.msgCatalog.getSysText(0x58 + itemId)})`,
-              layers: [
-                ...footLayers,
-                msgLayer,
-                yesNoStaticLayer,
-                {
-                  windows: [{ b: 4, c: 0x86, d: 17, e: 0x26, bg: 1 }],
-                  texts: [{ sysId: isNight ? 0xF4 : 0xF5, b: 0x0A, c: 0x0F, fg: 7, bg: 1 }]
-                }
-              ]
-            }]
+            pages: [
+              {
+                title: () => `オイルの泉 (${state.msgCatalog.getSysText(0x58 + itemId)})`,
+                layers: [
+                  ...bgLayers,
+                  {
+                    windows: [{ b: 4, c: 0x86, d: 17, e: 0x26, bg: 1 }],
+                    texts: [{ sysId: isNight ? 0xF4 : 0xF5, b: 0x0A, c: 0x0F, fg: 7, bg: 1 }]
+                  }
+                ]
+              },
+              {
+                title: () => `オイルの泉 (${state.msgCatalog.getSysText(0x58 + itemId)} / 満杯時・4440H)`,
+                layers: [...bgLayers, this._makeFullInventoryLayer(0x58 + itemId)]
+              }
+            ]
           });
         },
         onCancel: () => GameMsgWindow.close()
@@ -4682,6 +4768,98 @@ const GameMsgScenarios = {
     });
   },
 
+  TOWER_EV_DEST_TABLE: [
+    { mapId: 0x08, key: 0x04 },
+    { mapId: 0x09, key: 0x03 },
+    { mapId: 0x0A, key: 0x01 },
+    { mapId: 0x0B, key: 0x00 },
+    { mapId: 0x0C, key: 0x02 },
+    { mapId: 0x0E, key: 0xFF }
+  ],
+
+  openTowerEv(mapId, key) {
+    if (!state.msgCatalog) return;
+    const fixedFloors = { 0x08: 2, 0x09: 3, 0x0A: 4, 0x0B: 5, 0x0C: 6 };
+    let curFloor = fixedFloors[mapId];
+    if (curFloor === undefined) {
+      const f = Number(state.floor) || 31;
+      curFloor = (f >= 31 && f <= 190) ? normalizeTowerFloor(getMapDef(0x0E), key, f) : (key === 0x01 ? 32 : 31);
+    }
+    let selFloor = curFloor;
+    const stepFloor = delta => {
+      const dir = delta > 0 ? 1 : -1;
+      let f = selFloor;
+      for (let i = 0; i < Math.abs(delta); i++) {
+        if (dir > 0) {
+          if (f === 6) f = 31;
+          else if (f < 190) f++;
+        } else {
+          if (f === 31) f = 6;
+          else if (f > 2) f--;
+        }
+      }
+      if (f !== selFloor) {
+        selFloor = f;
+        GameMsgWindow.render();
+      }
+    };
+    const commitMove = () => {
+      const idx = Math.min(5, Math.max(0, selFloor - 2));
+      const ent = this.TOWER_EV_DEST_TABLE[idx];
+      const destKey = (ent.key === 0xFF) ? ((selFloor & 1) ? 0x00 : 0x01) : ent.key;
+      const jump = {
+        mapId: ent.mapId,
+        key: destKey,
+        findChip: 0x76,
+        findNth: 1,
+        dir: 0x02,
+        floor: selFloor,
+        label: `ハーベルの塔 ${selFloor}F`
+      };
+      GameMsgWindow.close("confirm");
+      MapNavCtrl.executeJump(jump);
+    };
+    GameMsgWindow.open({
+      pages: [{
+        title: () => `ハーベルの塔 エレベータ (現在 ${curFloor}F → ${selFloor}F)`,
+        windows: [{ b: 1, c: 8, d: 22, e: 56, bg: 1 }],
+        texts: () => [
+          { sysId: 0xAB, b: 0x04, c: 0x02, fg: 7, bg: 1 },
+          { sysId: 0xAC, b: 0x04, c: 0x03, fg: 7, bg: 1 },
+          { bytes: RomFontRenderer.formatNumBytes(curFloor, false), b: "chain", fg: 6, bg: 1 },
+          { sysId: 0xAD, b: "chain", fg: 7, bg: 1 },
+          { ascii: "-    ", b: 0x13, c: 0x04, fg: 2, bg: 1 },
+          {
+            bytes: RomFontRenderer.formatNumBytes(selFloor, false),
+            b: 0x15 + (selFloor < 100 ? 1 : 0) + (selFloor < 10 ? 1 : 0),
+            c: 0x04,
+            fg: 7,
+            bg: 1
+          },
+          { ascii: "-    ", b: 0x19, c: 0x04, fg: 2, bg: 1 }
+        ],
+        nextBtnText: "移動",
+        hintText: "[↑↓←→] ±1階 (Shift:±10) [Space] 移動 [Enter/Esc] 取消",
+        onConfirm: commitMove,
+        onKeyDown: e => {
+          const step = e.shiftKey ? 10 : 1;
+          if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); stepFloor(step); return true; }
+          if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); stepFloor(-step); return true; }
+          if (e.key === "PageUp") { e.preventDefault(); stepFloor(10); return true; }
+          if (e.key === "PageDown") { e.preventDefault(); stepFloor(-10); return true; }
+          return false;
+        },
+        onCanvasClick: (px, py) => {
+          if (py < 58 || py > 86) return false;
+          if (px >= 124 && px < 152) { stepFloor(-1); return true; }
+          if (px >= 152 && px < 180) { commitMove(); return true; }
+          if (px >= 180 && px <= 208) { stepFloor(1); return true; }
+          return false;
+        }
+      }]
+    });
+  },
+
   openTemple() {
     const basePage = {
       title: "聖なる寺院",
@@ -4692,19 +4870,47 @@ const GameMsgScenarios = {
         { sysId: 0xEB, b: 0x0C, c: 3, fg: 7, bg: 1 }
       ]
     };
+    const nextExpLayer = {
+      windows: [{ b: 2, c: 0x24, d: 20, e: 0x24, bg: 1 }],
+      texts: [
+        { sysId: 0x11A, b: 6, c: 4, fg: 7, bg: 1 },
+        { bytes: RomFontRenderer.formatNumBytes(100, true), b: 8, c: 5, fg: 6, bg: 1 },
+        { sysId: 0x11B, b: "chain", fg: 7, bg: 1 },
+        { sysId: 0x11C, b: 8, c: 6, fg: 7, bg: 1 }
+      ]
+    };
+    const statusUpLayer = {
+      windows: [{ b: 3, c: 0x42, d: 20, e: 0x32, bg: 1 }],
+      texts: [
+        { sysId: 0x21, b: 8, c: 7, fg: 7, bg: 1 },
+        { ascii: "JIM", b: "chain", fg: 5, bg: 1 },
+        { sysId: 0x22, b: 8, c: 8, fg: 7, bg: 1 },
+        { sysId: 0x37, b: "chain", fg: 4, bg: 1 },
+        { sysId: 0x23, b: 8, c: 9, fg: 7, bg: 1 },
+        { ascii: "2", b: "chain", fg: 4, bg: 1 },
+        { sysId: 0x11, b: 8, c: 0x0A, fg: 7, bg: 1 },
+        { ascii: "120", b: "chain", fg: 4, bg: 1 },
+        { sysId: 0x27, b: 0x1B, c: 0x0A, fg: 7, bg: 1 },
+        { ascii: "15", b: "chain", fg: 4, bg: 1 }
+      ]
+    };
+    const shortExpLayer = this._makeShortExpLayer();
     GameMsgWindow.open({
-      pages: GameMsgWindow.buildYesNoPages(basePage, idx => {
+      pages: GameMsgWindow.buildYesNoPages(basePage, yes => {
+        const bgLayers = [basePage, this._makeYesNoStaticLayer(yes ? 0 : 1)];
+        if (!yes) {
+          GameMsgWindow.open({
+            pages: [{ title: "聖なる寺院 (次のレベル)", layers: [...bgLayers, nextExpLayer] }]
+          });
+          return;
+        }
         GameMsgWindow.open({
-          pages: [{
-            title: idx ? "聖なる寺院 (昇格・必要EXP)" : "聖なる寺院 (次のレベル)",
-            windows: [{ b: 2, c: 0x24, d: 20, e: 0x24, bg: 1 }],
-            texts: [
-              { sysId: 0x11A, b: 6, c: 4, fg: 7, bg: 1 },
-              { bytes: RomFontRenderer.formatNumBytes(100, true), b: 8, c: 5, fg: 6, bg: 1 },
-              { sysId: 0x11B, b: "chain", fg: 7, bg: 1 },
-              { sysId: 0x11C, b: 8, c: 6, fg: 7, bg: 1 }
-            ]
-          }]
+          pages: [
+            { title: "聖なる寺院 (昇格・ステータス表示 48E6H)", layers: [...bgLayers, statusUpLayer] },
+            { title: "聖なる寺院 (昇格後・次のレベル)", layers: [...bgLayers, nextExpLayer] },
+            { title: "聖なる寺院 (経験値不足 5095H)", layers: [...bgLayers, shortExpLayer] },
+            { title: "聖なる寺院 (不足後・次のレベル)", layers: [...bgLayers, shortExpLayer, nextExpLayer] }
+          ]
         });
       })
     });
@@ -4730,8 +4936,9 @@ const GameMsgScenarios = {
 
   openInn(mapId, key) {
     const def = this.INN_DEFS[`${mapId}:${key}`] || { nameSysId: 0x105, slotD: 1 };
+    const innName = () => state.msgCatalog.getSysText(def.nameSysId);
     const basePage = {
-      title: () => state.msgCatalog.getSysText(def.nameSysId),
+      title: innName,
       windows: [{ b: 2, c: 0x10, d: 21, e: 0x24, bg: 1 }],
       sprites: [{ slotD: def.slotD, mapId, frameIdx: 2, x: 5, y: 4 }],
       texts: [
@@ -4744,18 +4951,44 @@ const GameMsgScenarios = {
         { sysId: 0xE8, b: "chain", fg: 7, bg: 1 }
       ]
     };
+    const guideLayer = {
+      windows: [{ b: 1, c: 0x2C, d: 16, e: 0x20, bg: 1 }],
+      texts: [
+        { sysId: 0xDA, b: 4, c: 5, fg: 7, bg: 1 },
+        { sysId: 0xE9, b: 4, c: 6, fg: 7, bg: 1 }
+      ]
+    };
+    const sleepLayer = {
+      windows: [{ b: 7, c: 0x38, d: 16, e: 0x1A, bg: 1 }],
+      texts: [
+        { sysId: 0x10E, b: 0x10, c: 6, fg: 7, bg: 1 },
+        { sysId: 0x10F, b: 0x10, c: 7, fg: 7, bg: 1 }
+      ]
+    };
+    const wakeLayer = {
+      windows: [{ b: 2, c: 0x4C, d: 18, e: 0x24, bg: 1 }],
+      texts: [
+        { sysId: 0x110, b: 8, c: 8, fg: 7, bg: 1 },
+        { sysId: 0x111, b: 8, c: 9, fg: 7, bg: 1 },
+        { sysId: 0x112, b: 8, c: 0x0A, fg: 7, bg: 1 }
+      ]
+    };
+    const noMoneyLayer = this._makeNoMoneyLayer();
     GameMsgWindow.open({
       pages: GameMsgWindow.buildYesNoPages(basePage, yes => {
         if (!yes) { GameMsgWindow.close(); return; }
+        const bgLayers = [basePage, this._makeYesNoStaticLayer(0)];
         GameMsgWindow.open({
-          pages: [{
-            title: () => state.msgCatalog.getSysText(def.nameSysId),
-            windows: [{ b: 1, c: 0x2C, d: 16, e: 0x20, bg: 1 }],
-            texts: [
-              { sysId: 0xDA, b: 4, c: 5, fg: 7, bg: 1 },
-              { sysId: 0xE9, b: 4, c: 6, fg: 7, bg: 1 }
-            ]
-          }]
+          pages: [
+            { title: () => `${innName()} (宿泊案内)`, layers: [...bgLayers, guideLayer] },
+            { title: () => `${innName()} (就寝)`, layers: [...bgLayers, guideLayer, sleepLayer] },
+            {
+              title: () => `${innName()} (起床・7:00 昼)`,
+              layers: [...bgLayers, guideLayer, sleepLayer, wakeLayer],
+              onEnter: () => { if (state.timeKey !== "day") setTimeKey("day"); }
+            },
+            { title: () => `${innName()} (所持金不足 545FH)`, layers: [...bgLayers, noMoneyLayer] }
+          ]
         });
       })
     });
@@ -4777,19 +5010,35 @@ const GameMsgScenarios = {
         { sysId: 0x131, b: 0x0C, c: 5, fg: 7, bg: 1 }
       ]
     };
+    const learnLayer = {
+      windows: [{ b: 0x0A, c: 0x38, d: 13, e: 0x1C, bg: 1 }],
+      texts: [
+        { sysId: 0xED, b: 0x16, c: 6, fg: 7, bg: 1 },
+        { sysId: 0xCC, b: "chain", fg: 4, bg: 1 },
+        { sysId: 0xEE, b: 0x18, c: 7, fg: 7, bg: 1 }
+      ]
+    };
+    const shortExpLayer = this._makeShortExpLayer();
+    const allLearnedPage = {
+      title: "魔道師の館 (全魔法習得済 0132H)",
+      windows: [{ b: 2, c: 0x10, d: 20, e: 0x2E, bg: 1 }],
+      sprites: [{ slotD: 1, mapId: state.mapId, frameIdx: 2, x: 5, y: 4 }],
+      texts: [
+        { sysId: 0x12E, b: 0x0A, c: 2, fg: 7, bg: 1 },
+        { sysId: 0xEC,  b: 0x0C, c: 3, fg: 7, bg: 1 },
+        { sysId: 0x132, b: 6, c: 4, fg: 2, bg: 1 }
+      ]
+    };
     GameMsgWindow.open({
       pages: GameMsgWindow.buildYesNoPages(basePage, yes => {
         if (!yes) { GameMsgWindow.close(); return; }
+        const bgLayers = [basePage, this._makeYesNoStaticLayer(0)];
         GameMsgWindow.open({
-          pages: [{
-            title: "魔道師の館 (魔法習得)",
-            windows: [{ b: 0x0A, c: 0x38, d: 13, e: 0x1C, bg: 1 }],
-            texts: [
-              { sysId: 0xED, b: 0x16, c: 6, fg: 7, bg: 1 },
-              { sysId: 0xCC, b: "chain", fg: 4, bg: 1 },
-              { sysId: 0xEE, b: 0x18, c: 7, fg: 7, bg: 1 }
-            ]
-          }]
+          pages: [
+            { title: "魔道師の館 (魔法習得)", layers: [...bgLayers, learnLayer] },
+            { title: "魔道師の館 (経験値不足 5095H)", layers: [...bgLayers, shortExpLayer] },
+            allLearnedPage
+          ]
         });
       })
     });
@@ -4865,6 +5114,11 @@ const GameMsgScenarios = {
     const shop = this.SHOP_DEFS[`${mapId}:${key}`];
     if (!shop || !state.msgCatalog) return;
     const shopName = () => state.msgCatalog.getSysText(shop.nameSysId);
+    if (shop.dayOnly && state.timeKey === "night") {
+      const closedTxt = state.msgCatalog.getSysText(0x136);
+      UiToast.show(`${closedTxt}\n(${shopName()} / 昼間のみ営業 5:00–19:59)`, "sys-warn", TIMER.toastEventMs);
+      return;
+    }
     const buyItems = (shop.altGimmick && state.gimmicks[shop.altGimmick] && shop.altItems)
       ? shop.altItems
       : shop.items;
@@ -4950,34 +5204,56 @@ const GameMsgScenarios = {
           { sysId: 0xE0, b: "chain", fg: 7, bg: 1 }
         ]
       };
+      const yesNoWin = { b: 0x0E, c: 0x92, d: 8, e: 0x24, bg: 1 };
+      const yesNoTitleTxt = { sysId: isSell ? 0xE1 : 0x2F, b: 0x1E, c: 0x0F, fg: 6, bg: 1 };
+      const yesNoStatic = this._makeStaticMenuLayer(yesNoWin, { b: 0x1E, c: 0x10, sysIds: [0x1B, 0x1C] }, 0, [yesNoTitleTxt]);
       const yesNoLayer = {
-        windows: [{ b: 0x0E, c: 0x92, d: 8, e: 0x24, bg: 1 }],
-        texts: [{ sysId: isSell ? 0xE1 : 0x2F, b: 0x1E, c: 0x0F, fg: 6, bg: 1 }],
+        windows: [yesNoWin],
+        texts: [yesNoTitleTxt],
         menu: {
           b: 0x1E, c: 0x10,
           items: [{ sysId: 0x1B }, { sysId: 0x1C }],
           onSelect: idx => {
-            if (idx === 0) {
-              const nm = state.msgCatalog.getSysText(0x58 + itemId);
-              if (!isSell && itemId >= 0x1D && itemId <= 0x24) {
+            if (idx !== 0) { openList(isSell); return; }
+            const nm = () => state.msgCatalog.getSysText(0x58 + itemId);
+            const listBase = bsLayer ? [hdr, bsLayer, listBgLayer] : [hdr, listBgLayer];
+            const fullBg = [...listBase, confirmLayer, yesNoStatic];
+            const thanksLayer = {
+              windows: [{ b: 1, c: 0x86, d: 0x10, e: 0x14, bg: 1 }],
+              texts: [{ sysId: 0xDA, b: 4, c: 0x0E, fg: 7, bg: 1 }]
+            };
+            const pages = [{
+              title: () => `${shopName()} (${nm()} / ${isSell ? "売却" : "購入"}完了 7B36H)`,
+              layers: [...fullBg, thanksLayer]
+            }];
+            if (!isSell) {
+              pages.push({
+                title: () => `${shopName()} (${nm()} / 所持金不足 545FH)`,
+                layers: [...fullBg, this._makeNoMoneyLayer()]
+              });
+              pages.push({
+                title: () => `${shopName()} (${nm()} / 持ち物満杯 7B1AH)`,
+                layers: [...fullBg, {
+                  windows: [{ b: 1, c: 0x86, d: 0x10, e: 0x14, bg: 2 }],
+                  texts: [{ sysId: 0xE3, b: 4, c: 0x0E, fg: 7, bg: 2 }]
+                }]
+              });
+              if (itemId >= 0x1D && itemId <= 0x24) {
                 const limit = this.BUY_LIMITS[itemId - 0x1D];
-                const overLayer = {
-                  windows: [{ b: 4, c: 0x68, d: 0x0D, e: 0x16, bg: 2 }],
-                  texts: [{ sysId: 0x147, b: 0x0A, c: 0x0B, fg: 7, bg: 2 }]
-                };
-                UiToast.show(`${nm}: 購入シミュレーション ($${price.toLocaleString()}) / 所持上限超過プレビュー`, "sys", TIMER.toastDefaultMs);
-                GameMsgWindow.open({
-                  pages: [{
-                    title: () => `${shopName()} (${nm} / 所持上限超過: >${limit}個)`,
-                    layers: bsLayer ? [hdr, bsLayer, listBgLayer, overLayer] : [hdr, listBgLayer, overLayer]
-                  }],
-                  onClose: reason => { if (reason === "confirm") openList(false); }
+                pages.push({
+                  title: () => `${shopName()} (${nm()} / 所持上限超過: >${limit}個)`,
+                  layers: [...listBase, {
+                    windows: [{ b: 4, c: 0x68, d: 0x0D, e: 0x16, bg: 2 }],
+                    texts: [{ sysId: 0x147, b: 0x0A, c: 0x0B, fg: 7, bg: 2 }]
+                  }]
                 });
-                return;
               }
-              UiToast.show(`${nm}: ${isSell ? "売却" : "購入"}シミュレーション ($${price.toLocaleString()})`, "sys", TIMER.toastDefaultMs);
             }
-            openList(isSell);
+            UiToast.show(`${nm()}: ${isSell ? "売却" : "購入"}シミュレーション ($${price.toLocaleString()})`, "sys", TIMER.toastDefaultMs);
+            GameMsgWindow.open({
+              pages,
+              onClose: reason => { if (reason === "confirm") openList(isSell); }
+            });
           },
           onCancel: () => openList(isSell)
         }
@@ -5046,7 +5322,16 @@ const GameMsgScenarios = {
     },
     oilSpring() { this.openOilSpring(); return true; },
     terminal(ma) { this.openTerminal(!!ma.isPalace); return true; },
-    talk(ma) { GameMsgWindow.openSimpleTalk(ma.talkIds, ma.title || "メッセージ", !!ma.withHeader); return true; },
+    talk(ma, annot) {
+      const hasJump = !!(ma.jumpOnConfirm && annot && annot.jump);
+      GameMsgWindow.openSimpleTalk(ma.talkIds, ma.title || "メッセージ", !!ma.withHeader, hasJump ? {
+        nextBtnText: "進む ▶",
+        hintText: `[Space] 進む（${annot.jump.label}へ）  [Enter/Esc] キャンセル`,
+        onClose: reason => { if (reason === "confirm") MapNavCtrl.executeJump(annot.jump); }
+      } : {});
+      return true;
+    },
+    towerEv(_ma, _annot, mapId, key) { this.openTowerEv(mapId, key); return true; },
     fairy() {
       if (!state.msgCatalog) return false;
       GameMsgWindow.open({
@@ -6548,7 +6833,7 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x09, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 3, label: "ハーベルの塔 3F" } },
     { key: 0x04, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（2F）" },
     { key: 0x04, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（2F・開放中）",
-      detail: "2〜6F・31〜190F へ移動可能" }
+      detail: "2〜6F・31〜190F へ移動可能", msgAction: { type: "towerEv", autoStep: true } }
   ],
 
   0x09: [ // ハーベルの塔 3F
@@ -6562,7 +6847,7 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x08, key: 0x03, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 2, label: "ハーベルの塔 2F" } },
     { key: 0x03, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（3F）" },
     { key: 0x03, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（3F・開放中）",
-      detail: "2〜6F・31〜190F へ移動可能" }
+      detail: "2〜6F・31〜190F へ移動可能", msgAction: { type: "towerEv", autoStep: true } }
   ],
 
   0x0A: [ // ハーベルの塔 4F
@@ -6571,7 +6856,7 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x09, key: 0x02, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 3, label: "ハーベルの塔 3F" } },
     { key: 0x01, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（4F）" },
     { key: 0x01, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（4F・開放中）",
-      detail: "2〜6F・31〜190F へ移動可能" },
+      detail: "2〜6F・31〜190F へ移動可能", msgAction: { type: "towerEv", autoStep: true } },
     { key: 0x03, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 5F",
       detail: "ハーベルの塔 5F (0BH/02H) チップ6EH#1 上向きへ",
       jump: { mapId: 0x0B, key: 0x02, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 5, label: "ハーベルの塔 5F" } }
@@ -6581,7 +6866,7 @@ const MAP_ANNOT_DB = {
     { key: 0x00, disp: 0x01, chest: ["おどレーター", 0, 0, "D0D8H"] },
     { key: 0x00, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（5F）" },
     { key: 0x00, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（5F・開放中）",
-      detail: "2〜6F・31〜190F へ移動可能" },
+      detail: "2〜6F・31〜190F へ移動可能", msgAction: { type: "towerEv", autoStep: true } },
     { key: 0x01, disp: 0x4D, cat: "warp", badge: "↑", title: "上り階段 → 6F",
       detail: "ハーベルの塔 6F (0CH/03H) チップ6EH#1 上向きへ",
       jump: { mapId: 0x0C, key: 0x03, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 6, label: "ハーベルの塔 6F" } },
@@ -6602,7 +6887,7 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x0D, key: 0x00, findChip: 0x6E, findNth: 1, dir: 0x01, floor: 7, label: "ハーベルの塔 7–30F" } },
     { key: 0x02, disp: 0x76, staticOnly: true, preset: "towerEv", title: "エレベータ扉（6F）" },
     { key: 0x02, dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（6F・開放中）",
-      detail: "2〜6F・31〜190F へ移動可能" },
+      detail: "2〜6F・31〜190F へ移動可能", msgAction: { type: "towerEv", autoStep: true } },
     { key: 0x03, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段 → 5F",
       detail: "ハーベルの塔 5F (0BH/01H) チップ4DH#1 下向きへ",
       jump: { mapId: 0x0B, key: 0x01, findChip: 0x4D, findNth: 1, dir: 0x02, floor: 5, label: "ハーベルの塔 5F" } }
@@ -6629,7 +6914,8 @@ const MAP_ANNOT_DB = {
     { disp: 0x76, staticOnly: true, cat: "event", badge: "EV", title: "エレベータ扉（31–190F）",
       detail: "6FスイッチON (D094H=1) で開放され、内部で 2〜6F・31〜190F へ移動可能（奇数階=00H / 偶数階=01H）" },
     { dynKind: "tower_ev_inside", cat: "event", badge: "EV", title: "エレベータ（31–190F・開放中）",
-      detail: "2〜6F・31〜190F へ移動可能（奇数階=00H / 偶数階=01H）" },
+      detail: "2〜6F・31〜190F へ移動可能（奇数階=00H / 偶数階=01H）",
+      msgAction: { type: "towerEv", autoStep: true } },
     { key: 0x00, anchorDisp: 0x76, dx: 0, dy: -2, when: ctx => !ctx.towerEvOpen && ctx.lot === "late",
       pickup: ["光の剣 / 銀製の剣（113F エレベーターの中限定・後期仕様）", "D0DAH / D093H", "113F (D0C4H=71H) でエレベーターを開放した中の位置（4D01H）にて足もとを調査：T&Eパック使用済(D093H≠0)で光の剣、未使用で銀製の剣", 4] },
     { key: 0x00, anchorDisp: 0x76, dx: 0, dy: -2, when: ctx => !ctx.towerEvOpen && ctx.lot !== "late",
@@ -6650,11 +6936,11 @@ const MAP_ANNOT_DB = {
     { key: 0x01, disp: 0x6E, cat: "warp", badge: "↓", title: "下り階段（偶数→奇数階）",
       detail: "0EH/00H チップ4DH#1 下向きへ",
       jump: { mapId: 0x0E, key: 0x00, findChip: 0x4D, findNth: 1, dir: 0x02, label: "31–190F 奇数階 (00H)" } },
-    { key: 0x01, areaWide: true, when: ctx => ctx.lot === "late",
+    { key: 0x01, areaWide: true, areaBadgeText: "46F", when: ctx => ctx.lot === "late",
       pickup: ["T&Eパック（46F 階全域）", "D0D9H", "46F (D0C4H=2EH) であればこの階のどこでも足もとを調査すると入手可能（後期仕様では光の剣入手に必要）"] },
-    { key: 0x01, areaWide: true, when: ctx => ctx.lot !== "late",
+    { key: 0x01, areaWide: true, areaBadgeText: "46F", when: ctx => ctx.lot !== "late",
       pickup: ["T&Eパック（46F 階全域）", "D0D9H", "46F (D0C4H=2EH) であればこの階のどこでも足もとを調査すると入手可能"] },
-    { key: 0x01, areaWide: true,
+    { key: 0x01, areaWide: true, areaBadgeText: "176F",
       pickup: ["雲の石（176F 階全域）", "D0DBH", "176F (D0C4H=B0H) であればこの階のどこでも足もとを調査すると入手可能"] }
   ],
 
@@ -6967,7 +7253,7 @@ const MAP_ANNOT_DB = {
       jump: { mapId: 0x1F, key: 0x03, findChip: 0x14, findNth: 1, dir: 0x02, floor: 4, label: "時のとびら B4F 03H" } },
     { key: 0x08, disp: 0x03, cat: "event", badge: "★", title: "ガイザック戦 トリガ",
       detail: "会話 0119H 表示後、妖精同行 (D03FH≠0) でガイザックの間 (21H/00H) へ移行",
-      msgAction: { type: "talk", talkIds: [0x119, 0x11A], title: "ガイザック戦前" },
+      msgAction: { type: "talk", talkIds: [0x119], title: "ガイザック戦前", autoStep: true, jumpOnConfirm: true },
       jump: { mapId: 0x21, key: 0x00, fixedX: 13, fixedY: 20, floor: 0, label: "ガイザックの間 (21H)" } },
     { key: 0x08, disp: 0x0D, cat: "event", badge: "話", title: "ガイザック前会話ポイント",
       detail: "初回通過時に会話 0118H 表示 (DAD2H=1)",
@@ -7078,6 +7364,7 @@ const AnnotationResolver = {
           ...item,
           kind: rule.kind || "階全域",
           areaWideLabel: rule.areaWideLabel || "階全域",
+          areaBadgeText: rule.areaBadgeText || "全域",
           areaWide: true
         });
         continue;
@@ -9665,6 +9952,21 @@ const MapGeo = {
   // 現在の表示位置におけるキャンバス座標 -> { key, col, row, gx, gy, isLoop }
   hitTestCell(clientX, clientY) {
     return MapGeo.hitTestCellAtScroll(clientX, clientY, null, null);
+  },
+
+  hitTestAreaWideBadge(clientX, clientY) {
+    const geo = state.renderGeo;
+    if (!state.ovAnnot || !geo || !geo._areaWideHits || geo._areaWideHits.length === 0) return null;
+    const canvas = $("mapCanvas");
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const px = (clientX - rect.left) * (canvas.width / rect.width);
+    const py = (clientY - rect.top) * (canvas.height / rect.height);
+    for (let i = geo._areaWideHits.length - 1; i >= 0; i--) {
+      const h = geo._areaWideHits[i];
+      if (px >= h.x0 && px < h.x1 && py >= h.y0 && py < h.y1) return h;
+    }
+    return null;
   },
 
   // イージングスクロールの最終到達地点 (vpGlideTarget) における予測ヒットセル
@@ -15802,9 +16104,9 @@ const MapRenderer = {
   },
 
   drawDynamicAnnotBadges(rc) {
-    if (!state.ovAnnot) return;
-
     const { ctx, geo, vis, screenMap, visiblePlacements } = rc;
+    if (geo) geo._areaWideHits = [];
+    if (!state.ovAnnot) return;
     ctx.save();
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1;
@@ -15856,24 +16158,29 @@ const MapRenderer = {
           let ax = baseX + (hasAreaBadge ? 33 : 0);
           const ay = baseY;
           for (const a of awList) {
-            if (ax + 36 >= vis.x0 && ax <= vis.x1 && ay + 15 >= vis.y0 && ay <= vis.y1) {
+            const lbl = a.areaBadgeText || "全域";
+            const isAsciiLbl = /^[0-9A-Za-z]+$/.test(lbl);
+            const lblW = isAsciiLbl ? Math.max(22, lbl.length * 6 + 6) : Math.max(22, lbl.length * 10 + 4);
+            const totalW = 14 + lblW;
+            if (ax + totalW >= vis.x0 && ax <= vis.x1 && ay + 15 >= vis.y0 && ay <= vis.y1) {
               const st = ANNOT_CAT_STYLE[a.category] || ANNOT_CAT_STYLE.info;
               ctx.fillStyle = st.badgeBg;
               ctx.fillRect(ax, ay, 14, 15);
-              ctx.fillStyle = "rgba(0,14,88,0.88)";
-              ctx.fillRect(ax + 14, ay, 22, 15);
+              ctx.fillStyle = "rgba(0,14,88,0.92)";
+              ctx.fillRect(ax + 14, ay, lblW, 15);
               ctx.strokeStyle = st.stroke;
-              ctx.strokeRect(ax + 0.5, ay + 0.5, 35, 14);
+              ctx.strokeRect(ax + 0.5, ay + 0.5, totalW - 1, 14);
               ctx.fillStyle = st.badgeFg;
               ctx.font = (a.badge.length >= 2) ? "bold 8px monospace" : "bold 10px sans-serif";
               ctx.fillText(a.badge, ax + 7, ay + 7.5);
               ctx.fillStyle = "#ffffff";
-              ctx.font = "bold 8.5px sans-serif";
-              ctx.fillText("全域", ax + 25, ay + 7.5);
+              ctx.font = isAsciiLbl ? "bold 9px monospace" : "bold 8.5px sans-serif";
+              ctx.fillText(lbl, ax + 14 + lblW * 0.5, ay + 7.5);
               lastFont = "";
               ctx.strokeStyle = "#ffffff";
+              geo._areaWideHits.push({ x0: ax, y0: ay, x1: ax + totalW, y1: ay + 15, key: pl.key, annot: a });
             }
-            ax += 38;
+            ax += totalW + 3;
           }
         }
       }
@@ -16434,7 +16741,7 @@ const SidePanelUI = {
     const isPlayerBody = (!state.hoverCell && state.playerMode !== "none");
     const annotData = getScreenAnnotationsCached(state.mapId, inspectCell.key, scr);
     const idx = inspectCell.row * 22 + inspectCell.col;
-    const annots = annotData.byCell.get(idx) || [];
+    const annots = sortAnnotsByPriority(annotData.byCell.get(idx) || []);
     const hasCellAnnot = (annots.length > 0 || (scr.effAttr[idx] & 0x40) !== 0);
     const areaWideAnnots = (!hasCellAnnot && annotData.areaWide) ? annotData.areaWide : [];
     const dispAnnots = annots.concat(areaWideAnnots);
@@ -16475,9 +16782,9 @@ const SidePanelUI = {
       return;
     }
 
-    for (const a of dispAnnots) {
-      box.appendChild(this._buildCellAnnotItem(a, inspectCell.key));
-    }
+    dispAnnots.forEach((a, aIdx) => {
+      box.appendChild(this._buildCellAnnotItem(a, inspectCell.key, aIdx));
+    });
     if (hitActors.length > 0) {
       const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
       for (const actor of hitActors) {
@@ -16505,7 +16812,8 @@ const SidePanelUI = {
     });
   },
 
-  _buildCellAnnotItem(a, inspectKey) {
+  _buildCellAnnotItem(a, inspectKey, actionIdx = 0) {
+    const keyHint = actionIdx === 0 ? "Enter" : (actionIdx === 1 ? "Shift+Enter" : "");
     const item = document.createElement("div");
     item.className = `annot-item cat-${a.category}`;
     const head = document.createElement("div");
@@ -16521,7 +16829,7 @@ const SidePanelUI = {
       const btn = document.createElement("button");
       btn.className = "mini annot-jump-btn";
       btn.textContent = `▶ ${a.jump.label} へジャンプ`;
-      btn.title = "Enter / Spaceキーでも移動先へジャンプ可能";
+      btn.title = keyHint ? `${keyHint}キーでも移動先へジャンプ可能` : "移動先へジャンプ";
       btn.addEventListener("click", () => MapNavCtrl.executeJump(a.jump));
       item.appendChild(btn);
     }
@@ -16529,6 +16837,7 @@ const SidePanelUI = {
       const mBtn = document.createElement("button");
       mBtn.className = "mini annot-jump-btn";
       mBtn.textContent = a.category === "shop" ? "💬 店・施設を開く" : "💬 実機メッセージ";
+      if (keyHint) mBtn.title = `${keyHint}キーでも実行可能`;
       mBtn.addEventListener("click", () => GameMsgScenarios.openFromAnnotation(a, state.mapId, inspectKey));
       item.appendChild(mBtn);
     }
@@ -16881,28 +17190,37 @@ function getActiveEventCell(cell = state.selectedCell) {
   };
 }
 
-function findCellJumpAnnot(scr, annotData, idx, includeAreaWide = false) {
-  const annots = annotData.byCell.get(idx) || [];
-  const hit = annots.find(a => a && a.jump && !(a.msgAction && a.msgAction.jumpOnConfirm));
-  if (hit) return hit.jump;
-  if (includeAreaWide && annots.length === 0 && (scr.effAttr[idx] & 0x40) === 0 && annotData.areaWide) {
-    const awHit = annotData.areaWide.find(a => a && a.jump);
-    if (awHit) return awHit.jump;
+function sortAnnotsByPriority(list) {
+  if (!list || list.length <= 1) return list || [];
+  return list.slice().sort((a, b) =>
+    (ANNOT_CAT_STYLE[b.category]?.pri || 0) - (ANNOT_CAT_STYLE[a.category]?.pri || 0)
+  );
+}
+
+function executeAreaWideAnnot(annot, key) {
+  if (!annot) return false;
+  if (annot.jump && !(annot.msgAction && annot.msgAction.jumpOnConfirm)) {
+    MapNavCtrl.executeJump(annot.jump);
+    return true;
   }
-  return null;
+  if (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(annot)) {
+    return GameMsgScenarios.openFromAnnotation(annot, state.mapId, key);
+  }
+  return false;
 }
 
 function runCellInteraction(evCell, opts = {}) {
   if (!state.rom || !evCell) return false;
   const shopAndNpcOnly = !!opts.shopAndNpcOnly;
-  const includeAreaWideJump = !!opts.includeAreaWideJump;
+  const includeAreaWide = !!opts.includeAreaWideJump;
+  const actionIndex = opts.actionIndex || 0;
   const isPlayer = !!opts.isPlayer;
   const npcCell = opts.npcCell || evCell;
   const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(evCell.key))
     || loadScreenWithState(state.mapId, evCell.key);
   const annotData = getScreenAnnotationsCached(state.mapId, evCell.key, scr);
   const idx = evCell.row * 22 + evCell.col;
-  const cellAnnots = annotData.byCell.get(idx) || [];
+  const sortedAnnots = sortAnnotsByPriority(annotData.byCell.get(idx) || []);
 
   const tryBoundaryWarp = () => {
     if (!state.renderGeo || state.renderGeo.mode !== "unfold") return false;
@@ -16913,25 +17231,43 @@ function runCellInteraction(evCell, opts = {}) {
     return bWarp ? MapNavCtrl.applyUnfoldBoundaryWarp(state.renderGeo, bWarp) : false;
   };
 
-  if (!shopAndNpcOnly) {
-    const jump = findCellJumpAnnot(scr, annotData, idx, includeAreaWideJump);
-    if (jump) { MapNavCtrl.executeJump(jump); return true; }
+  if (!shopAndNpcOnly && actionIndex === 0) {
     if (GimmickCtrl.tryActivateAt(evCell.key, evCell.col, evCell.row, { allowAdjacentNpc: !!opts.allowAdjacentNpc })) {
       return true;
     }
     if (opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
   }
 
-  if (state.msgCatalog) {
-    for (const a of cellAnnots) {
-      if (shopAndNpcOnly && a.category !== "shop") continue;
-      if (GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key)) return true;
+  const actions = [];
+  for (const a of sortedAnnots) {
+    if (shopAndNpcOnly) {
+      if (a.category === "shop" && state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(a)) {
+        actions.push(() => GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key));
+      }
+      continue;
     }
+    if (a.jump && !(a.msgAction && a.msgAction.jumpOnConfirm)) {
+      actions.push(() => { MapNavCtrl.executeJump(a.jump); return true; });
+    } else if (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(a)) {
+      actions.push(() => GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key));
+    }
+  }
+  if (!shopAndNpcOnly && includeAreaWide && sortedAnnots.length === 0 && (scr.effAttr[idx] & 0x40) === 0 && annotData.areaWide) {
+    for (const aw of annotData.areaWide) {
+      if ((aw.jump && !(aw.msgAction && aw.msgAction.jumpOnConfirm)) || (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(aw))) {
+        actions.push(() => executeAreaWideAnnot(aw, evCell.key));
+      }
+    }
+  }
+  if (state.msgCatalog) {
     const npcHit = PlayerCtrl.findInteractableNpcAt(npcCell, { isPlayer, includeFront: !!opts.includeFront });
-    if (npcHit) { GameMsgScenarios.openNpcTalk(npcHit); return true; }
+    if (npcHit) actions.push(() => { GameMsgScenarios.openNpcTalk(npcHit); return true; });
   }
 
-  if (!shopAndNpcOnly && !opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
+  if (actionIndex < actions.length) {
+    return !!actions[actionIndex]();
+  }
+  if (!shopAndNpcOnly && actionIndex === 0 && !opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
   return false;
 }
 
@@ -19102,7 +19438,7 @@ const PlayerCtrl = {
   },
 
   _tryAutoStepTransition(mapId, key, col, footRow, list, allowAuto) {
-    const jumpAnnot = list.find(a => a && a.jump);
+    const jumpAnnot = list.find(a => a && a.jump && !(a.msgAction && a.msgAction.autoStep && a.msgAction.jumpOnConfirm));
     if (jumpAnnot) {
       if (jumpAnnot.jump.noAutoWarp) {
         UiToast.show(`${jumpAnnot.title}（Enter で足元を見る）`, "sys", TIMER.toastWarpPromptMs);
@@ -19112,7 +19448,7 @@ const PlayerCtrl = {
         MapNavCtrl.executeJump(jumpAnnot.jump);
         return { handled: true, transitioned: true };
       }
-      UiToast.show(`${jumpAnnot.title}（Space / Enter で移動）`, "warp", TIMER.toastWarpPromptMs);
+      UiToast.show(`${jumpAnnot.title}（Enter で移動）`, "warp", TIMER.toastWarpPromptMs);
       return { handled: true, transitioned: false };
     }
     const shopAnnot = list.find(a => a && a.category === "shop");
@@ -21176,6 +21512,8 @@ function initUI() {
     const rect = cvs.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (352 / rect.width);
     const py = (e.clientY - rect.top) * (352 / rect.height);
+    const curPg = GameMsgWindow.getCurrentPage();
+    if (curPg && curPg.onCanvasClick && curPg.onCanvasClick(px, py)) return;
     const hit = GameMsgWindow.hitBoxes.find(b => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1);
     if (hit) {
       GameMsgWindow.selIdx = hit.idx;
@@ -21597,6 +21935,13 @@ const MapDragCtrl = {
     if (e.button !== 0 || ViewportCtrl.isAnimating()) return;
     if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
     InputCtrl.setPointer(e.clientX, e.clientY);
+    const awHit = MapGeo.hitTestAreaWideBadge(e.clientX, e.clientY);
+    if (awHit) {
+      e.preventDefault();
+      this.lastClickMeta = null;
+      executeAreaWideAnnot(awHit.annot, awHit.key);
+      return;
+    }
     const now = performance.now();
     const prevMeta = this.lastClickMeta;
     const isSameMousePosDbl = !!(
@@ -21732,6 +22077,20 @@ const MapDragCtrl = {
     mapCanvas.addEventListener("mousemove", e => {
       InputCtrl.setPointer(e.clientX, e.clientY);
       if (ViewportCtrl.isAnimating() || InputCtrl.isDragging()) return;
+      const awHit = (e.buttons === 0) ? MapGeo.hitTestAreaWideBadge(e.clientX, e.clientY) : null;
+      if (awHit) {
+        mapCanvas.style.cursor = "pointer";
+        const tip = `${awHit.annot.title}（クリックで実行）\n${awHit.annot.detail}`;
+        if (mapCanvas.title !== tip) mapCanvas.title = tip;
+        if (state.hoverCell) {
+          state.hoverCell = null;
+          ViewportCtrl.updateCellCursors();
+          SidePanelUI.renderCellInfo();
+        }
+        return;
+      }
+      if (e.buttons === 0 && mapCanvas.style.cursor === "pointer") mapCanvas.style.cursor = "";
+      if (mapCanvas.title) mapCanvas.title = "";
       const hit = MapGeo.hitTestCell(e.clientX, e.clientY);
       const changed = (!hit !== !state.hoverCell) || (hit && state.hoverCell && !this.isSameHit(hit, state.hoverCell));
       if (changed) {
@@ -21742,6 +22101,8 @@ const MapDragCtrl = {
     });
     mapCanvas.addEventListener("mouseleave", () => {
       InputCtrl.clearPointer();
+      if (mapCanvas.style.cursor === "pointer") mapCanvas.style.cursor = "";
+      if (mapCanvas.title) mapCanvas.title = "";
       if (ViewportCtrl.isAnimating()) return;
       if (!InputCtrl.isDragging() && state.hoverCell) {
         state.hoverCell = null;
@@ -22231,7 +22592,7 @@ function bindAnnotAndResizeControls() {
 
 }
 
-// キーボード操作（カーソル:1セル / Shift+カーソル:自機表示時は一時当たり判定無視・非表示時はエリア / Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter・Space:ジャンプ / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
+// キーボード操作（カーソル:1セル / Shift+カーソル:自機表示時は一時当たり判定無視・非表示時はエリア / Ctrl+カーソル:エリア / PageUp・PageDown・,・.:マップ切替 / M:画面単位トグル / S:サブマップ切替 / G:ギミック切替 / Enter:イベント・ジャンプ / Space:街で会話・入店、街以外で攻撃 / Backspace:戻る / Home:初期位置 / End:ワープ巡回 / E:イベント・仕掛け巡回）
 function bindKeyboardInput() {
   const KEY_ACTIONS = {
     m: () => MapNavCtrl.toggleSingleViewMode(),
@@ -22379,7 +22740,7 @@ function bindKeyboardInput() {
     if (e.key === "Home" && !e.shiftKey) { e.preventDefault(); MapNavCtrl.goCurrentMapStart(); return; }
     if (e.key === "End") { e.preventDefault(); AnnotListUI.cycleWarpTarget(e.shiftKey ? -1 : 1); return; }
 
-    const runInteractAction = (includeAreaWideJump, shopAndNpcOnly = false) => {
+    const runInteractAction = (includeAreaWideJump, shopAndNpcOnly = false, actionIndex = 0) => {
       const evCell = getActiveEventCell(state.selectedCell);
       const isPlayer = (state.playerMode !== "none");
       return runCellInteraction(evCell, {
@@ -22389,6 +22750,7 @@ function bindKeyboardInput() {
         allowAdjacentNpc: isPlayer,
         includeAreaWideJump,
         shopAndNpcOnly,
+        actionIndex,
         boundaryBeforeMsg: true
       });
     };
@@ -22399,15 +22761,15 @@ function bindKeyboardInput() {
       const evCell = getActiveEventCell(state.selectedCell);
       const areaKey = evCell ? evCell.key : state.curKey;
       if (ScreenEntityPlacer.isFixedNpcMap(state.mapId, areaKey)) {
-        if (!e.repeat) runInteractAction(false, true);
+        if (!e.repeat) runInteractAction(false, true, 0);
         return;
       }
       if (state.playerMode === "attack" && !e.repeat) PlayerCtrl.startAttackHold();
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter") {
       if (tag === "BUTTON" || tag === "A") return;
-      if (runInteractAction(true)) e.preventDefault();
+      if (runInteractAction(true, false, e.shiftKey ? 1 : 0)) e.preventDefault();
       return;
     }
     if (e.key === "+" || (e.code === "Equal" && !e.shiftKey)) { e.preventDefault(); MapNavCtrl.stepCanvasZoom(1); return; }
