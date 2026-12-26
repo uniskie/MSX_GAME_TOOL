@@ -6339,6 +6339,7 @@ const ScreenEntityPlacer = {
     const npcInfoByKey = new Map();
     const loopPlsByKey = new Map();
     const mainPls = [];
+    const mainPlsByKey = new Map();
 
     for (const pl of worldGeo.placements) {
       if (!screenMap.has(pl.key)) {
@@ -6351,37 +6352,45 @@ const ScreenEntityPlacer = {
         loopPlsByKey.get(pl.key).push(pl);
       } else {
         mainPls.push(pl);
+        let arr = mainPlsByKey.get(pl.key);
+        if (!arr) { arr = []; mainPlsByKey.set(pl.key, arr); }
+        arr.push(pl);
       }
     }
 
+    const loopNeighborsByKey = ActorSimUtil.buildLoopNeighborMap(mapId, worldGeo, screenMap);
+    const mirrorCtx = { mainPlsByKey, loopPlsByKey, loopNeighborsByKey };
+
     const markAt = (pl, col, row, hCells) => {
-      const targets = [pl, ...getVisibleLoopPlacements(loopPlsByKey, pl.key, col, row, hCells)];
-      for (const p of targets) {
-        for (let dr = 0; dr < hCells; dr++) {
-          const gy = p.cellY + row + dr;
+      ActorSimUtil.forEachActorMirrorRects(mirrorCtx, pl, col, row, hCells, (tPl, lc0, lr0, lc1, lr1) => {
+        const cm = tPl.cellMask;
+        for (let lr = lr0; lr <= lr1; lr++) {
+          const gy = tPl.cellY + lr;
           if (gy < 0 || gy >= H) continue;
-          for (let dc = 0; dc < 2; dc++) {
-            const gx = p.cellX + col + dc;
+          for (let lc = lc0; lc <= lc1; lc++) {
+            if (cm && !cm[lr * 22 + lc]) continue;
+            const gx = tPl.cellX + lc;
             if (gx >= 0 && gx < W) gOcc[gy * W + gx] = 1;
           }
         }
-      }
+      });
     };
 
     const canPlaceAtGlobal = (pl, scr, col, row, hCells, ignoreWall) => {
       const fp = CollisionUtil.inspectFootprint(pl, scr, col, row, hCells);
       if (fp.oob || fp.outOfMask || (!ignoreWall && (fp.hasAnyWall20 || fp.hasEvent40))) return false;
-      const targets = [pl, ...getVisibleLoopPlacements(loopPlsByKey, pl.key, col, row, hCells)];
-      for (const p of targets) {
-        for (let dr = 0; dr < hCells; dr++) {
-          const gy = p.cellY + row + dr;
-          for (let dc = 0; dc < 2; dc++) {
-            const gx = p.cellX + col + dc;
-            if (gx < 0 || gx >= W || gy < 0 || gy >= H || gOcc[gy * W + gx]) return false;
+      return !ActorSimUtil.forEachActorMirrorRects(mirrorCtx, pl, col, row, hCells, (tPl, lc0, lr0, lc1, lr1) => {
+        const cm = tPl.cellMask;
+        for (let lr = lr0; lr <= lr1; lr++) {
+          const gy = tPl.cellY + lr;
+          for (let lc = lc0; lc <= lc1; lc++) {
+            if (cm && !cm[lr * 22 + lc]) continue;
+            const gx = tPl.cellX + lc;
+            if (gx < 0 || gx >= W || gy < 0 || gy >= H || gOcc[gy * W + gx]) return true;
           }
         }
-      }
-      return true;
+        return false;
+      });
     };
 
     const worldActors = [];
@@ -6538,12 +6547,6 @@ const ScreenEntityPlacer = {
       if (!arr) { arr = []; actorsByKey.set(wa.homeKey, arr); }
       arr.push(wa);
     }
-    const mainPlsByKey = new Map();
-    for (const mp of mainPls) {
-      let arr = mainPlsByKey.get(mp.key);
-      if (!arr) { arr = []; mainPlsByKey.set(mp.key, arr); }
-      arr.push(mp);
-    }
     const slotsByUid = new Map();
     for (const sl of enemySlots) slotsByUid.set(sl.uid, sl);
     for (const sl of npcRandomSlots) slotsByUid.set(sl.uid, sl);
@@ -6554,6 +6557,7 @@ const ScreenEntityPlacer = {
       actorsByKey,
       screenMap,
       loopPlsByKey,
+      loopNeighborsByKey,
       mainPls,
       mainPlsByKey,
       enemyPool,
@@ -11263,29 +11267,34 @@ const ActorSimUtil = {
     return true;
   },
 
+  clearEnemyMeleeEffect(ownerUid) {
+    if (!ownerUid || state.enemyMeleeEffects.length === 0) return;
+    state.enemyMeleeEffects = state.enemyMeleeEffects.filter(me => me.ownerUid !== ownerUid);
+  },
+
   stepOneActorTick(actor, hooks) {
+    // 実機 6307H -> 66FBH (DA7BH=1 -> 0) -> 6320H: ポーズ維持フレーム (+01H 加算なし・移動なし)
     if (actor.atkState === 2) {
       actor.atkState = 1;
-      actor.tickCounter = (actor.tickCounter + 1) & 0xFF;
       return false;
     }
     let changed = false;
-    const justEndedAtkPose = (actor.atkState === 1);
-    if (justEndedAtkPose) {
+    if (actor.atkState === 1) {
+      // 実機 6307H -> 66FBH (DA7BH=0) -> 6750H -> 674DH (JP 6312H): ポーズ・近接効果解除後、+01H 加算・移動へ
       actor.atkState = 0;
       actor.atkPoseUntil = 0;
+      this.clearEnemyMeleeEffect(actor.uid);
       changed = true;
-    }
-
-    const atkMask = (actor.attackMask !== undefined) ? actor.attackMask : 0xFF;
-    if (!justEndedAtkPose && (actor.tickCounter & atkMask) === 0) {
-      if (hooks.tryAttack()) {
+    } else {
+      // 実機 630FH (CALL 67DEH): 攻撃成立時は 69D0H -> 6A1CH (JP 6320H) で +01H 加算なし・移動なし
+      const atkMask = (actor.attackMask !== undefined) ? actor.attackMask : 0xFF;
+      if ((actor.tickCounter & atkMask) === 0 && hooks.tryAttack()) {
         actor.atkState = 2;
-        actor.tickCounter = (actor.tickCounter + 1) & 0xFF;
         return true;
       }
     }
 
+    // 実機 6312H-631AH: +01H 加算と移動間引き判定
     actor.tickCounter = (actor.tickCounter + 1) & 0xFF;
     if ((actor.tickCounter & (actor.moveMask || 0)) !== 0) return changed;
 
@@ -11370,6 +11379,85 @@ const ActorSimUtil = {
     };
   },
 
+  buildLoopNeighborMap(mapId, worldGeo, screenMap) {
+    const map = new Map();
+    if (!worldGeo || (worldGeo.overlap || 0) !== 2 || !MapGeo.canUseLoopMap(mapId, state.variantIdx)) {
+      return map;
+    }
+    const variant = getVariant(mapId, state.variantIdx);
+    const validKeySet = new Set(getValidKeys(variant));
+    const keys = Array.from(screenMap.keys());
+    const findNb = (k, dx, dy) => {
+      const res = MapGeo.findLoopBoundaryNeighbor(mapId, k, dx, dy, screenMap, variant, validKeySet);
+      return (res && res.overlap === 2) ? res.key : null;
+    };
+    for (const k of keys) {
+      map.set(k, {
+        L: findNb(k, -1, 0), R: findNb(k, 1, 0),
+        U: findNb(k, 0, -1), D: findNb(k, 0, 1),
+        UL: null, UR: null, DL: null, DR: null
+      });
+    }
+    const diag = (k1, d1, k2, d2) => {
+      const a = (k1 !== null && map.has(k1)) ? map.get(k1)[d1] : null;
+      const b = (k2 !== null && map.has(k2)) ? map.get(k2)[d2] : null;
+      return a ?? b;
+    };
+    for (const k of keys) {
+      const nb = map.get(k);
+      nb.UL = diag(nb.L, "U", nb.U, "L");
+      nb.UR = diag(nb.R, "U", nb.U, "R");
+      nb.DL = diag(nb.L, "D", nb.D, "L");
+      nb.DR = diag(nb.R, "D", nb.D, "R");
+    }
+    return map;
+  },
+
+  forEachActorMirrorRects(ctx, pl, col, row, hCells, cb) {
+    if (!pl) return false;
+    const emit = (tPl, c, r) => {
+      const lc0 = Math.max(0, c);
+      const lr0 = Math.max(0, r);
+      const lc1 = Math.min(21, c + 1);
+      const lr1 = Math.min(21, r + hCells - 1);
+      if (lc0 > lc1 || lr0 > lr1) return false;
+      return cb(tPl, lc0, lr0, lc1, lr1) === true;
+    };
+    const emitWithLoops = (basePls, c, r, skipPl = null) => {
+      if (!basePls) return false;
+      for (const bp of basePls) {
+        if (bp !== skipPl && emit(bp, c, r)) return true;
+        const loops = ctx.loopPlsByKey && ctx.loopPlsByKey.get(bp.key);
+        if (loops) {
+          for (const lp of loops) {
+            if (lp !== skipPl && emit(lp, c, r)) return true;
+          }
+        }
+      }
+      return false;
+    };
+    if (emit(pl, col, row)) return true;
+    const selfLoops = ctx.loopPlsByKey && ctx.loopPlsByKey.get(pl.key);
+    if (selfLoops) {
+      for (const lp of selfLoops) {
+        if (lp !== pl && emit(lp, col, row)) return true;
+      }
+    }
+    const nb = ctx.loopNeighborsByKey && ctx.loopNeighborsByKey.get(pl.key);
+    if (!nb || !ctx.mainPlsByKey) return false;
+    const hitL = (col <= 1), hitR = (col + 1 >= 20);
+    const hitU = (row <= 1), hitD = (row + hCells - 1 >= 20);
+    if (hitL && nb.L !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.L), col + 20, row, pl)) return true;
+    if (hitR && nb.R !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.R), col - 20, row, pl)) return true;
+    if (hitU && nb.U !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.U), col, row + 20, pl)) return true;
+    if (hitD && nb.D !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.D), col, row - 20, pl)) return true;
+    if (hitL && hitU && nb.UL !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.UL), col + 20, row + 20, pl)) return true;
+    if (hitR && hitU && nb.UR !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.UR), col - 20, row + 20, pl)) return true;
+    if (hitL && hitD && nb.DL !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.DL), col + 20, row - 20, pl)) return true;
+    if (hitR && hitD && nb.DR !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.DR), col - 20, row - 20, pl)) return true;
+    return false;
+  },
+
   applyCastleVaultGuardSync(timeKey, hasOld, handlers) {
     const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, 0x04, 0x08, timeKey, GimmickCtrl.getLoadOpts());
     const newGuard = npcInfo.fixed.find(n => n.k === 0) || null;
@@ -11401,6 +11489,128 @@ const WorldSim = {
     wa.initDir = sw.initDir; wa.initWalkStep = sw.initWalkStep; wa.initStraightLeft = sw.initStraightLeft;
   },
 
+  pushActorMirrorRects(entities, dst, pl, col, row, hCells) {
+    ActorSimUtil.forEachActorMirrorRects(entities, pl, col, row, hCells, (tPl, lc0, lr0, lc1, lr1) => {
+      if (tPl.cellMask) {
+        let any = false;
+        for (let lr = lr0; lr <= lr1 && !any; lr++) {
+          for (let lc = lc0; lc <= lc1; lc++) {
+            if (tPl.cellMask[lr * 22 + lc]) { any = true; break; }
+          }
+        }
+        if (!any) return;
+      }
+      dst.push({ x0: tPl.cellX + lc0, y0: tPl.cellY + lr0, x1: tPl.cellX + lc1, y1: tPl.cellY + lr1 });
+    });
+  },
+
+  collectPlayerMirrorRects(entities) {
+    const rects = [];
+    if (state.playerMode === "none" || !state.selectedCell || !entities) return rects;
+    const s = state.selectedCell;
+    const pls = entities.mainPlsByKey && entities.mainPlsByKey.get(s.key);
+    if (pls) {
+      for (const pp of pls) {
+        if (pp.cellMask && !(pp.cellMask[(s.row + 1) * 22 + s.col] || pp.cellMask[(s.row + 1) * 22 + s.col + 1])) continue;
+        WorldSim.pushActorMirrorRects(entities, rects, pp, s.col, s.row, 2);
+      }
+    }
+    return rects;
+  },
+
+  swapEnemySlotHome(slA, slB) {
+    if (!slA || !slB || slA === slB) return false;
+    const tmpKey = slA.key;
+    const tmpPl = slA.pl;
+    slA.key = slB.key;
+    slA.pl = slB.pl;
+    slB.key = tmpKey;
+    slB.pl = tmpPl;
+    if (slA.active && slA.wa) {
+      slA.wa.outOfAreaMs = 0;
+      slA.wa.initHomePl = slA.pl;
+      slA.wa.initCol = slA.wa.homeCol;
+      slA.wa.initRow = slA.wa.homeRow;
+      slA.wa.initGx = slA.wa.gx;
+      slA.wa.initGy = slA.wa.gy;
+    }
+    if (slB.active && slB.wa) {
+      slB.wa.outOfAreaMs = 0;
+      slB.wa.initHomePl = slB.pl;
+      slB.wa.initCol = slB.wa.homeCol;
+      slB.wa.initRow = slB.wa.homeRow;
+      slB.wa.initGx = slB.wa.gx;
+      slB.wa.initGy = slB.wa.gy;
+    }
+    return true;
+  },
+
+  rebalanceEnemySlotOnVacancy(entities, deadSl) {
+    if (!entities || !deadSl || !deadSl.initialPlaced || !entities.enemySlots.includes(deadSl)) return false;
+    const guest = entities.enemySlots.find(s =>
+      s !== deadSl && s.active && s.wa && s.key !== deadSl.key && s.wa.homeKey === deadSl.key &&
+      !state.defeatedActors.has(s.uid) && !state.dyingActors.has(s.uid)
+    );
+    return guest ? WorldSim.swapEnemySlotHome(guest, deadSl) : false;
+  },
+
+  evacuateActorsFromRect(res, pl, col, row, hCells, ignoreUid) {
+    if (!res || !pl) return false;
+    const scr = res.screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+    const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
+    const gx1 = gx0 + 1, gy1 = gy0 + hCells - 1;
+    const victims = res.worldActors.filter(wa =>
+      wa.uid !== ignoreUid && wa.homeKey === pl.key &&
+      !state.defeatedActors.has(wa.uid) && !state.dyingActors.has(wa.uid) &&
+      CollisionUtil.rectsOverlap(wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1, gx0, gy0, gx1, gy1)
+    );
+    if (victims.length === 0) return false;
+    const pRects = WorldSim.collectPlayerMirrorRects(res);
+    let movedAny = false;
+    for (const v of victims) {
+      const otherRects = [];
+      for (const wa of res.worldActors) {
+        if (wa === v || state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
+        WorldSim.pushActorMirrorRects(res, otherRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
+      }
+      let best = null, bestDist = Infinity;
+      const maxR = 22 - v.hCells;
+      for (let tr = 0; tr <= maxR; tr++) {
+        for (let tc = 0; tc <= 20; tc++) {
+          const dist = Math.abs(tc - col) + Math.abs(tr - row);
+          if (dist >= bestDist) continue;
+          const fp = CollisionUtil.inspectFootprint(pl, scr, tc, tr, v.hCells);
+          if (fp.oob || fp.outOfMask || fp.hasEvent40 || (!v.ignoreWall && fp.hasAnyWall20)) continue;
+          const wx0 = pl.cellX + tc, wy0 = pl.cellY + tr;
+          const wx1 = wx0 + 1, wy1 = wy0 + v.hCells - 1;
+          if (ActorSimUtil.overlapsAnyRect(wx0, wy0, wx1, wy1, otherRects) ||
+              ActorSimUtil.overlapsAnyRect(wx0, wy0, wx1, wy1, pRects)) continue;
+          best = [tc, tr];
+          bestDist = dist;
+        }
+      }
+      if (best) {
+        placeActorAt(v, pl, best[0], best[1], res.actorsByKey);
+        if (v.initHomePl === pl && CollisionUtil.rectsOverlap(v.initCol, v.initRow, v.initCol + 1, v.initRow + v.hCells - 1, col, row, col + 1, row + hCells - 1)) {
+          v.initCol = best[0];
+          v.initRow = best[1];
+          v.initGx = v.gx;
+          v.initGy = v.gy;
+        }
+      } else {
+        const sl = res.slotsByUid && res.slotsByUid.get(v.uid);
+        if (sl) {
+          sl.active = false;
+          sl.waitTicks = SINGLE_MODE_SPEC.waitMin + Math.floor(Math.random() * SINGLE_MODE_SPEC.waitSpan);
+        }
+        state.defeatedActors.add(v.uid);
+        state.defeatedVersion++;
+      }
+      movedAny = true;
+    }
+    return movedAny;
+  },
+
   syncCastleVaultGuard(res) {
     if (state.mapId !== 0x04 || !res || res._castleVaultOpen === state.gimmicks.castleVaultOpen) return;
     res._castleVaultOpen = state.gimmicks.castleVaultOpen;
@@ -11416,6 +11626,7 @@ const WorldSim = {
         oldGuard.initGx = pl08.cellX + newGuard.col;
         oldGuard.initGy = pl08.cellY + newGuard.row;
         oldGuard.note = newGuard.note;
+        WorldSim.evacuateActorsFromRect(res, pl08, newGuard.col, newGuard.row, 2, oldGuard.uid);
       },
       remove() {
         removeEntityActor(res, oldGuard);
@@ -11437,6 +11648,7 @@ const WorldSim = {
         const sl = { uid: fixedWa.uid, pl: pl08, key: 0x08, active: true, waitTicks: 0, wa: fixedWa };
         if (res.npcFixedSlots) res.npcFixedSlots.push(sl);
         res.slotsByUid.set(sl.uid, sl);
+        WorldSim.evacuateActorsFromRect(res, pl08, newGuard.col, newGuard.row, 2, fixedWa.uid);
       }
     });
   },
@@ -11760,13 +11972,13 @@ const WorldSim = {
       ent.npcRandomSlots.some(s => s.pendingNightRestore);
     if (!hasPending) return false;
 
-    const nowTs = performance.now();
+    const nowTs = SimCtrl.getNow();
     const activeRects = [];
     for (const wa of ent.worldActors) {
       if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
-      activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+      WorldSim.pushActorMirrorRects(ent, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
     }
-    const playerWorldRects = collectPlayerGlobalRects(null, ent.worldGeo);
+    const playerWorldRects = WorldSim.collectPlayerMirrorRects(ent);
     const canPlaceSpot = (pl, col, row) => {
       const wx0 = pl.cellX + col, wy0 = pl.cellY + row;
       const wx1 = wx0 + 1, wy1 = wy0 + 1;
@@ -11785,7 +11997,7 @@ const WorldSim = {
       if (!initPl || !canPlaceSpot(initPl, wa.initCol, wa.initRow)) continue;
       sl.pendingNightRestore = null;
       WorldSim.commitRespawnFixedNpc(sl, req.blinkMs, nowTs);
-      activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+      WorldSim.pushActorMirrorRects(ent, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
       restoredAny = true;
     }
 
@@ -11805,7 +12017,7 @@ const WorldSim = {
         straightSteps: wa.initStraightLeft || 0
       });
       if (spawned) {
-        activeRects.push({ x0: spawned.gx, y0: spawned.gy, x1: spawned.gx + 1, y1: spawned.gy + 1 });
+        WorldSim.pushActorMirrorRects(ent, activeRects, spawned.homePl, spawned.homeCol, spawned.homeRow, spawned.hCells);
       }
       restoredAny = true;
     }
@@ -12097,23 +12309,29 @@ const WorldSim = {
     }, nowTs);
   },
 
-  buildWorldActorOccGrid(worldGeo, worldActors, loopPlsByKey) {
+  buildWorldActorOccGrid(entities) {
+    const { worldGeo, worldActors } = entities;
     const W = worldGeo.totalCols;
     const H = worldGeo.totalRows;
     const occGrid = new Int16Array(W * H).fill(-1);
 
-    const paintOcc = (wa, idxVal) => {
-      const targets = [wa.homePl, ...getVisibleLoopPlacements(loopPlsByKey, wa.homeKey, wa.homeCol, wa.homeRow, wa.hCells)];
-      for (const p of targets) {
-        for (let dr = 0; dr < wa.hCells; dr++) {
-          const gy = p.cellY + wa.homeRow + dr;
+    const paintOcc = (wa, idxVal, clearOwnerIdx = -1) => {
+      ActorSimUtil.forEachActorMirrorRects(entities, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells, (tPl, lc0, lr0, lc1, lr1) => {
+        const cm = tPl.cellMask;
+        for (let lr = lr0; lr <= lr1; lr++) {
+          const gy = tPl.cellY + lr;
           if (gy < 0 || gy >= H) continue;
-          for (let dc = 0; dc < 2; dc++) {
-            const gx = p.cellX + wa.homeCol + dc;
-            if (gx >= 0 && gx < W) occGrid[gy * W + gx] = idxVal;
+          for (let lc = lc0; lc <= lc1; lc++) {
+            if (cm && !cm[lr * 22 + lc]) continue;
+            const gx = tPl.cellX + lc;
+            if (gx >= 0 && gx < W) {
+              const gi = gy * W + gx;
+              if (idxVal >= 0) occGrid[gi] = idxVal;
+              else if (clearOwnerIdx < 0 || occGrid[gi] === clearOwnerIdx) occGrid[gi] = -1;
+            }
           }
         }
-      }
+      });
     };
 
     for (let i = 0; i < worldActors.length; i++) {
@@ -12191,27 +12409,22 @@ const WorldSim = {
     if (slot.despawnOutOfScreen) {
       return (state.respawnMode !== "none" || (wa.isNpc && wa.nightTriggered)) ? { ok: true, despawn: true } : { ok: false };
     }
-    const { screenMap, loopPlsByKey, W, H, occGrid, playerRects } = ctx;
+    const { entities, screenMap, W, H, occGrid, playerRects, enemyCountByKey } = ctx;
     const pl = slot.pl;
     const nx = slot.col;
     const ny = slot.row;
     const scr = screenMap.get(pl.key);
     if (!scr) return { ok: false };
 
+    if (wa.entityKind === "enemy" && pl.key !== wa.homeKey &&
+        (enemyCountByKey.get(pl.key) || 0) >= SINGLE_MODE_SPEC.maxSlots) {
+      return { ok: false };
+    }
+
     // 実機 7101H-712DH: 接触イベント(40H)と他キャラは全身回避、壁(20H)は bit0==1 で無視・bit0==0 で足元のみ 2.5D 回避
     const fp = CollisionUtil.inspectFootprint(pl, scr, nx, ny, wa.hCells);
     if (fp.oob || fp.outOfMask || fp.hasEvent40) return { ok: false };
     const nextWalls = wa.ignoreWall ? 0 : fp.footWallCount;
-
-    for (let dr = 0; dr < wa.hCells; dr++) {
-      const gy = pl.cellY + ny + dr;
-      for (let dc = 0; dc < 2; dc++) {
-        const gx = pl.cellX + nx + dc;
-        if (gx < 0 || gx >= W || gy < 0 || gy >= H) return { ok: false };
-        const ov = occGrid[gy * W + gx];
-        if (ov !== -1 && ov !== idx) return { ok: false };
-      }
-    }
 
     if (nextWalls > 0) {
       const curScr = screenMap.get(wa.homeKey);
@@ -12223,29 +12436,38 @@ const WorldSim = {
       if (!(curWalls > 0 && nextWalls < curWalls)) return { ok: false };
     }
 
-    const visLoops = getVisibleLoopPlacements(loopPlsByKey, pl.key, nx, ny, wa.hCells);
-    for (const lp of visLoops) {
-      for (let dr = 0; dr < wa.hCells; dr++) {
-        const gy = lp.cellY + ny + dr;
-        if (gy < 0 || gy >= H) return { ok: false };
-        for (let dc = 0; dc < 2; dc++) {
-          const gx = lp.cellX + nx + dc;
-          if (gx < 0 || gx >= W) return { ok: false };
+    const hitOther = ActorSimUtil.forEachActorMirrorRects(entities, pl, nx, ny, wa.hCells, (tPl, lc0, lr0, lc1, lr1) => {
+      const cm = tPl.cellMask;
+      for (let lr = lr0; lr <= lr1; lr++) {
+        const gy = tPl.cellY + lr;
+        for (let lc = lc0; lc <= lc1; lc++) {
+          if (cm && !cm[lr * 22 + lc]) continue;
+          const gx = tPl.cellX + lc;
+          if (gx < 0 || gx >= W || gy < 0 || gy >= H) return true;
           const ov = occGrid[gy * W + gx];
-          if (ov !== -1 && ov !== idx) return { ok: false };
+          if (ov !== -1 && ov !== idx) return true;
         }
       }
-    }
+      return false;
+    });
+    if (hitOther) return { ok: false };
 
     // 実機 712FH-713DH: プレイヤー接触時は bit5==1(NPC) なら失敗戻り(7120H)、bit5==0(敵) なら座標不変でアニメ(713AH->7015H)
-    const checkPls = [pl, ...visLoops];
-    for (const [px, py] of playerRects) {
-      for (const cp of checkPls) {
-        const gx = cp.cellX + nx;
-        const gy = cp.cellY + ny;
-        if (CollisionUtil.rectsOverlap(gx, gy, gx + 1, gy + wa.hCells - 1, px, py, px + 1, py + 1)) {
-          return wa.stayInScreen ? { ok: false } : { ok: true, turnOnly: true };
+    if (playerRects.length > 0) {
+      const hitPlayer = ActorSimUtil.forEachActorMirrorRects(entities, pl, nx, ny, wa.hCells, (tPl, lc0, lr0, lc1, lr1) => {
+        if (tPl.cellMask) {
+          let any = false;
+          for (let lr = lr0; lr <= lr1 && !any; lr++) {
+            for (let lc = lc0; lc <= lc1; lc++) {
+              if (tPl.cellMask[lr * 22 + lc]) { any = true; break; }
+            }
+          }
+          if (!any) return false;
         }
+        return ActorSimUtil.overlapsAnyRect(tPl.cellX + lc0, tPl.cellY + lr0, tPl.cellX + lc1, tPl.cellY + lr1, playerRects);
+      });
+      if (hitPlayer) {
+        return wa.stayInScreen ? { ok: false } : { ok: true, turnOnly: true };
       }
     }
     return { ok: true, turnOnly: false, nextPl: pl, nextCol: nx, nextRow: ny };
@@ -12280,20 +12502,17 @@ const WorldSim = {
           }
         }
       }
-      if (canEnter) {
+      if (canEnter && playerRects.length > 0) {
         const ngx = pl.cellX + nx;
         const ngy = pl.cellY + ny;
-        for (const [px, py] of playerRects) {
-          if (CollisionUtil.rectsOverlap(ngx, ngy, ngx + 1, ngy + wa.hCells - 1, px, py, px + 1, py + 1)) {
-            canEnter = false;
-            break;
-          }
+        if (ActorSimUtil.overlapsAnyRect(ngx, ngy, ngx + 1, ngy + wa.hCells - 1, playerRects)) {
+          canEnter = false;
         }
       }
     }
     wa.dir = wa.enteringDir;
     if (canEnter) {
-      paintOcc(wa, -1);
+      paintOcc(wa, -1, idx);
       placeActorAt(wa, pl, nx, ny, actorsByKey);
       paintOcc(wa, idx);
       if (nx >= 0 && nx <= 20 && ny >= 0 && ny + wa.hCells <= 22) {
@@ -12316,27 +12535,32 @@ const WorldSim = {
     const { worldGeo, worldActors, actorsByKey, screenMap, loopPlsByKey, mainPlsByKey, slotsByUid } = entities;
     if (!worldActors.length) return false;
 
-    const { W, H, occGrid, paintOcc } = WorldSim.buildWorldActorOccGrid(worldGeo, worldActors, loopPlsByKey);
-
-    // 自機の現在占有領域（ワールド座標換算）を取得し、自機に重ならないようにする
-    const playerRects = [];
-    if (state.playerMode !== "none" && state.playerCollision && state.selectedCell) {
-      const pPls = worldGeo.placements.filter(p => p.key === state.selectedCell.key);
-      for (const pp of pPls) {
-        if (pp.cellMask && !(pp.cellMask[(state.selectedCell.row + 1) * 22 + state.selectedCell.col] || pp.cellMask[(state.selectedCell.row + 1) * 22 + state.selectedCell.col + 1])) continue;
-        playerRects.push([pp.cellX + state.selectedCell.col, pp.cellY + state.selectedCell.row]);
+    const { W, H, occGrid, paintOcc } = WorldSim.buildWorldActorOccGrid(entities);
+    const enemyCountByKey = new Map();
+    for (const wa of worldActors) {
+      if (wa.entityKind === "enemy" && !state.defeatedActors.has(wa.uid) && !state.dyingActors.has(wa.uid)) {
+        enemyCountByKey.set(wa.homeKey, (enemyCountByKey.get(wa.homeKey) || 0) + 1);
       }
     }
 
+    // 自機の現在占有領域（ワールド座標＋ループミラー）を取得し、自機に重ならないようにする
+    const playerRects = (state.playerMode !== "none" && state.playerCollision && state.selectedCell)
+      ? WorldSim.collectPlayerMirrorRects(entities)
+      : [];
+
     const curZone = MapGeo.getCurrentZone(state.renderGeo);
+    const isSingleCenter = MapGeo.isSingleCenterWindowMode();
+    const visRect = (!isSingleCenter && state.renderGeo) ? MapRenderer.getViewportCanvasRect(state.renderGeo, 0) : null;
     const variant = getVariant();
     const stepCtx = {
+      entities,
       worldGeo,
       curZone,
       actorsByKey,
       screenMap,
       loopPlsByKey,
       mainPlsByKey,
+      enemyCountByKey,
       W,
       H,
       occGrid,
@@ -12348,8 +12572,11 @@ const WorldSim = {
 
     const applyStep = (wa, idx, nextDir, stepRes) => {
       if (stepRes.despawn) {
-        paintOcc(wa, -1);
+        paintOcc(wa, -1, idx);
         ActorSimUtil.clearActorRuntimeState(wa);
+        if (wa.entityKind === "enemy") {
+          enemyCountByKey.set(wa.homeKey, Math.max(0, (enemyCountByKey.get(wa.homeKey) || 1) - 1));
+        }
         const sl = slotsByUid && slotsByUid.get(wa.uid);
         if (sl) {
           sl.active = false;
@@ -12362,9 +12589,19 @@ const WorldSim = {
       }
       wa.dir = nextDir;
       if (!stepRes.turnOnly) {
-        paintOcc(wa, -1);
+        const oldKey = wa.homeKey;
+        paintOcc(wa, -1, idx);
         placeActorAt(wa, stepRes.nextPl, stepRes.nextCol, stepRes.nextRow, actorsByKey);
         paintOcc(wa, idx);
+        if (wa.entityKind === "enemy" && oldKey !== stepRes.nextPl.key) {
+          enemyCountByKey.set(oldKey, Math.max(0, (enemyCountByKey.get(oldKey) || 1) - 1));
+          enemyCountByKey.set(stepRes.nextPl.key, (enemyCountByKey.get(stepRes.nextPl.key) || 0) + 1);
+          const sl = slotsByUid && slotsByUid.get(wa.uid);
+          if (sl && sl.key !== stepRes.nextPl.key) {
+            const freeDst = entities.enemySlots.find(s => s.initialPlaced && !s.active && s.key === stepRes.nextPl.key);
+            if (freeDst) WorldSim.swapEnemySlotHome(sl, freeDst);
+          }
+        }
       }
       wa.walkStep ^= 1;
     };
@@ -12383,20 +12620,22 @@ const WorldSim = {
         wa.spawnBlinkUntil = 0;
       }
 
-      // 0. 画面単位＋中央ON時のみ、発生エリア外かつ表示窓外の敵を一定時間後に自然消滅させ元エリアでリポップ可能にする
-      //    （全体表示では固定砲台への収束と視界内での唐突な消滅を防ぐため無効。出現OFF・元エリア内・窓内でもリセット）
+      // 0. 発生エリア外かつ視界外（画面単位+中央ONは窓外、全体表示はビューポート外）の敵を一定時間後に自然消滅させ元エリアへ戻す
       if (wa.entityKind === "enemy" && slotsByUid) {
         const sl = slotsByUid.get(wa.uid);
         if (sl) {
           const inCurrent = curZone ? WorldSim.isActorInZone(wa, curZone) : (wa.homeKey === state.curKey);
-          if (!MapGeo.isSingleCenterWindowMode() || state.respawnMode === "none" || wa.homeKey === sl.key || inCurrent) {
+          const inVis = isSingleCenter ? inCurrent : (visRect ? WorldSim.isActorVisibleInViewportRect(state.renderGeo, wa, visRect) : true);
+          if (state.respawnMode === "none" || wa.homeKey === sl.key || inCurrent || inVis) {
             if (wa.outOfAreaMs) wa.outOfAreaMs = 0;
           } else {
             wa.outOfAreaMs = (wa.outOfAreaMs || 0) + TIMER.actorStepMs;
             if (wa.outOfAreaMs >= TIMER.enemyOutOfAreaDespawnMs) {
-              paintOcc(wa, -1);
+              paintOcc(wa, -1, i);
               ActorSimUtil.clearActorRuntimeState(wa);
+              enemyCountByKey.set(wa.homeKey, Math.max(0, (enemyCountByKey.get(wa.homeKey) || 1) - 1));
               sl.active = false;
+              sl.noFixedRespawn = true;
               sl.waitTicks = 8 + Math.floor(Math.random() * 8);
               state.defeatedActors.add(wa.uid);
               state.defeatedVersion++;
@@ -12600,6 +12839,7 @@ const WorldSim = {
       addEntityActor(entities, props, pl);
     }
     slot.active = true;
+    slot.noFixedRespawn = false;
     slot.waitTicks = 0;
     state.defeatedActors.delete(slot.uid);
     state.defeatedVersion++;
@@ -12632,6 +12872,7 @@ const WorldSim = {
     wa.spawnBlinkUntil = blinkMs > 0 ? (nowTs + blinkMs) : 0;
     slot.active = true;
     slot.nightDismissed = false;
+    slot.pendingNightRestore = null;
     slot.respawnNow = false;
     slot.waitTicks = 0;
     state.defeatedActors.delete(slot.uid);
@@ -12677,6 +12918,7 @@ const WorldSim = {
     wa.spawnBlinkUntil = blinkMs > 0 ? (nowTs + blinkMs) : 0;
     slot.active = true;
     slot.nightDismissed = false;
+    slot.pendingNightRestore = null;
     slot.respawnNow = false;
     slot.waitTicks = 0;
     state.defeatedActors.delete(slot.uid);
@@ -12842,11 +13084,18 @@ const WorldSim = {
 
     if (allowEnemy) {
       let zoneEnemyCount = (zone && zone.isCentered) ? WorldSim.countEnemiesInZone(geo, zone, 0) : 0;
+      const areaEnemyCountByKey = new Map();
+      for (const wa of entities.worldActors) {
+        if (wa.entityKind === "enemy" && !state.defeatedActors.has(wa.uid) && !state.dyingActors.has(wa.uid)) {
+          areaEnemyCountByKey.set(wa.homeKey, (areaEnemyCountByKey.get(wa.homeKey) || 0) + 1);
+        }
+      }
       for (const slot of enemySlots) {
         if (!slot.initialPlaced || slot.active) continue;
         const rep = visRepByKey.get(slot.key);
         if (!rep) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
+        if ((areaEnemyCountByKey.get(slot.key) || 0) >= SINGLE_MODE_SPEC.maxSlots) continue;
 
         const zInfo = zoneKeyInfo.get(slot.key) || null;
         let useZoneEdge = false;
@@ -12863,18 +13112,20 @@ const WorldSim = {
           const spot = WorldSim.findZoneInnerEdgeSpot(ctx, zone, m.isLarge ? 3 : 2, m.ignoreWall, slot.key);
           if (!spot) continue;
           const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+          WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
+          areaEnemyCountByKey.set(slot.key, (areaEnemyCountByKey.get(slot.key) || 0) + 1);
           zoneEnemyCount++;
           respawnedAny = true;
         } else {
           if (Math.random() >= 0.5) continue;
-          const m = pickRespawnMonster(enemyPool, { allowNoRespawn: true });
+          const m = pickRespawnMonster(enemyPool, { allowNoRespawn: !slot.noFixedRespawn });
           if (!m) continue;
           const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
           const spot = WorldSim.findAnySpotOnPl(rep.pl, slot.pl, scr, m.isLarge ? 3 : 2, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect, 12, zone);
           if (!spot) continue;
           const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+          WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
+          areaEnemyCountByKey.set(slot.key, (areaEnemyCountByKey.get(slot.key) || 0) + 1);
           respawnedAny = true;
         }
       }
@@ -12882,7 +13133,7 @@ const WorldSim = {
 
     if (allowNpc) {
       for (const slot of npcRandomSlots) {
-        if (slot.active) continue;
+        if (slot.active || slot.pendingNightRestore) continue;
         const rep = visRepByKey.get(slot.key);
         if (!rep) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
@@ -12897,7 +13148,7 @@ const WorldSim = {
         if (!spot) continue;
         const wa = WorldSim.commitRespawnNpc(slot, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
         if (wa) {
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+          WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
           respawnedAny = true;
         }
       }
@@ -12905,7 +13156,7 @@ const WorldSim = {
 
     if (allowFixedNpc) {
       for (const slot of npcFixedSlots) {
-        if (slot.active) continue;
+        if (slot.active || slot.pendingNightRestore) continue;
         const rep = visRepByKey.get(slot.key);
         if (!rep) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
@@ -12914,7 +13165,7 @@ const WorldSim = {
         if (!WorldSim.canRespawnFixedNpcAt(slot, rep.pl, activeRects, playerWorldRects, playerRenderRect)) continue;
         const wa = WorldSim.commitRespawnFixedNpc(slot, TIMER.spawnBlinkMultiMs, nowTs);
         if (wa) {
-          activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
+          WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
           respawnedAny = true;
         }
       }
@@ -13007,9 +13258,9 @@ const WorldSim = {
     const activeRects = [];
     for (const wa of worldActors) {
       if (state.defeatedActors.has(wa.uid)) continue;
-      activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + wa.hCells - 1 });
+      WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
     }
-    const playerWorldRects = collectPlayerGlobalRects(null, worldGeo);
+    const playerWorldRects = WorldSim.collectPlayerMirrorRects(entities);
     const selfRenderPl = (state.selectedCell) ? MapGeo.findPlacementForCell(geo, state.selectedCell) : null;
     const playerRenderRect = (state.playerMode !== "none" && state.selectedCell && selfRenderPl)
       ? {
@@ -13080,6 +13331,9 @@ function defeatActor(actor) {
   if (!actor || (actor.entityKind !== "enemy" && actor.entityKind !== "npc_random" && actor.entityKind !== "npc_fixed")) return false;
   if (state.defeatedActors.has(actor.uid) || state.dyingActors.has(actor.uid)) return false;
   const now = performance.now();
+  actor.atkState = 0;
+  actor.atkPoseUntil = 0;
+  ActorSimUtil.clearEnemyMeleeEffect(actor.uid);
   state.dyingActors.set(actor.uid, {
     startedAt: now,
     disappearAt: now + TIMER.enemyDieFlashMs
@@ -13217,7 +13471,9 @@ function resolveEnemyAttackCommon(actor, ctx, nowTs) {
     if (firstOccStep >= 1 && actor.bulletId !== null && actor.bulletId !== undefined) {
       const effTbl = actor.isLarge ? HYD3_SPRITE_DB.attackOffsets.enemyLargeMelee : HYD3_SPRITE_DB.attackOffsets.melee;
       const [eox, eoy] = effTbl[dirBit] || [0, 2];
+      ActorSimUtil.clearEnemyMeleeEffect(actor.uid);
       state.enemyMeleeEffects.push({
+        ownerUid: actor.uid,
         ownerKey: ctx.ownerKey,
         ownerPlGx: ctx.ownerPlGx,
         ownerPlGy: ctx.ownerPlGy,
@@ -13228,7 +13484,7 @@ function resolveEnemyAttackCommon(actor, ctx, nowTs) {
         relY: ctx.baseRow + eoy,
         bulletId: actor.bulletId,
         dir: dirBit,
-        until: nowTs + TIMER.enemyMeleeFxMs
+        until: 0
       });
     }
     PlayerCtrl.onHitByEnemy(actor, "近接攻撃", nowTs);
@@ -13903,6 +14159,44 @@ const SingleSim = {
     return carried;
   },
 
+  _evacuateActorsFromRect(col, row, hCells, ignoreUid) {
+    const scr = loadScreenWithState(this.mapId, this.key);
+    const active = this.getActiveActors();
+    const victims = active.filter(a =>
+      a.uid !== ignoreUid && !state.dyingActors.has(a.uid) &&
+      CollisionUtil.rectsOverlap(a.col, a.row, a.col + 1, a.row + a.hCells - 1, col, row, col + 1, row + hCells - 1)
+    );
+    if (victims.length === 0) return false;
+    const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: true, excludeDying: true });
+    const off = SINGLE_MODE_SPEC.cellOffset;
+    for (const v of victims) {
+      const vIdx = buf.actors.indexOf(v);
+      let best = null, bestDist = Infinity;
+      const maxR = 22 - v.hCells;
+      for (let tr = 0; tr <= maxR; tr++) {
+        for (let tc = 0; tc <= 20; tc++) {
+          const dist = Math.abs(tc - col) + Math.abs(tr - row);
+          if (dist >= bestDist) continue;
+          if (this.readBoxFlags(buf, tc + off, tr + off, v.hCells, vIdx) !== 0) continue;
+          best = [tc, tr];
+          bestDist = dist;
+        }
+      }
+      if (vIdx >= 0) this.paintActorOcc(buf, v, -1);
+      if (best) {
+        this._setActorPos(v, best[0], best[1], this.key);
+        if (CollisionUtil.rectsOverlap(v.initCol, v.initRow, v.initCol + 1, v.initRow + v.hCells - 1, col, row, col + 1, row + hCells - 1)) {
+          v.initCol = best[0];
+          v.initRow = best[1];
+        }
+        if (vIdx >= 0) this.paintActorOcc(buf, v, vIdx);
+      } else {
+        this.onActorDisappeared(v.uid);
+      }
+    }
+    return true;
+  },
+
   syncCastleVaultGuard() {
     if (!this.active || this.mapId !== 0x04 || this.key !== 0x08) return;
     if (this.castleVaultOpen === state.gimmicks.castleVaultOpen) return;
@@ -13918,6 +14212,7 @@ const SingleSim = {
         oldSlot.actor.initCol = newGuard.col;
         oldSlot.actor.initRow = newGuard.row;
         oldSlot.actor.note = newGuard.note;
+        this._evacuateActorsFromRect(newGuard.col, newGuard.row, 2, oldSlot.actor.uid);
       },
       remove: () => {
         if (oldSlot.actor) state.dyingActors.delete(oldSlot.actor.uid);
@@ -13931,6 +14226,7 @@ const SingleSim = {
           slotIdx: sIdx, kind: "npc_fixed", active: true, waitTicks: 0,
           actor, fixedDef: newGuard, randDef: null, nightDismissed: false
         };
+        this._evacuateActorsFromRect(newGuard.col, newGuard.row, 2, actor.uid);
       }
     });
   },
@@ -14586,7 +14882,7 @@ const SingleSim = {
     if (state.timeKey === "night" || this.npcNight || this.nightLeaving) return false;
     if (!this.slots.some(s => s.pendingNightRestore)) return false;
 
-    const nowTs = performance.now();
+    const nowTs = SimCtrl.getNow();
     const scr = loadScreenWithState(this.mapId, this.key);
     const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: true, excludeDying: true });
     let restoredAny = false;
@@ -15857,7 +16153,7 @@ const MapRenderer = {
         const ent = state.spriteCatalog.getEnemyByMonster(actor.mid);
         if (ent) {
           const walkStep = actor.walkStep || 0;
-          const isEnemyAtk = (actor.atkState > 0) || !!(actor.atkPoseUntil && actor.atkPoseUntil > nowTs);
+          const isEnemyAtk = (actor.atkState > 0);
           const frameIdx = SpritePoseResolver.resolveFrameIndex(ent, {
             dirBit: actor.dir,
             poseAttack: isEnemyAtk,
@@ -16017,7 +16313,7 @@ const MapRenderer = {
     const drawn = new Set();
 
     for (const me of state.enemyMeleeEffects) {
-      if (me.until <= nowTs) continue;
+      if (me.until > 0 && me.until <= nowTs) continue;
       const bulEnt = state.spriteCatalog.getBullet(me.bulletId);
       if (!bulEnt) continue;
       const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: me.dir });
@@ -16237,7 +16533,7 @@ const MapRenderer = {
               return (px0 + 22 * 16 + 64 >= vis.x0 && px0 <= vis.x1 && py0 + 22 * 16 + 64 >= vis.y0 && py0 <= vis.y1);
             }));
 
-    const nowTs = performance.now();
+    const nowTs = SimCtrl.getNow();
     const rc = { ctx, geo, vis, screenMap, gfxBank, bgDecoded, sprPal, sprPalKey, visiblePlacements, nowTs };
 
     if (BossCtrl.isActive()) {
@@ -20815,23 +21111,28 @@ const SimCtrl = {
     return !!(state.pauseSimOnMsg && GameMsgWindow.isOpen());
   },
 
+  getNow() {
+    return (this.pausedAt > 0) ? this.pausedAt : performance.now();
+  },
+
   pause() {
     if (!state.pauseSimOnMsg || this.pausedAt > 0) return;
     this.pausedAt = performance.now();
     this.stop();
   },
 
-  _shiftTimers(delta) {
+  _shiftTimers(delta, pausedAt) {
+    const shiftUntil = ts => (ts > pausedAt ? ts + delta : 0);
     if (this.lastAnimTick > 0) this.lastAnimTick += delta;
     if (this.lastActorMoveTick > 0) this.lastActorMoveTick += delta;
     if (this.lastBossTick > 0) this.lastBossTick += delta;
     if (this.lastShotTick > 0) this.lastShotTick += delta;
     if (this.lastBlinkStepTick > 0) this.lastBlinkStepTick += delta;
-    if (state.playerAtkUntil > 0) state.playerAtkUntil += delta;
-    if (state.playerBlinkUntil > 0) state.playerBlinkUntil += delta;
-    if (state.playerHitInvulnUntil > 0) state.playerHitInvulnUntil += delta;
-    if (state.spawnBlinkMaxUntil > 0) state.spawnBlinkMaxUntil += delta;
-    if (BossCtrl.flashUntil > 0) BossCtrl.flashUntil += delta;
+    state.playerAtkUntil = shiftUntil(state.playerAtkUntil);
+    state.playerBlinkUntil = shiftUntil(state.playerBlinkUntil);
+    state.playerHitInvulnUntil = shiftUntil(state.playerHitInvulnUntil);
+    state.spawnBlinkMaxUntil = shiftUntil(state.spawnBlinkMaxUntil);
+    BossCtrl.flashUntil = shiftUntil(BossCtrl.flashUntil);
     for (const me of state.enemyMeleeEffects) me.until += delta;
     for (const info of state.dyingActors.values()) {
       info.startedAt += delta;
@@ -20842,8 +21143,8 @@ const SimCtrl = {
       he.until += delta;
     }
     const shiftActor = a => {
-      if (a.atkPoseUntil > 0) a.atkPoseUntil += delta;
-      if (a.spawnBlinkUntil > 0) a.spawnBlinkUntil += delta;
+      a.atkPoseUntil = shiftUntil(a.atkPoseUntil);
+      a.spawnBlinkUntil = shiftUntil(a.spawnBlinkUntil);
     };
     if (SingleSim.isActive()) {
       for (const a of SingleSim.getActiveActors()) shiftActor(a);
@@ -20855,9 +21156,10 @@ const SimCtrl = {
 
   resume() {
     if (this.pausedAt > 0) {
-      const delta = Math.max(0, performance.now() - this.pausedAt);
+      const pausedAt = this.pausedAt;
+      const delta = Math.max(0, performance.now() - pausedAt);
       this.pausedAt = 0;
-      if (delta > 0) this._shiftTimers(delta);
+      if (delta > 0) this._shiftTimers(delta, pausedAt);
     }
     this.sync();
   },
@@ -20923,7 +21225,7 @@ const SimCtrl = {
       dirty = true;
     }
     if (state.enemyMeleeEffects.length > 0) {
-      const nextMe = state.enemyMeleeEffects.filter(me => me.until > now);
+      const nextMe = state.enemyMeleeEffects.filter(me => me.until === 0 || me.until > now);
       if (nextMe.length !== state.enemyMeleeEffects.length) {
         state.enemyMeleeEffects = nextMe;
         dirty = true;
@@ -20944,6 +21246,7 @@ const SimCtrl = {
             if (sl) {
               sl.active = false;
               sl.waitTicks = 8 + Math.floor(Math.random() * 8);
+              WorldSim.rebalanceEnemySlotOnVacancy(entities, sl);
             }
           }
           disappearedActors = true;
@@ -20978,11 +21281,11 @@ const SimCtrl = {
     if (state.actionMode !== "none" && now - this.lastActorMoveTick >= TIMER.actorStepMs) {
       this.lastActorMoveTick = now;
       const isSingle = SingleSim.isActive();
-      if (isSingle ? SingleSim.stepEnemyShots(now) : WorldSim.stepEnemyShots(now)) dirty = true;
       if (isSingle ? SingleSim.stepActors(now) : WorldSim.stepWorldActors(now)) {
         dirty = true;
         movedActors = true;
       }
+      if (isSingle ? SingleSim.stepEnemyShots(now) : WorldSim.stepEnemyShots(now)) dirty = true;
       if (isSingle ? SingleSim.stepRespawns(now) : WorldSim.stepRespawns(now)) {
         dirty = true;
         movedActors = true;
@@ -21002,6 +21305,17 @@ const SimCtrl = {
     if (state.spawnBlinkMaxUntil > 0) {
       if (now >= state.spawnBlinkMaxUntil) {
         state.spawnBlinkMaxUntil = 0;
+        if (SingleSim.isActive()) {
+          for (const a of SingleSim.getActiveActors()) {
+            if (a.spawnBlinkUntil && a.spawnBlinkUntil <= now) a.spawnBlinkUntil = 0;
+          }
+        } else {
+          for (const ent of MapCache.entity.values()) {
+            for (const wa of ent.worldActors) {
+              if (wa.spawnBlinkUntil && wa.spawnBlinkUntil <= now) wa.spawnBlinkUntil = 0;
+            }
+          }
+        }
         dirty = true;
       } else if (now - this.lastBlinkStepTick >= TIMER.spawnBlinkToggleMs) {
         this.lastBlinkStepTick = now;
