@@ -2043,249 +2043,6 @@ const RomDetector = {
   }
 };
 
-/* ---------- 3. EncounterResolver (ROM 直読み: 登場リスト・マスタ42種・固定/ランダムNPC) ---------- */
-
-const EncounterResolver = {
-  readAsciiZ(rom, off, len) {
-    let s = "";
-    for (let i = 0; i < len; i++) {
-      const b = rom[off + i];
-      if (b === 0) break;
-      if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
-    }
-    return s.trim();
-  },
-
-  getMasterEntry(rom, profile, mid) {
-    const base = profile.monsterMasterTable + mid * 64;
-    const en = this.readAsciiZ(rom, base + 0x0F, 15);
-    const jp = HYD3_SPRITE_DB.monsterJpNames[mid] || en || `#${hex2(mid)}H`;
-    const moveMask = rom[base + 0x1E];
-    const flg = rom[base + 0x21];
-    const straightSteps = rom[base + 0x22];
-    const animParam = rom[base + 0x23];
-    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
-    const maxHp = rom[base + 0x27] | (rom[base + 0x28] << 8);
-    const str = rom[base + 0x2C];
-    const agi = rom[base + 0x2D];
-    const atk = rom[base + 0x2E];
-    const def = rom[base + 0x2F];
-    const respawnDiv = rom[base + 0x36];
-    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
-    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
-    const dropRate = rom[base + 0x3B];
-    const dropItemId = rom[base + 0x3C];
-    const reach = rom[base + 0x3D];
-    const aux = rom[base + 0x3E];
-    const defByte = rom[base + 0x3F];
-    const spriteDefId = defByte & 0x7F;
-    const isNpc = (aux === 0xFF);
-    const hasDrop = !isNpc && dropRate > 0;
-    const dropItemName = hasDrop
-      ? (HYD3_SPRITE_DB.itemNames[dropItemId] || `アイテム ${hex2(dropItemId)}H`)
-      : "";
-    const dropProbText = hasDrop ? `1/${dropRate} (${(100 / dropRate).toFixed(1)}%)` : "";
-    return {
-      id: mid,
-      mid,
-      jp,
-      en,
-      hp,
-      maxHp,
-      str,
-      agi,
-      atk,
-      def,
-      exp,
-      gold,
-      reach,
-      respawnDiv,
-      dropRate,
-      dropItemId,
-      dropItemName,
-      dropProbText,
-      moveMask,
-      straightSteps,
-      animParam,
-      aux,
-      flg,
-      defByte,
-      spriteDefId,
-      bulletId: HYD3_SPRITE_DB.encounterRules.enemyDefToBulletId(spriteDefId),
-      isLarge: (defByte & 0x80) !== 0,
-      isNpc,
-      isGood: (flg & 0x40) !== 0 && !isNpc,
-      isRanged: !isNpc && reach >= HYD3_SPRITE_DB.encounterRules.rangedReachThreshold,
-      ignoreWall: (flg & 0x01) !== 0,
-      noMask: (flg & 0x01) !== 0,
-      animOnStop: (flg & 0x08) !== 0,
-      stayInScreen: (flg & 0x20) !== 0,
-      noRespawn: (flg & 0x04) !== 0,
-      shortTag: HYD3_SPRITE_DB.npcShortTags[mid] || "人"
-    };
-  },
-
-  getAllMonsters(rom, profile) {
-    const out = new Array(42);
-    for (let mid = 0; mid < 42; mid++) {
-      out[mid] = this.getMasterEntry(rom, profile, mid);
-    }
-    return out;
-  },
-
-  getMapSection(rom, profile, mapId) {
-    for (let i = 0; i < 23; i++) {
-      if (mapId < rom[profile.enemyBoundTable + i]) return i;
-    }
-    return 23;
-  },
-
-  getMapEnemySlots(rom, profile, mapId) {
-    const sec = this.getMapSection(rom, profile, mapId);
-    const ids = [];
-    const entries = [];
-    for (let s = 0; s < 5; s++) {
-      const mid = rom[profile.enemyListTable + sec * 5 + s];
-      ids.push(mid);
-      if (mid !== 0xFF && mid < 42) {
-        entries.push(this.getMasterEntry(rom, profile, mid));
-      }
-    }
-    return { sec, ids, entries };
-  },
-
-  buildSpriteUsageReverseMap(rom, profile) {
-    const rules = HYD3_SPRITE_DB.encounterRules;
-    const spriteUsage = Array.from({ length: rules.enemyDefCount }, () => []);
-    const slotToMaps = Array.from({ length: 42 }, () => new Set());
-    const noSpawn = new Set(rules.noSpawnMaps);
-
-    for (let mapId = 0; mapId < 33; mapId++) {
-      if (noSpawn.has(mapId)) continue;
-      const sec = this.getMapSection(rom, profile, mapId);
-      for (let s = 0; s < 5; s++) {
-        const mid = rom[profile.enemyListTable + sec * 5 + s];
-        if (mid !== 0xFF && mid < 42) {
-          slotToMaps[mid].add(HYD3_SPRITE_DB.mapSectionLabels[sec] || `${hex2(mapId)}H`);
-        }
-      }
-    }
-
-    const monsters = this.getAllMonsters(rom, profile);
-    for (const m of monsters) {
-      const entry = { ...m, maps: Array.from(slotToMaps[m.mid]) };
-      if (m.spriteDefId < rules.enemyDefCount) {
-        spriteUsage[m.spriteDefId].push(entry);
-      }
-    }
-    return { monsters, spriteUsage };
-  },
-
-  getScreenNpcs(rom, profile, mapId, key, timeKey, opts = {}) {
-    const isFixedMap = (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
-    if (!isFixedMap) {
-      return { isFixedMap: false, isNightClosed: false, fixed: [], random: [] };
-    }
-    const { ids } = this.getMapEnemySlots(rom, profile, mapId);
-
-    if (mapId < 0x06 && timeKey === "night") {
-      if (mapId === 0x04 && key === 0x08) {
-        if (opts.castleVaultOpen) {
-          return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
-        }
-        const slot = rom[profile.nightGuardTable];
-        const posId = rom[profile.nightGuardTable + 1];
-        const mid = ids[slot];
-        const info = this.getMasterEntry(rom, profile, mid);
-        const pOff = profile.npcPosTable + posId * 4;
-        const x = rom[pOff], y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
-        return {
-          isFixedMap: true,
-          isNightClosed: false,
-          fixed: [{
-            k: 0, slot, posId, ...info,
-            x, y, col: x - 3, row: y - 3, dir, flg,
-            ignoreWall: (flg & 0x01) !== 0,
-            noMask: (flg & 0x01) !== 0,
-            stationary: (flg & 0x04) !== 0,
-            animOnStop: (flg & 0x08) !== 0,
-            stayInScreen: (flg & 0x20) !== 0,
-            hostile: (flg & 0x80) !== 0,
-            note: "夜間警備（ドラゴンの牙を渡す前 D08CH<2 のみ出現）"
-          }],
-          random: []
-        };
-      }
-      return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
-    }
-
-    let idx;
-    if (mapId >= 0x02 && mapId <= 0x06) {
-      idx = rom[profile.mapLocTable + mapId] + key - 0x59;
-    } else {
-      idx = (key >= 0x04 && key <= 0x06) ? (key - 4 + 0x30) : 0x33;
-    }
-
-    const base = HYD3_SPRITE_DB.npcEventMapBase[mapId];
-    let eventBase = null;
-    if (base !== undefined) {
-      const areaVal = (mapId === 0x11) ? ((key >= 0x04 && key <= 0x06) ? (key - 4) : 3) : key;
-      eventBase = base + areaVal * 5;
-    }
-
-    const fixed = [];
-    const random = [];
-    const entOff = profile.fixedNpcTable + idx * 10;
-    for (let k = 0; k < 5; k++) {
-      const slot = rom[entOff + k * 2];
-      const posId = rom[entOff + k * 2 + 1];
-      if (slot === 0xFF) break;
-      const mid = ids[slot];
-      if (mid === undefined || mid === 0xFF || mid >= 42) continue;
-      const info = this.getMasterEntry(rom, profile, mid);
-      const eventId = (eventBase !== null) ? (eventBase + k) : null;
-      const special = (eventId !== null && HYD3_SPRITE_DB.npcSpecialEvents[eventId]) || null;
-      if (posId === 0xFF) {
-        random.push({
-          k, slot, eventId, special, ...info,
-          flg: 0x28,
-          ignoreWall: false,
-          noMask: false,
-          animOnStop: true,
-          stayInScreen: true
-        });
-      } else {
-        const pOff = profile.npcPosTable + posId * 4;
-        let x = rom[pOff];
-        const y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
-        let note = "";
-        if (mapId === 0x04 && key === 0x08 && k === 0) {
-          if (opts.castleVaultOpen) {
-            x += 3;
-            note = "ドラゴンの牙を渡した後 (D08CH>=2) の配置（初期位置から右へ+3移動・宝物庫通行可）";
-          } else {
-            note = `ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=${x + 3}) 移動・夜間不在`;
-          }
-        } else if (flg & 0x80) {
-          note = "敵対NPC（留置所の囚人・攻撃あり）";
-        }
-        fixed.push({
-          k, slot, posId, eventId, special, ...info,
-          x, y, col: x - 3, row: y - 3, dir, flg,
-          ignoreWall: (flg & 0x01) !== 0,
-          noMask: (flg & 0x01) !== 0,
-          stationary: (flg & 0x04) !== 0,
-          animOnStop: (flg & 0x08) !== 0,
-          stayInScreen: (flg & 0x20) !== 0,
-          hostile: (flg & 0x80) !== 0,
-          note
-        });
-      }
-    }
-    return { isFixedMap: true, isNightClosed: false, fixed, random };
-  }
-};
-
 /* ---------- 4. SpriteRomResolver (バンク15テーブル自動検出・O(1)逆引きカタログ構築) ---------- */
 
 const SpriteRomResolver = {
@@ -3366,8 +3123,9 @@ class BgBankDecoder {
  * 1. 定数・全34マップレイアウト定義 (MapLayout)
  * ============================================================================ */
 
+/* === HYD3_DATA_CORE:START === */
 /* ============================================================================
- * 1.5 ROMメッセージ抽出・デコードモジュール (MessageRomResolver)
+ * 第2層: ROMゲームデータ読み取り層 (MessageRomResolver / GameDataRomResolver / EncounterResolver)
  * ============================================================================ */
 
 const MSG_HALFWIDTH_CHARS = (
@@ -3708,18 +3466,441 @@ const MessageRomResolver = {
   }
 };
 
+const GameDataRomResolver = {
+  SHOP_META: [
+    { key: "2:5",   nameSysId: 0x102, kindSysId: 0xA2, canSell: true,  dayOnly: true },
+    { key: "2:7",   nameSysId: 0x103, kindSysId: 0xA1, canSell: false, dayOnly: true,  altGimmick: "bakuretsuResell" },
+    { key: "3:7",   nameSysId: 0x108, kindSysId: 0xA1, canSell: false, dayOnly: true },
+    { key: "5:2",   nameSysId: 0x109, kindSysId: 0xA2, canSell: true,  dayOnly: true,  altGimmick: "nyajiraResell" },
+    { key: "17:10", nameSysId: 0x107, kindSysId: 0xA2, canSell: true,  dayOnly: false, altGimmick: "pochiResellBug" }
+  ],
+
+  readTextColorTable(rom) {
+    return Array.from(rom.subarray(0x103D1, 0x103D9), b => b & 0x0F);
+  },
+
+  readWeaponSpecs(rom) {
+    const bank = rom.subarray(0x12000, 0x14000);
+    let tblOff = 0x13C9;
+    const wr = findBytesSeq(bank, 0, bank.length, [0x32, 0x9B, 0xD0]);
+    if (wr > 0) {
+      for (let i = wr - 3; i >= Math.max(0, wr - 32); i--) {
+        if (bank[i] !== 0x21) continue;
+        const addr = bank[i + 1] | (bank[i + 2] << 8);
+        const off = addr - 0x4000;
+        if (off >= 0 && off + 42 <= bank.length &&
+            bank[off] <= 5 && bank[off + 1] <= 99 && bank[off + 2] <= 5 &&
+            (bank[off] > 0 || bank[off + 1] > 0)) {
+          tblOff = off;
+          break;
+        }
+      }
+    }
+    const list = [];
+    for (let i = 0; i < 14; i++) {
+      const meleeRange = bank[tblOff + i * 3];
+      const shotRange = bank[tblOff + i * 3 + 1];
+      const maxShots = bank[tblOff + i * 3 + 2];
+      const kind = (meleeRange > 0 && maxShots > 0) ? "both" : (maxShots > 0 ? "ranged" : "melee");
+      list.push({ num: i + 1, itemId: i, meleeRange, shotRange, maxShots, kind });
+    }
+    return list;
+  },
+
+  readShopTables(rom) {
+    const bank = rom.subarray(0x14000, 0x16000);
+    const shops = {};
+    for (const meta of this.SHOP_META) {
+      const sig = [0x21, meta.nameSysId & 0xFF, meta.nameSysId >> 8, 0x11];
+      const found = [];
+      let pos = 0;
+      while (pos < bank.length) {
+        const hit = findBytesSeq(bank, pos, bank.length, sig);
+        if (hit < 0) break;
+        pos = hit + 1;
+        const addr = bank[hit + 4] | (bank[hit + 5] << 8);
+        const off = addr - 0x4000;
+        if (off < 0 || off >= bank.length) continue;
+        const cnt = bank[off];
+        if (cnt === 0 || off + 1 + cnt > bank.length) continue;
+        const slotOp = bank[hit + 6];
+        const slotD = (slotOp === 0xAF) ? 0 : ((slotOp === 0x3E) ? bank[hit + 7] : 1);
+        found.push({ slotD, items: Array.from(bank.subarray(off + 1, off + 1 + cnt)) });
+      }
+      if (found.length === 0) continue;
+      const entry = { ...meta, slotD: found[0].slotD, items: found[0].items };
+      if (meta.altGimmick && found.length >= 2) entry.altItems = found[1].items;
+      shops[meta.key] = entry;
+    }
+    return shops;
+  },
+
+  readBuyLimits(rom) {
+    const bank = rom.subarray(0x14000, 0x16000);
+    let off = 0x1847;
+    const hit = findBytesSeq(bank, 0, bank.length, [0xD6, 0x1D, 0x5F, 0x16, 0x00, 0x23, 0x4E, 0x21]);
+    if (hit >= 0 && hit + 10 <= bank.length) {
+      const addr = bank[hit + 8] | (bank[hit + 9] << 8);
+      if (addr >= 0x4000 && addr - 0x4000 + 8 <= bank.length) off = addr - 0x4000;
+    }
+    return Array.from(bank.subarray(off, off + 8));
+  },
+
+  readTowerEvDestTable(rom) {
+    const bank = rom.subarray(0x1A000, 0x1C000);
+    const hit = findBytesSeq(bank, 0, bank.length, [0x3A, 0xC4, 0xD0, 0x3D, 0x3D, 0xFE, 0x05]);
+    let off = -1;
+    if (hit >= 0) {
+      for (let i = hit + 7; i < Math.min(bank.length - 3, hit + 24); i++) {
+        if (bank[i] !== 0x21) continue;
+        const addr = bank[i + 1] | (bank[i + 2] << 8);
+        if (addr >= 0x4000 && addr - 0x4000 + 12 <= bank.length) {
+          off = addr - 0x4000;
+          break;
+        }
+      }
+    }
+    if (off < 0) off = 0x12F5;
+    return Array.from({ length: 6 }, (_, i) => ({
+      mapId: bank[off + i * 2],
+      key: bank[off + i * 2 + 1]
+    }));
+  },
+
+  readNpcEventMapBase(rom) {
+    const bank = rom.subarray(0x1A000, 0x1C000);
+    const mapIds = [0x02, 0x03, 0x04, 0x05, 0x06, 0x11];
+    const hit = findBytesSeq(bank, 0, bank.length, [0x00, 0x2D, 0x5A, 0x87, 0xC3, 0xF0]);
+    const raw = (hit >= 0) ? bank.subarray(hit, hit + 6) : [0x00, 0x2D, 0x5A, 0x87, 0xC3, 0xF0];
+    const out = {};
+    mapIds.forEach((mid, i) => { out[mid] = raw[i]; });
+    return out;
+  },
+
+  buildCatalog(rom, profile, msgCatalog) {
+    const textColors = this.readTextColorTable(rom);
+    const weapons = this.readWeaponSpecs(rom);
+    const weaponByNum = new Map(weapons.map(w => [w.num, w]));
+    const shops = this.readShopTables(rom);
+    const buyLimits = this.readBuyLimits(rom);
+    const towerEvDestTable = this.readTowerEvDestTable(rom);
+    const npcEventMapBase = this.readNpcEventMapBase(rom);
+    const normJp = s => String(s || "")
+      .normalize("NFKC")
+      .replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60))
+      .replace(/\s+/g, "");
+    const itemNamesJp = Array.from({ length: 69 }, (_, i) =>
+      (msgCatalog && msgCatalog.getSysText(0x58 + i, "jp")) || `アイテム${hex2(i)}H`
+    );
+    const itemNormJp = itemNamesJp.map(normJp);
+    return {
+      textColors,
+      weapons,
+      shops,
+      buyLimits,
+      towerEvDestTable,
+      npcEventMapBase,
+      itemNamesJp,
+      getWeaponSpec: wNum => weaponByNum.get(wNum) || null,
+      getShopDef: (mapId, key) => shops[`${mapId}:${key}`] || null,
+      getItemName: (itemId, lang = "jp") =>
+        (msgCatalog && msgCatalog.getSysText(0x58 + (itemId & 0xFF), lang)) || itemNamesJp[itemId] || `アイテム${hex2(itemId)}H`,
+      findItemIdByName: name => itemNormJp.indexOf(normJp(name)),
+      findItemIdByPrefix: name => {
+        const nk = normJp(name);
+        let bestId = -1, bestLen = 0;
+        for (let i = 0; i < itemNormJp.length; i++) {
+          const cand = itemNormJp[i];
+          if (cand && nk.startsWith(cand) && cand.length > bestLen) { bestLen = cand.length; bestId = i; }
+        }
+        return bestId;
+      }
+    };
+  }
+};
+
+const EncounterResolver = {
+  RANGED_REACH_THRESHOLD: 4,
+  // ROM のバンク8マスタ先頭15Bに日本語名が入っていない NPC 9種（00H–08H）のみ英語名対訳を保持
+  NPC_JP_LABELS: Object.freeze({
+    "King": "王様", "Male": "男の人", "Shoptender": "店主",
+    "Lady": "女の人(Lady)", "Female": "女の人(Female)",
+    "Old man": "老人", "Old master": "長老",
+    "Sentinel": "衛兵", "Soldier": "兵士"
+  }),
+  _ctx: {
+    msgCatalog: null,
+    npcEventMapBase: null,
+    specialEvents: null,
+    npcShortTags: null,
+    noSpawnMaps: null,
+    mapSectionLabels: null
+  },
+
+  setContext(ctx = {}) {
+    this._ctx = { ...this._ctx, ...ctx };
+  },
+
+  formatDropInfo(entry) {
+    if (!entry || entry.isNpc || !entry.dropRate) return "";
+    const nm = entry.dropItemName || `アイテム ${hex2(entry.dropItemId)}H`;
+    const pct = (100 / entry.dropRate).toFixed(1);
+    return `${nm} (1/${entry.dropRate}・${pct}%)`;
+  },
+
+  readAsciiZ(rom, off, len) {
+    let s = "";
+    for (let i = 0; i < len; i++) {
+      const b = rom[off + i];
+      if (b === 0) break;
+      if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
+    }
+    return s.trim();
+  },
+
+  readJpZ(rom, off, len) {
+    const raw = rom.subarray(off, off + len);
+    const z = raw.indexOf(0);
+    return MessageRomResolver.decodeBytesToText(z >= 0 ? raw.subarray(0, z) : raw).trim();
+  },
+
+  getMasterEntry(rom, profile, mid, ctx = this._ctx) {
+    const base = profile.monsterMasterTable + mid * 64;
+    const romJp = this.readJpZ(rom, base, 15);
+    const en = this.readAsciiZ(rom, base + 0x0F, 15);
+    const jp = romJp || this.NPC_JP_LABELS[en] || en || `#${hex2(mid)}H`;
+    const moveMask = rom[base + 0x1E];
+    const flg = rom[base + 0x21];
+    const straightSteps = rom[base + 0x22];
+    const animParam = rom[base + 0x23];
+    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
+    const maxHp = rom[base + 0x27] | (rom[base + 0x28] << 8);
+    const str = rom[base + 0x2C];
+    const agi = rom[base + 0x2D];
+    const atk = rom[base + 0x2E];
+    const def = rom[base + 0x2F];
+    const respawnDiv = rom[base + 0x36];
+    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
+    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
+    const dropRate = rom[base + 0x3B];
+    const dropItemId = rom[base + 0x3C];
+    const reach = rom[base + 0x3D];
+    const aux = rom[base + 0x3E];
+    const defByte = rom[base + 0x3F];
+    const spriteDefId = defByte & 0x7F;
+    const isNpc = (aux === 0xFF);
+    const hasDrop = !isNpc && dropRate > 0;
+    const dropItemName = hasDrop
+      ? ((ctx && ctx.msgCatalog && ctx.msgCatalog.getSysText(0x58 + dropItemId, "jp")) || `アイテム ${hex2(dropItemId)}H`)
+      : "";
+    const dropProbText = hasDrop ? `1/${dropRate} (${(100 / dropRate).toFixed(1)}%)` : "";
+    return {
+      id: mid, mid, jp, en, hp, maxHp, str, agi, atk, def, exp, gold, reach,
+      respawnDiv, dropRate, dropItemId, dropItemName, dropProbText,
+      moveMask, straightSteps, animParam, aux, flg, defByte, spriteDefId,
+      bulletId: (spriteDefId >= 5 && spriteDefId < 30) ? (spriteDefId - 5) : null,
+      isLarge: (defByte & 0x80) !== 0,
+      isNpc,
+      isGood: (flg & 0x40) !== 0 && !isNpc,
+      isRanged: !isNpc && reach >= this.RANGED_REACH_THRESHOLD,
+      ignoreWall: (flg & 0x01) !== 0,
+      noMask: (flg & 0x01) !== 0,
+      animOnStop: (flg & 0x08) !== 0,
+      stayInScreen: (flg & 0x20) !== 0,
+      noRespawn: (flg & 0x04) !== 0,
+      shortTag: (ctx && ctx.npcShortTags && ctx.npcShortTags[mid]) || "人"
+    };
+  },
+
+  getAllMonsters(rom, profile, ctx = this._ctx) {
+    const out = new Array(42);
+    for (let mid = 0; mid < 42; mid++) out[mid] = this.getMasterEntry(rom, profile, mid, ctx);
+    return out;
+  },
+
+  getMapSection(rom, profile, mapId) {
+    for (let i = 0; i < 23; i++) {
+      if (mapId < rom[profile.enemyBoundTable + i]) return i;
+    }
+    return 23;
+  },
+
+  getMapEnemySlots(rom, profile, mapId, ctx = this._ctx) {
+    const sec = this.getMapSection(rom, profile, mapId);
+    const ids = [];
+    const entries = [];
+    for (let s = 0; s < 5; s++) {
+      const mid = rom[profile.enemyListTable + sec * 5 + s];
+      ids.push(mid);
+      if (mid !== 0xFF && mid < 42) entries.push(this.getMasterEntry(rom, profile, mid, ctx));
+    }
+    return { sec, ids, entries };
+  },
+
+  buildSpriteUsageReverseMap(rom, profile, opts = {}) {
+    const ctx = { ...this._ctx, ...opts };
+    const spriteUsage = Array.from({ length: 30 }, () => []);
+    const slotToMaps = Array.from({ length: 42 }, () => new Set());
+    const noSpawn = new Set(ctx.noSpawnMaps || []);
+    const secLabels = ctx.mapSectionLabels || [];
+
+    for (let mapId = 0; mapId < 33; mapId++) {
+      if (noSpawn.has(mapId)) continue;
+      const sec = this.getMapSection(rom, profile, mapId);
+      for (let s = 0; s < 5; s++) {
+        const mid = rom[profile.enemyListTable + sec * 5 + s];
+        if (mid !== 0xFF && mid < 42) slotToMaps[mid].add(secLabels[sec] || `${hex2(mapId)}H`);
+      }
+    }
+
+    const monsters = this.getAllMonsters(rom, profile, ctx);
+    for (const m of monsters) {
+      const entry = { ...m, maps: Array.from(slotToMaps[m.mid]) };
+      if (m.spriteDefId < 30) spriteUsage[m.spriteDefId].push(entry);
+    }
+    return { monsters, spriteUsage };
+  },
+
+  getScreenNpcs(rom, profile, mapId, key, timeKey, opts = {}) {
+    const isFixedMap = (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
+    if (!isFixedMap) return { isFixedMap: false, isNightClosed: false, fixed: [], random: [] };
+    const ctx = this._ctx;
+    const { ids } = this.getMapEnemySlots(rom, profile, mapId, ctx);
+
+    if (mapId < 0x06 && timeKey === "night") {
+      if (mapId === 0x04 && key === 0x08) {
+        if (opts.castleVaultOpen) return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+        const slot = rom[profile.nightGuardTable];
+        const posId = rom[profile.nightGuardTable + 1];
+        const info = this.getMasterEntry(rom, profile, ids[slot], ctx);
+        const pOff = profile.npcPosTable + posId * 4;
+        const x = rom[pOff], y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        return {
+          isFixedMap: true, isNightClosed: false, random: [],
+          fixed: [{
+            k: 0, slot, posId, ...info, x, y, col: x - 3, row: y - 3, dir, flg,
+            ignoreWall: (flg & 0x01) !== 0, noMask: (flg & 0x01) !== 0,
+            stationary: (flg & 0x04) !== 0, animOnStop: (flg & 0x08) !== 0,
+            stayInScreen: (flg & 0x20) !== 0, hostile: (flg & 0x80) !== 0,
+            note: "夜間警備（ドラゴンの牙を渡す前 D08CH<2 のみ出現）"
+          }]
+        };
+      }
+      return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+    }
+
+    const idx = (mapId >= 0x02 && mapId <= 0x06)
+      ? (rom[profile.mapLocTable + mapId] + key - 0x59)
+      : ((key >= 0x04 && key <= 0x06) ? (key - 4 + 0x30) : 0x33);
+    const evBaseTbl = opts.npcEventMapBase || (ctx && ctx.npcEventMapBase) || {};
+    const spEvMap = opts.specialEvents || (ctx && ctx.specialEvents) || {};
+    const base = evBaseTbl[mapId];
+    let eventBase = null;
+    if (base !== undefined) {
+      const areaVal = (mapId === 0x11) ? ((key >= 0x04 && key <= 0x06) ? (key - 4) : 3) : key;
+      eventBase = base + areaVal * 5;
+    }
+
+    const fixed = [];
+    const random = [];
+    const entOff = profile.fixedNpcTable + idx * 10;
+    for (let k = 0; k < 5; k++) {
+      const slot = rom[entOff + k * 2];
+      const posId = rom[entOff + k * 2 + 1];
+      if (slot === 0xFF) break;
+      const mid = ids[slot];
+      if (mid === undefined || mid === 0xFF || mid >= 42) continue;
+      const info = this.getMasterEntry(rom, profile, mid, ctx);
+      const eventId = (eventBase !== null) ? (eventBase + k) : null;
+      const special = (eventId !== null && spEvMap[eventId]) || null;
+      if (posId === 0xFF) {
+        random.push({ k, slot, eventId, special, ...info, flg: 0x28, ignoreWall: false, noMask: false, animOnStop: true, stayInScreen: true });
+      } else {
+        const pOff = profile.npcPosTable + posId * 4;
+        let x = rom[pOff];
+        const y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        let note = "";
+        if (mapId === 0x04 && key === 0x08 && k === 0) {
+          if (opts.castleVaultOpen) {
+            x += 3;
+            note = "ドラゴンの牙を渡した後 (D08CH>=2) の配置（初期位置から右へ+3移動・宝物庫通行可）";
+          } else {
+            note = `ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=${x + 3}) 移動・夜間不在`;
+          }
+        } else if (flg & 0x80) {
+          note = "敵対NPC（留置所の囚人・攻撃あり）";
+        }
+        fixed.push({
+          k, slot, posId, eventId, special, ...info, x, y, col: x - 3, row: y - 3, dir, flg,
+          ignoreWall: (flg & 0x01) !== 0, noMask: (flg & 0x01) !== 0,
+          stationary: (flg & 0x04) !== 0, animOnStop: (flg & 0x08) !== 0,
+          stayInScreen: (flg & 0x20) !== 0, hostile: (flg & 0x80) !== 0, note
+        });
+      }
+    }
+    return { isFixedMap: true, isNightClosed: false, fixed, random };
+  }
+};
+/* === HYD3_DATA_CORE:END === */
+
+/* ============================================================================
+ * 第3層: マップビューアー固有メタデータ (MAP_GAME_META)
+ * ============================================================================ */
+
+const MAP_GAME_META = Object.freeze({
+  noSpawnMaps: [0x10, 0x12, 0x13],
+  spaceSuitSpawnMaps: [0x17, 0x18],
+  npcShortTags: { 0x00: "王", 0x01: "男", 0x02: "店", 0x03: "女", 0x04: "女", 0x05: "老", 0x06: "長", 0x07: "衛", 0x08: "兵" },
+  mapSectionLabels: [
+    "00H: 地上", "01H: 異次元", "02H: 森の街", "03H: 地下の街", "04H: 水のお城",
+    "05H: 幻想の街", "06H: 天空のお城", "07H–08H: ハーベルの塔 1–2F",
+    "09H–0CH: ハーベルの塔 3–6F", "0DH–0FH: ハーベルの塔 7–196F",
+    "10H–13H: ハーベルの塔 197–200F / 天空の街",
+    "14H: 慰霊の洞窟", "15H: 禁断の洞窟 B1F", "16H: 禁断の洞窟 B2F",
+    "17H: 宇宙空間", "18H: 宇宙船", "19H: 失われた宮殿 1F",
+    "1AH: 失われた宮殿 2F", "1BH: 失われた宮殿 3F",
+    "1CH: 時のとびら B1F", "1DH: 時のとびら B2F", "1EH: 時のとびら B3F",
+    "1FH: 時のとびら B4F", "20H: 時のとびら B5F"
+  ],
+  npcSpecialEvents: {
+    0x5A: {
+      tag: "イベント", badge: "王", title: "王様（ドラゴンの牙イベント）",
+      shortNote: "ドラゴンの牙イベント",
+      detail: "マッドドラゴン撃破後(D08CH=1)にドラゴンの牙を渡すと宝物庫(08H)が開放される(D08CH=2)"
+    },
+    0x69: {
+      tag: "台詞変化", badge: "話", title: "暗証カード紛失の女性（台詞変化）",
+      shortNote: "暗証カードで台詞変化",
+      detail: "暗証カード入手前(0069H)は応接室のヒント、入手後(D08DH≠0)は台詞が変化(0134H)"
+    },
+    0xC2: {
+      tag: "アイテム", badge: "貰", title: "出口のお守りをくれる男",
+      shortNote: "出口のお守り入手",
+      detail: "バラリスの像入手済(D08FH≠0)かつ未受取(D090H=0)のとき話しかけると「出口のお守り」を入手（昼・朝夕のみ出現）"
+    },
+    0xDC: {
+      tag: "アイテム", badge: "貰", title: "薬草をくれるNPC",
+      shortNote: "薬草入手",
+      detail: "話しかけて「はい」を選ぶと「薬草」(MP+20)を何度でも入手できる（上限10個 / 隣のk=1は通常会話のみ）"
+    },
+    0xF1: {
+      tag: "台詞変化", badge: "話", title: "176階・雲の石のヒント（台詞変化）",
+      shortNote: "雲の石使用中で台詞変化",
+      detail: "「はい」選択時、雲の石使用中(D08EH≠0)と未使用時で返答が変化(0135H/0136H)"
+    }
+  }
+});
+
 const RomFontRenderer = {
   DESCENDERS: new Set([0x67, 0x6A, 0x70, 0x71, 0x79, 0x2C]),
-  MSX1_COLS: [0x0D, 0x04, 0x08, 0x01, 0x02, 0x07, 0x0A, 0x0F],
 
   getColorContext() {
     const isMsx2 = (state.profile && state.profile.version === "MSX2");
     const pal = isMsx2
       ? state.tilesetCache.getPalette(state.profile.gfxBaseBank, "day")
       : SpriteCodec.getRawMsx1Palette(state.msx1PalMode);
-    const tbl = isMsx2
-      ? Array.from(state.rom.subarray(0x103D1, 0x103D9), b => b & 0x0F)
-      : this.MSX1_COLS;
+    const tbl = (state.gameData && state.gameData.textColors)
+      || Array.from(state.rom.subarray(0x103D1, 0x103D9), b => b & 0x0F);
     const curGfxBank = state.tilesetCache.getGfxBank(state.mapId);
     const sprPal = state.tilesetCache.getSpritePalette(curGfxBank, state.timeKey);
     const sprPalKey = state.tilesetCache.getSpritePalKey(curGfxBank, state.timeKey);
@@ -4232,30 +4413,17 @@ const GameMsgWindow = {
 };
 
 const GameMsgScenarios = {
-  SHOP_DEFS: {
-    "2:5":   { nameSysId: 0x102, kindSysId: 0xA2, canSell: true,  dayOnly: true,  slotD: 1, items: [0x19, 0x1A, 0x1D, 0x1E, 0x1F, 0x21, 0x2B, 0x2C, 0x2D] },
-    "2:7":   { nameSysId: 0x103, kindSysId: 0xA1, canSell: false, dayOnly: true,  slotD: 0,
-               items: [0x00, 0x01, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x14, 0x15],
-               altGimmick: "bakuretsuResell",
-               altItems: [0x00, 0x01, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x13, 0x14, 0x15] },
-    "3:7":   { nameSysId: 0x108, kindSysId: 0xA1, canSell: false, dayOnly: true,  slotD: 1, items: [0x02, 0x03, 0x08, 0x09, 0x10, 0x16, 0x1B, 0x1D, 0x20, 0x28, 0x2B, 0x2D] },
-    "5:2":   { nameSysId: 0x109, kindSysId: 0xA2, canSell: true,  dayOnly: true,  slotD: 0,
-               items: [0x11, 0x17, 0x1B, 0x1E, 0x1F, 0x21, 0x24, 0x29, 0x2B, 0x2E, 0x44],
-               altGimmick: "nyajiraResell",
-               altItems: [0x11, 0x17, 0x18, 0x1B, 0x1E, 0x1F, 0x21, 0x24, 0x29, 0x2B, 0x2E, 0x44] },
-    "17:10": { nameSysId: 0x107, kindSysId: 0xA2, canSell: true,  dayOnly: false, slotD: 1,
-               items: [0x0E, 0x0F, 0x1D, 0x1E, 0x20, 0x23, 0x26, 0x27, 0x2B, 0x2E],
-               altGimmick: "pochiResellBug",
-               altItems: [0x11, 0x17, 0x18, 0x1B, 0x1E, 0x1F, 0x21, 0x24, 0x29, 0x2B, 0x2E, 0x44] }
-  },
   INN_DEFS: {
     "2:2":  { nameSysId: 0x105, slotD: 1 },
     "3:0":  { nameSysId: 0x029, slotD: 1 },
     "5:1":  { nameSysId: 0x02A, slotD: 0 },
     "17:1": { nameSysId: 0x106, slotD: 0 }
   },
-  BUY_LIMITS: [0x0E, 0x09, 0x09, 0x06, 0x02, 0x00, 0x00, 0x04],
   DUMMY_SELL_ITEMS: [0x00, 0x01, 0x02, 0x0E, 0x14, 0x19, 0x1D, 0x1F, 0x2B, 0x2D],
+
+  getShopDef(mapId, key) {
+    return (state.gameData && state.gameData.getShopDef(mapId, key)) || null;
+  },
 
   _makeFacHeader(kindSysId, nameSysId, slotD, optExtraTexts = [], opts = {}) {
     const texts = [
@@ -4768,15 +4936,6 @@ const GameMsgScenarios = {
     });
   },
 
-  TOWER_EV_DEST_TABLE: [
-    { mapId: 0x08, key: 0x04 },
-    { mapId: 0x09, key: 0x03 },
-    { mapId: 0x0A, key: 0x01 },
-    { mapId: 0x0B, key: 0x00 },
-    { mapId: 0x0C, key: 0x02 },
-    { mapId: 0x0E, key: 0xFF }
-  ],
-
   openTowerEv(mapId, key) {
     if (!state.msgCatalog) return;
     const fixedFloors = { 0x08: 2, 0x09: 3, 0x0A: 4, 0x0B: 5, 0x0C: 6 };
@@ -4805,7 +4964,9 @@ const GameMsgScenarios = {
     };
     const commitMove = () => {
       const idx = Math.min(5, Math.max(0, selFloor - 2));
-      const ent = this.TOWER_EV_DEST_TABLE[idx];
+      const tbl = state.gameData && state.gameData.towerEvDestTable;
+      const ent = tbl && tbl[idx];
+      if (!ent) return;
       const destKey = (ent.key === 0xFF) ? ((selFloor & 1) ? 0x00 : 0x01) : ent.key;
       const jump = {
         mapId: ent.mapId,
@@ -4985,7 +5146,7 @@ const GameMsgScenarios = {
             {
               title: () => `${innName()} (起床・7:00 昼)`,
               layers: [...bgLayers, guideLayer, sleepLayer, wakeLayer],
-              onEnter: () => { if (state.timeKey !== "day") setTimeKey("day"); }
+              onEnter: () => { if (state.timeKey !== "day") MapNavCtrl.setTimeKey("day"); }
             },
             { title: () => `${innName()} (所持金不足 545FH)`, layers: [...bgLayers, noMoneyLayer] }
           ]
@@ -5111,7 +5272,7 @@ const GameMsgScenarios = {
   },
 
   openShop(mapId, key) {
-    const shop = this.SHOP_DEFS[`${mapId}:${key}`];
+    const shop = this.getShopDef(mapId, key);
     if (!shop || !state.msgCatalog) return;
     const shopName = () => state.msgCatalog.getSysText(shop.nameSysId);
     if (shop.dayOnly && state.timeKey === "night") {
@@ -5239,7 +5400,8 @@ const GameMsgScenarios = {
                 }]
               });
               if (itemId >= 0x1D && itemId <= 0x24) {
-                const limit = this.BUY_LIMITS[itemId - 0x1D];
+                const limits = (state.gameData && state.gameData.buyLimits) || [];
+                const limit = limits[itemId - 0x1D] ?? 0;
                 pages.push({
                   title: () => `${shopName()} (${nm()} / 所持上限超過: >${limit}個)`,
                   layers: [...listBase, {
@@ -5301,7 +5463,7 @@ const GameMsgScenarios = {
     wizard() { this.openWizardHouse(); return true; },
     number13() { this.openNumber13(); return true; },
     shop(_ma, _annot, mapId, key) {
-      if (!this.SHOP_DEFS[`${mapId}:${key}`]) return false;
+      if (!this.getShopDef(mapId, key)) return false;
       this.openShop(mapId, key);
       return true;
     },
@@ -6029,7 +6191,7 @@ const SHORT_VARIANT_LABELS = Object.freeze({
 });
 
 function formatDropInfo(entry) {
-  return HYD3_SPRITE_DB.formatDropInfo(entry);
+  return EncounterResolver.formatDropInfo(entry);
 }
 
 const TRAP_NAMES = {
@@ -6186,18 +6348,6 @@ const CollisionUtil = {
   }
 };
 
-function getVisibleLoopPlacements(loopPlsByKey, key, col, row, hCells) {
-  const loops = loopPlsByKey && loopPlsByKey.get(key);
-  if (!loops || loops.length === 0) return [];
-  const footLr = Math.min(21, row + hCells - 1);
-  const out = [];
-  for (const lp of loops) {
-    if (lp.cellMask && !lp.cellMask[footLr * 22 + col]) continue;
-    out.push(lp);
-  }
-  return out;
-}
-
 function createWorldActor(base, pl, col, row, opts = {}) {
   const entityKind = opts.entityKind || "enemy";
   const hCells = opts.hCells ?? ((entityKind === "enemy" && base.isLarge) ? 3 : 2);
@@ -6294,7 +6444,7 @@ const ScreenEntityPlacer = {
 
   canSpawnEnemies(mapId, key) {
     if (this.isFixedNpcMap(mapId, key)) return false;
-    if (HYD3_SPRITE_DB.encounterRules.noSpawnMaps.includes(mapId) || mapId === 0x11) return false;
+    if (MAP_GAME_META.noSpawnMaps.includes(mapId) || mapId === 0x11) return false;
     if (mapId === 0x14 && key === 0x0C) return false;
     if (mapId === 0x21) return false;
     return true;
@@ -6485,7 +6635,7 @@ const ScreenEntityPlacer = {
       const pool = entries.filter(e => !e.isNpc);
       enemyPool = pool;
       if (pool.length > 0) {
-        const spaceSuitOnly = HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(mapId);
+        const spaceSuitOnly = MAP_GAME_META.spaceSuitSpawnMaps.includes(mapId);
         for (let pi = 0; pi < mainPls.length; pi++) {
           const pl = mainPls[pi];
           if (!this.canSpawnEnemies(mapId, pl.key)) continue;
@@ -6579,7 +6729,7 @@ function fmtChestDetail(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "
 
 function mkChest(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "", opts = null) {
   const isEmpty = (itemName === "空箱") || !!(opts && opts.forceEmpty);
-  const chestItemId = isEmpty ? -1 : HYD3_SPRITE_DB.itemNames.indexOf(itemName);
+  const chestItemId = isEmpty ? -1 : (state.gameData ? state.gameData.findItemIdByName(itemName) : -1);
   const chestTrapId = trapId || 0;
   return {
     category: "chest",
@@ -6593,14 +6743,7 @@ function mkChest(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "", opts
 }
 
 function mkPickup(itemName, flagAddr = "", extra = "", altItemId = -1) {
-  let pickupItemId = -1;
-  let bestLen = 0;
-  HYD3_SPRITE_DB.itemNames.forEach((nm, idx) => {
-    if (itemName.startsWith(nm) && nm.length > bestLen) {
-      bestLen = nm.length;
-      pickupItemId = idx;
-    }
-  });
+  const pickupItemId = state.gameData ? state.gameData.findItemIdByPrefix(itemName) : -1;
   return {
     category: "chest",
     badge: "拾",
@@ -8178,7 +8321,7 @@ const MapCache = {
   // scope: "all"=ROM切替時全消去 / "entities"=キャラ配置のみ / "visual"=描画キャッシュのみ
   clear(scope = "all", opts = {}) {
     if (scope === "entities") {
-      if (!opts.keepPersist) this.worldNightLeaving = null;
+      this.worldNightLeaving = null;
       this.entity.clear();
       if (!opts.keepPersist) this.clearEntityPersist();
       this.singleForceWarp = false;
@@ -8894,6 +9037,7 @@ const state = {
   spriteCache: null,
   spriteCatalog: null,
   msgCatalog: null,
+  gameData: null,
   fileName: "",
 
   mapId: DEFAULT_START.mapId,
@@ -9192,39 +9336,6 @@ function getEffectiveNpcTimeKey() {
 
 function hasPendingSingleNpcTimeChange() {
   return SingleSim.isActive() && SingleSim.isNpcNightMismatch();
-}
-
-function setLangMode(nextLang) {
-  if (nextLang !== "jp" && nextLang !== "en") return;
-  if (state.langMode === nextLang) return;
-  state.langMode = nextLang;
-  MapNavCtrl.syncControls();
-  if (state.rom) {
-    SidePanelUI.renderCellInfo();
-    MapCache.uiSig.annotRender = "";
-    AnnotListUI.renderAreaAnnotationList(false);
-    if (GameMsgWindow.isOpen()) GameMsgWindow.render();
-  }
-}
-
-function setTimeKey(nextTimeKey) {
-  if (state.timeKey === nextTimeKey) return;
-  const prevTimeKey = state.timeKey;
-  state.timeKey = nextTimeKey;
-  if (prevTimeKey !== "night" && nextTimeKey === "night") {
-    if (SingleSim.isActive()) SingleSim.triggerNightTransition();
-    else WorldSim.applyWorldNightTransition();
-  } else if (prevTimeKey === "night" && nextTimeKey !== "night") {
-    if (SingleSim.isActive()) {
-      SingleSim.restoreFromNightToDay();
-      if (MapCache.worldNightLeaving) WorldSim.restoreWorldNightActors();
-    } else if (MapCache.worldNightLeaving) {
-      WorldSim.restoreWorldNightActors();
-    } else {
-      WorldSim.prepareWorldNightToDayRestore();
-    }
-  }
-  MapNavCtrl.syncAndRender();
 }
 
 const MapGeo = {
@@ -11246,6 +11357,7 @@ const ActorSimUtil = {
         sl.nightDismissed = false;
         return true;
       }
+      if (actor) actor.nightTriggered = false;
       sl.active = false;
       sl.nightDismissed = false;
       if (opts.onDeactivateFixed) opts.onDeactivateFixed(sl);
@@ -11262,6 +11374,7 @@ const ActorSimUtil = {
       return false;
     }
     if (!sl.nightDismissed) return false;
+    if (actor) actor.nightTriggered = false;
     sl.nightDismissed = false;
     sl.pendingNightRestore = { isFixed: false, blinkMs };
     return true;
@@ -11456,6 +11569,65 @@ const ActorSimUtil = {
     if (hitL && hitD && nb.DL !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.DL), col + 20, row - 20, pl)) return true;
     if (hitR && hitD && nb.DR !== null && emitWithLoops(ctx.mainPlsByKey.get(nb.DR), col - 20, row - 20, pl)) return true;
     return false;
+  },
+
+  pickRespawnMonster(pool, opts = {}) {
+    if (!pool || pool.length === 0) return null;
+    const allowNoRespawn = !!opts.allowNoRespawn;
+    const start = Math.floor(Math.random() * pool.length);
+    for (let t = 0; t < pool.length; t++) {
+      const m = pool[(start + t) % pool.length];
+      if (!allowNoRespawn && m.noRespawn) continue;
+      const rawDiv = m.respawnDiv;
+      const div = (allowNoRespawn && m.noRespawn && rawDiv <= 1)
+        ? 64
+        : (rawDiv > 0 ? rawDiv : 256);
+      if (Math.floor(Math.random() * div) === 0) return m;
+    }
+    return null;
+  },
+
+  shouldNpcRespawn(wa, slot = null) {
+    if (slot && slot.respawnNow) return true;
+    const div = (wa && wa.respawnDiv >= 60) ? wa.respawnDiv : 120;
+    return Math.floor(Math.random() * div) === 0;
+  },
+
+  shuffleArrayInPlace(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  },
+
+  collectPlayerWorldRects(worldGeo) {
+    const rects = [];
+    if (state.playerMode === "none" || !state.selectedCell || !worldGeo) return rects;
+    const s = state.selectedCell;
+    for (const p of worldGeo.placements) {
+      if (p.key !== s.key || p.isLoop) continue;
+      if (p.cellMask && !(p.cellMask[(s.row + 1) * 22 + s.col] || p.cellMask[(s.row + 1) * 22 + s.col + 1])) continue;
+      rects.push({ x0: p.cellX + s.col, y0: p.cellY + s.row, x1: p.cellX + s.col + 1, y1: p.cellY + s.row + 1 });
+    }
+    return rects;
+  },
+
+  searchShuffledEdges(edgeSpecs, testFn) {
+    const order = this.shuffleArrayInPlace(edgeSpecs.map((_, i) => i));
+    for (const idx of order) {
+      const sp = edgeSpecs[idx];
+      const len = sp.end - sp.start + 1;
+      if (len <= 0) continue;
+      const coords = this.shuffleArrayInPlace(Array.from({ length: len }, (_, i) => sp.start + i));
+      for (const v of coords) {
+        const hit = testFn(sp, v);
+        if (hit) return hit;
+      }
+    }
+    return null;
   },
 
   applyCastleVaultGuardSync(timeKey, hasOld, handlers) {
@@ -11728,7 +11900,7 @@ const WorldSim = {
       uid,
       extra: {
         slot: slotIdx,
-        spaceSuitOnly: kind === "enemy" && HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(state.mapId)
+        spaceSuitOnly: kind === "enemy" && MAP_GAME_META.spaceSuitSpawnMaps.includes(state.mapId)
       }
     }));
   },
@@ -11936,9 +12108,102 @@ const WorldSim = {
     return true;
   },
 
+  clearNightLeavingCache() {
+    const info = MapCache.worldNightLeaving;
+    MapCache.worldNightLeaving = null;
+    if (info && info.entities) {
+      info.entities._nightLeaving = false;
+      for (const [ck, val] of MapCache.entity.entries()) {
+        if (val === info.entities) MapCache.entity.delete(ck);
+      }
+    }
+    MapCache.clearEntityPersist();
+    let cleared = false;
+    for (const uid of Array.from(state.defeatedActors)) {
+      if (uid.startsWith("fixed:") || uid.startsWith("rand:")) {
+        state.defeatedActors.delete(uid);
+        cleared = true;
+      }
+    }
+    if (cleared) state.defeatedVersion++;
+  },
+
+  purgeOffscreenNightNpcsForSingleFixed(keepKey, entitiesOpt = null) {
+    if (!state.rom || !isNightNpcMap(state.mapId) || state.npcMode === "none") return false;
+    if (state.timeKey !== "night") return false;
+    if (!SingleSim.nightLeaving && !WorldSim.isWorldNightLeavingActive() && !(entitiesOpt && entitiesOpt._nightLeaving)) {
+      WorldSim.clearNightLeavingCache();
+      return false;
+    }
+    const prevEnt = entitiesOpt || (WorldSim.isWorldNightLeavingActive() ? MapCache.worldNightLeaving.entities : null);
+    MapCache.worldNightLeaving = {
+      mapId: state.mapId,
+      variantIdx: state.variantIdx,
+      spawnSeed: state.spawnSeed,
+      npcMode: state.npcMode,
+      entities: prevEnt
+    };
+    const entities = prevEnt || WorldSim.getWorldEntitiesCached();
+    MapCache.worldNightLeaving.entities = entities;
+    entities._nightLeaving = true;
+
+    let changed = false;
+    for (const sl of [...entities.npcFixedSlots, ...entities.npcRandomSlots]) {
+      if (sl.key === keepKey && sl.wa && sl.wa.homeKey === keepKey) continue;
+      if (sl.pendingNightRestore) {
+        sl.pendingNightRestore = null;
+        sl.nightDismissed = true;
+        changed = true;
+      }
+      if (!sl.active || !sl.wa) {
+        if (!sl.nightDismissed) { sl.nightDismissed = true; changed = true; }
+        continue;
+      }
+      const wa = sl.wa;
+      if (ActorSimUtil.isNightPersistentNpc(wa, state.mapId, sl.key)) continue;
+      sl.active = false;
+      sl.nightDismissed = true;
+      ActorSimUtil.clearActorRuntimeState(wa);
+      state.defeatedActors.add(sl.uid);
+      changed = true;
+    }
+    if (changed) {
+      state.defeatedVersion++;
+      state.actorMoveVersion++;
+    }
+    return changed;
+  },
+
+  purgeOutOfOriginNightNpcs(entitiesOpt = null) {
+    if (!state.rom || !isNightNpcMap(state.mapId) || state.timeKey !== "night") return false;
+    if (MapGeo.isSingleCenterWindowMode() || SingleSim.isActive()) return false;
+    if (!WorldSim.isWorldNightLeavingActive()) return false;
+    const entities = entitiesOpt || MapCache.worldNightLeaving.entities || WorldSim.getWorldEntitiesCached();
+    if (!entities) return false;
+    let changed = false;
+    for (const sl of [...entities.npcFixedSlots, ...entities.npcRandomSlots]) {
+      if (!sl.active || !sl.wa) continue;
+      if (state.defeatedActors.has(sl.uid) || state.dyingActors.has(sl.uid)) continue;
+      const wa = sl.wa;
+      if (!wa.nightTriggered || ActorSimUtil.isNightPersistentNpc(wa, state.mapId, sl.key)) continue;
+      if (wa.homeKey !== sl.key) {
+        sl.active = false;
+        sl.nightDismissed = true;
+        ActorSimUtil.clearActorRuntimeState(wa);
+        state.defeatedActors.add(sl.uid);
+        changed = true;
+      }
+    }
+    if (changed) {
+      state.defeatedVersion++;
+      state.actorMoveVersion++;
+    }
+    return changed;
+  },
+
   purgeOffscreenNightNpcsInSingleWindow(geo, vis, entitiesOpt = null) {
     if (!state.rom || !geo || !vis || !MapGeo.isSingleCenterWindowMode() || !isNightNpcMap(state.mapId)) return false;
-    if (state.timeKey !== "night" && !WorldSim.isWorldNightLeavingActive()) return false;
+    if (state.timeKey !== "night") return false;
     const entities = entitiesOpt || WorldSim.getWorldEntitiesCached();
     let changed = false;
     for (const sl of [...entities.npcFixedSlots, ...entities.npcRandomSlots]) {
@@ -12646,13 +12911,13 @@ const WorldSim = {
         }
       }
 
-      // 0.5 全体表示の 20時帰宅中 NPC: 囲い等でエリア外へ出られない場合もタイマーで消滅（画面単位+中央維持は画面外即時消去のためタイマー不要）
+      // 0.5 全体表示の 20時帰宅中 NPC: 発生エリア外へ出ている場合、および囲い等でエリア外へ出られない場合のタイマー消滅
       if (!MapGeo.isSingleCenterWindowMode() && wa.isNpc && wa.nightTriggered && !wa.stationary) {
+        const sl = slotsByUid && slotsByUid.get(wa.uid);
         wa.nightStuckMs = (wa.nightStuckMs || 0) + TIMER.actorStepMs;
-        if (wa.nightStuckMs >= TIMER.nightNpcDespawnMs) {
-          paintOcc(wa, -1);
+        if ((sl && wa.homeKey !== sl.key) || wa.nightStuckMs >= TIMER.nightNpcDespawnMs) {
+          paintOcc(wa, -1, i);
           ActorSimUtil.clearActorRuntimeState(wa);
-          const sl = slotsByUid && slotsByUid.get(wa.uid);
           if (sl) { sl.active = false; sl.nightDismissed = true; }
           state.defeatedActors.add(wa.uid);
           state.defeatedVersion++;
@@ -12736,7 +13001,7 @@ const WorldSim = {
 
   findEdgeSpotOnPl(pl, worldPl, scr, hCells, ignoreWall, activeRects, playerWorldRects, playerRenderRect, excludeZone = null) {
     const maxRow = 22 - hCells;
-    return searchShuffledEdges([
+    return ActorSimUtil.searchShuffledEdges([
       { isH: true,  fixed: 0,      start: 0, end: 20,     dir: 0x02 },
       { isH: true,  fixed: maxRow, start: 0, end: 20,     dir: 0x01 },
       { isH: false, fixed: 0,      start: 0, end: maxRow, dir: 0x08 },
@@ -12799,7 +13064,7 @@ const WorldSim = {
     const maxGx = zone.gx1 - 1;
     const maxGy = zone.gy1 - hCells + 1;
     if (maxGx < zone.gx0 || maxGy < zone.gy0) return null;
-    return searchShuffledEdges([
+    return ActorSimUtil.searchShuffledEdges([
       { isH: true,  fixed: zone.gy0, start: zone.gx0, end: maxGx, dir: 0x02 },
       { isH: true,  fixed: maxGy,    start: zone.gx0, end: maxGx, dir: 0x01 },
       { isH: false, fixed: zone.gx0, start: zone.gy0, end: maxGy, dir: 0x08 },
@@ -12826,7 +13091,7 @@ const WorldSim = {
       uid: slot.uid,
       extra: {
         slot: slot.slotIdx,
-        spaceSuitOnly: HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(state.mapId)
+        spaceSuitOnly: MAP_GAME_META.spaceSuitSpawnMaps.includes(state.mapId)
       }
     });
     if (slot.wa) {
@@ -12989,7 +13254,7 @@ const WorldSim = {
     };
 
     // 2. 表示窓の4辺のうち最も近い辺へ寄せ、画面内方向へ向けて進入させる
-    const edges = shuffleArrayInPlace([
+    const edges = ActorSimUtil.shuffleArrayInPlace([
       { outGx: insideSpot.gx, outGy: visMinGy - hCells, inGx: insideSpot.gx, inGy: visMinGy,          dir: 0x02, dist: insideSpot.gy - visMinGy },
       { outGx: insideSpot.gx, outGy: visMaxGy,          inGx: insideSpot.gx, inGy: visMaxGy - hCells, dir: 0x01, dist: (visMaxGy - hCells) - insideSpot.gy },
       { outGx: visMinGx - 2,  outGy: insideSpot.gy,     inGx: visMinGx,      inGy: insideSpot.gy,     dir: 0x08, dist: insideSpot.gx - visMinGx },
@@ -13107,7 +13372,7 @@ const WorldSim = {
         }
 
         if (useZoneEdge) {
-          const m = pickRespawnMonster(enemyPool, { allowNoRespawn: false });
+          const m = ActorSimUtil.pickRespawnMonster(enemyPool, { allowNoRespawn: false });
           if (!m) continue;
           const spot = WorldSim.findZoneInnerEdgeSpot(ctx, zone, m.isLarge ? 3 : 2, m.ignoreWall, slot.key);
           if (!spot) continue;
@@ -13118,7 +13383,7 @@ const WorldSim = {
           respawnedAny = true;
         } else {
           if (Math.random() >= 0.5) continue;
-          const m = pickRespawnMonster(enemyPool, { allowNoRespawn: !slot.noFixedRespawn });
+          const m = ActorSimUtil.pickRespawnMonster(enemyPool, { allowNoRespawn: !slot.noFixedRespawn });
           if (!m) continue;
           const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
           const spot = WorldSim.findAnySpotOnPl(rep.pl, slot.pl, scr, m.isLarge ? 3 : 2, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect, 12, zone);
@@ -13140,7 +13405,7 @@ const WorldSim = {
         const zInfo = zoneKeyInfo.get(slot.key) || null;
         const useZoneEdge = !!(zInfo && (zInfo.fullCover || Math.random() < zInfo.ratio));
         if (!slot.respawnNow && !useZoneEdge && Math.random() >= 0.5) continue;
-        if (!shouldNpcRespawn(slot.wa, slot)) continue;
+        if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
         const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
         const spot = useZoneEdge
           ? WorldSim.findZoneInnerEdgeSpot(ctx, zone, 2, false, slot.key)
@@ -13161,7 +13426,7 @@ const WorldSim = {
         if (!rep) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
         if (!slot.respawnNow && !zoneKeyInfo.has(slot.key) && Math.random() >= 0.5) continue;
-        if (!shouldNpcRespawn(slot.wa, slot)) continue;
+        if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
         if (!WorldSim.canRespawnFixedNpcAt(slot, rep.pl, activeRects, playerWorldRects, playerRenderRect)) continue;
         const wa = WorldSim.commitRespawnFixedNpc(slot, TIMER.spawnBlinkMultiMs, nowTs);
         if (wa) {
@@ -13191,7 +13456,7 @@ const WorldSim = {
         if (winEnemyCount >= 5) break;
         if (!slot.initialPlaced || slot.active || !visKeys.has(slot.key)) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        const m = pickRespawnMonster(enemyPool);
+        const m = ActorSimUtil.pickRespawnMonster(enemyPool);
         if (!m) continue;
         const spot = pickWinOutsideSpot(m.isLarge ? 3 : 2, m.ignoreWall, slot.key, false);
         if (!spot) continue;
@@ -13209,7 +13474,7 @@ const WorldSim = {
       for (const slot of npcRandomSlots) {
         if (slot.active || slot.pendingNightRestore || !visKeys.has(slot.key)) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        if (!shouldNpcRespawn(slot.wa, slot)) continue;
+        if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
         const spot = pickWinOutsideSpot(2, false, slot.key, true);
         if (!spot) continue;
         const wa = WorldSim.commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
@@ -13227,7 +13492,7 @@ const WorldSim = {
       for (const slot of npcFixedSlots) {
         if (slot.active || slot.pendingNightRestore || !visKeys.has(slot.key)) continue;
         if (slot.waitTicks > 0) { slot.waitTicks--; continue; }
-        if (!shouldNpcRespawn(slot.wa, slot)) continue;
+        if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
         const zRect = zone.areaRects.find(r => r.key === slot.key);
         const renderPl = zRect ? zRect.pl : null;
         if (!WorldSim.canRespawnFixedNpcAt(slot, renderPl, activeRects, playerWorldRects, playerRenderRect)) continue;
@@ -13657,102 +13922,6 @@ function runActorFourWayMove(actor, hasPlayer, pgX, pgY, ax, ay, tryDirFn, apply
   }
 }
 
-function pickRespawnMonster(pool, opts = {}) {
-  if (!pool || pool.length === 0) return null;
-  const allowNoRespawn = !!opts.allowNoRespawn;
-  const start = Math.floor(Math.random() * pool.length);
-  for (let t = 0; t < pool.length; t++) {
-    const m = pool[(start + t) % pool.length];
-    if (!allowNoRespawn && m.noRespawn) continue;
-    const rawDiv = m.respawnDiv;
-    const div = (allowNoRespawn && m.noRespawn && rawDiv <= 1)
-      ? 64
-      : (rawDiv > 0 ? rawDiv : 256);
-    if (Math.floor(Math.random() * div) === 0) return m;
-  }
-  return null;
-}
-
-function shouldNpcRespawn(wa, slot = null) {
-  if (slot && slot.respawnNow) return true;
-  const div = (wa && wa.respawnDiv >= 60) ? wa.respawnDiv : 120;
-  return Math.floor(Math.random() * div) === 0;
-}
-
-function shuffleArrayInPlace(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = arr[i];
-    arr[i] = arr[j];
-    arr[j] = tmp;
-  }
-  return arr;
-}
-
-function collectPlayerGlobalRects(geo, worldGeo) {
-  const rects = [];
-  if (state.playerMode === "none" || !state.selectedCell) return rects;
-  const s = state.selectedCell;
-  if (geo) {
-    const pPl = MapGeo.findPlacementForCell(geo, s);
-    if (pPl) {
-      rects.push({ x0: pPl.cellX + s.col, y0: pPl.cellY + s.row, x1: pPl.cellX + s.col + 1, y1: pPl.cellY + s.row + 1 });
-    }
-  }
-  if (worldGeo && worldGeo !== geo) {
-    for (const p of worldGeo.placements) {
-      if (p.key !== s.key || p.isLoop) continue;
-      if (p.cellMask && !(p.cellMask[(s.row + 1) * 22 + s.col] || p.cellMask[(s.row + 1) * 22 + s.col + 1])) continue;
-      rects.push({ x0: p.cellX + s.col, y0: p.cellY + s.row, x1: p.cellX + s.col + 1, y1: p.cellY + s.row + 1 });
-    }
-  }
-  return rects;
-}
-
-function searchShuffledEdges(edgeSpecs, testFn) {
-  const order = shuffleArrayInPlace(edgeSpecs.map((_, i) => i));
-  for (const idx of order) {
-    const sp = edgeSpecs[idx];
-    const len = sp.end - sp.start + 1;
-    if (len <= 0) continue;
-    const coords = shuffleArrayInPlace(Array.from({ length: len }, (_, i) => sp.start + i));
-    for (const v of coords) {
-      const hit = testFn(sp, v);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
-function inferAdjacentSingleDir(prevKey, nextKey) {
-  if (prevKey === null || prevKey === undefined || prevKey === nextKey) return null;
-  const variant = getVariant();
-  const validKeys = getValidKeys(variant);
-  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-  if (MapGeo.canUseLoopMap()) {
-    const pos = validKeys.indexOf(prevKey);
-    if (pos >= 0) {
-      const n = validKeys.length;
-      for (const [dx, dy] of dirs) {
-        const idx = (dx !== 0) ? ((pos + dx + n) % n) : ((pos + dy * variant.cols + n) % n);
-        if (validKeys[idx] === nextKey) return { dx, dy };
-      }
-    }
-    return null;
-  }
-  const idx = variant.cells.indexOf(prevKey);
-  if (idx < 0) return null;
-  const gx = idx % variant.cols;
-  const gy = Math.floor(idx / variant.cols);
-  for (const [dx, dy] of dirs) {
-    const nx = gx + dx, ny = gy + dy;
-    if (nx >= 0 && nx < variant.cols && ny >= 0 && ny < variant.rows && variant.cells[ny * variant.cols + nx] === nextKey) {
-      return { dx, dy };
-    }
-  }
-  return null;
-}
-
 /* ============================================================================
  * 画面単位（中央 OFF）専用シミュレーション (SingleSim: 実機 D850H/D8BEH/D43CH 準拠)
  * ============================================================================ */
@@ -13925,17 +14094,31 @@ const SingleSim = {
   },
 
   // --- 実機 28×28 フラグバッファ (D43CH) 衝突判定 ---
-  paintActorOcc(buf, actor, idxVal) {
+  paintBoxOcc(buf, x, y, hCells, idxVal) {
     const W = SINGLE_MODE_SPEC.bufSize;
-    for (let dr = 0; dr < actor.hCells; dr++) {
-      const by = actor.y + dr;
+    for (let dr = 0; dr < hCells; dr++) {
+      const by = y + dr;
       if (by < 0 || by >= W) continue;
       const rowOff = by * W;
       for (let dc = 0; dc < 2; dc++) {
-        const bx = actor.x + dc;
+        const bx = x + dc;
         if (bx >= 0 && bx < W) buf.occ[rowOff + bx] = idxVal;
       }
     }
+  },
+
+  paintActorOcc(buf, actor, idxVal) {
+    this.paintBoxOcc(buf, actor.x, actor.y, actor.hCells, idxVal);
+  },
+
+  _findRandomEmptySpot(buf, maxTries = 10) {
+    const off = SINGLE_MODE_SPEC.cellOffset;
+    for (let tries = 0; tries < maxTries; tries++) {
+      const col = Math.floor(Math.random() * 21);
+      const row = Math.floor(Math.random() * 21);
+      if (this.readBoxFlags(buf, col + off, row + off, 2, -1) === 0) return [col, row];
+    }
+    return null;
   },
 
   buildFlagBuffer(scr, opts = {}) {
@@ -14076,15 +14259,7 @@ const SingleSim = {
     for (const rNpc of npcInfo.random) {
       const sIdx = this._pickFreeSlotIndex(rNpc.k);
       if (sIdx < 0) break;
-      let placed = null;
-      for (let tries = 0; tries < 10; tries++) {
-        const col = Math.floor(Math.random() * 21);
-        const row = Math.floor(Math.random() * 21);
-        if (this.readBoxFlags(buf, col + 3, row + 3, 2, -1) === 0) {
-          placed = [col, row];
-          break;
-        }
-      }
+      const placed = this._findRandomEmptySpot(buf);
       if (placed) {
         const dir = DIR_CHOICES[Math.floor(Math.random() * 4)];
         const actor = this._createRandomNpcActor(rNpc, key, placed[0], placed[1], dir, sIdx);
@@ -14107,7 +14282,7 @@ const SingleSim = {
     const { entries } = EncounterResolver.getMapEnemySlots(state.rom, state.profile, mapId);
     const pool = entries.filter(e => !e.isNpc);
     if (pool.length === 0) return;
-    const spaceSuitOnly = HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(mapId);
+    const spaceSuitOnly = MAP_GAME_META.spaceSuitSpawnMaps.includes(mapId);
 
     for (const sl of this.slots) {
       if (sl.active) continue;
@@ -14157,6 +14332,24 @@ const SingleSim = {
     };
     this._setActorPos(carried, shifted.col, shifted.row, key);
     return carried;
+  },
+
+  _placeCarriedSlot(dstIdx, srcActor, mapId, key, shifted) {
+    this.slots[dstIdx] = {
+      slotIdx: dstIdx, kind: "enemy", active: true, waitTicks: 0,
+      actor: this._cloneCarriedActor(srcActor, mapId, key, dstIdx, shifted),
+      fixedDef: null, randDef: null, nightDismissed: false
+    };
+  },
+
+  _carryOverflowActors(leavingOvf, mapId, key, moveDir) {
+    for (const oa of leavingOvf) {
+      const shifted = this._carryEdgeActor(oa, moveDir);
+      if (!shifted) continue;
+      const dstIdx = this.slots.findIndex(s => !s.active);
+      if (dstIdx < 0) break;
+      this._placeCarriedSlot(dstIdx, oa, mapId, key, shifted);
+    }
   },
 
   _evacuateActorsFromRect(col, row, hCells, ignoreUid) {
@@ -14231,6 +14424,35 @@ const SingleSim = {
     });
   },
 
+  _inferAdjacentDir(prevKey, nextKey) {
+    if (prevKey === null || prevKey === undefined || prevKey === nextKey) return null;
+    const variant = getVariant();
+    const validKeys = getValidKeys(variant);
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    if (MapGeo.canUseLoopMap()) {
+      const pos = validKeys.indexOf(prevKey);
+      if (pos >= 0) {
+        const n = validKeys.length;
+        for (const [dx, dy] of dirs) {
+          const idx = (dx !== 0) ? ((pos + dx + n) % n) : ((pos + dy * variant.cols + n) % n);
+          if (validKeys[idx] === nextKey) return { dx, dy };
+        }
+      }
+      return null;
+    }
+    const idx = variant.cells.indexOf(prevKey);
+    if (idx < 0) return null;
+    const gx = idx % variant.cols;
+    const gy = Math.floor(idx / variant.cols);
+    for (const [dx, dy] of dirs) {
+      const nx = gx + dx, ny = gy + dy;
+      if (nx >= 0 && nx < variant.cols && ny >= 0 && ny < variant.rows && variant.cells[ny * variant.cols + nx] === nextKey) {
+        return { dx, dy };
+      }
+    }
+    return null;
+  },
+
   enterArea(mapId, variantIdx, key, opts = {}) {
     if (!state.rom) return;
     const curGk = GimmickCtrl.getFlagsKey();
@@ -14244,7 +14466,7 @@ const SingleSim = {
 
     const isFreshMap = !this.active || this.mapId !== mapId || this.variantIdx !== variantIdx || !!opts.forceReset;
     const oldKey = this.key;
-    const moveDir = (isFreshMap || opts.isWarp) ? null : (opts.moveDir || inferAdjacentSingleDir(oldKey, key));
+    const moveDir = (isFreshMap || opts.isWarp) ? null : (opts.moveDir || this._inferAdjacentDir(oldKey, key));
 
     this.active = true;
     this.mapId = mapId;
@@ -14255,6 +14477,9 @@ const SingleSim = {
     this.pulledSourceUids.clear();
     this.nightLeaving = false;
     this.npcNight = isNightNpcMap(mapId) ? (state.timeKey === "night") : null;
+    if (this.npcNight && MapCache.worldNightLeaving) {
+      WorldSim.clearNightLeavingCache();
+    }
 
     if (!isFreshMap) {
       state.enemyShots = [];
@@ -14294,32 +14519,17 @@ const SingleSim = {
       this.prevKey = oldKey;
       this.overflow = [];
 
-      const carryFromPrev = sl => {
-        if (!sl.active || !sl.actor || state.dyingActors.has(sl.actor.uid)) return;
+      for (const sl of this.prevSlots) {
+        if (!sl.active || !sl.actor || state.dyingActors.has(sl.actor.uid)) continue;
         const shifted = this._carryEdgeActor(sl.actor, moveDir);
-        if (!shifted) return;
-        const dstIdx = this.slots.findIndex(s => !s.active);
-        if (dstIdx < 0) return;
-        this.slots[dstIdx] = {
-          slotIdx: dstIdx, kind: "enemy", active: true, waitTicks: 0,
-          actor: this._cloneCarriedActor(sl.actor, mapId, key, dstIdx, shifted),
-          fixedDef: null, randDef: null, nightDismissed: false
-        };
-        sl.active = false;
-        sl.actor = null;
-      };
-      for (const sl of this.prevSlots) carryFromPrev(sl);
-      for (const oa of leavingOvf) {
-        const shifted = this._carryEdgeActor(oa, moveDir);
         if (!shifted) continue;
         const dstIdx = this.slots.findIndex(s => !s.active);
-        if (dstIdx < 0) break;
-        this.slots[dstIdx] = {
-          slotIdx: dstIdx, kind: "enemy", active: true, waitTicks: 0,
-          actor: this._cloneCarriedActor(oa, mapId, key, dstIdx, shifted),
-          fixedDef: null, randDef: null, nightDismissed: false
-        };
+        if (dstIdx < 0) continue;
+        this._placeCarriedSlot(dstIdx, sl.actor, mapId, key, shifted);
+        sl.active = false;
+        sl.actor = null;
       }
+      this._carryOverflowActors(leavingOvf, mapId, key, moveDir);
       if (state.respawnMode !== "none") this._spawnEmptyEnemySlots4EC3(mapId, key);
       this._validateAndCommitSlots7360(loadScreenWithState(mapId, key));
     } else {
@@ -14336,25 +14546,11 @@ const SingleSim = {
         if (!sl.active || !sl.actor || state.dyingActors.has(sl.actor.uid)) continue;
         const shifted = this._carryEdgeActor(sl.actor, moveDir);
         if (!shifted) continue;
-        this.slots[i] = {
-          slotIdx: i, kind: "enemy", active: true, waitTicks: 0,
-          actor: this._cloneCarriedActor(sl.actor, mapId, key, i, shifted),
-          fixedDef: null, randDef: null, nightDismissed: false
-        };
+        this._placeCarriedSlot(i, sl.actor, mapId, key, shifted);
         this.prevSlots[i].active = false;
         this.prevSlots[i].actor = null;
       }
-      for (const oa of leavingOvf) {
-        const shifted = this._carryEdgeActor(oa, moveDir);
-        if (!shifted) continue;
-        const dstIdx = this.slots.findIndex(s => !s.active);
-        if (dstIdx < 0) break;
-        this.slots[dstIdx] = {
-          slotIdx: dstIdx, kind: "enemy", active: true, waitTicks: 0,
-          actor: this._cloneCarriedActor(oa, mapId, key, dstIdx, shifted),
-          fixedDef: null, randDef: null, nightDismissed: false
-        };
-      }
+      this._carryOverflowActors(leavingOvf, mapId, key, moveDir);
       this._spawnEmptyEnemySlots4EC3(mapId, key);
       this._validateAndCommitSlots7360(loadScreenWithState(mapId, key));
     }
@@ -14384,94 +14580,97 @@ const SingleSim = {
     this.castleVaultOpen = !!state.gimmicks.castleVaultOpen;
     this.slots = Array.from({ length: SINGLE_MODE_SPEC.maxSlots }, (_, i) => this._makeEmptySlot(i));
 
-    const hasNightLeaving = !!(entities._nightLeaving || WorldSim.isWorldNightLeavingActive() || entities.worldActors.some(w => w.nightTriggered));
+    const hasNightLeaving = (state.timeKey === "night") && !!(entities._nightLeaving || WorldSim.isWorldNightLeavingActive() || entities.worldActors.some(w => w.nightTriggered));
     this.nightLeaving = isNightNpcMap(mapId) && hasNightLeaving;
     this.npcNight = isNightNpcMap(mapId) ? (this.nightLeaving ? false : (state.timeKey === "night")) : null;
+    if (this.nightLeaving) WorldSim.purgeOffscreenNightNpcsForSingleFixed(key, entities);
 
     if (ScreenEntityPlacer.isFixedNpcMap(mapId, key)) {
-      const worldGeo = entities.worldGeo;
-      const keyPl = worldGeo.placements.find(p => p.key === key && !p.isLoop) ||
-                    worldGeo.placements.find(p => p.key === key);
-      const seenK = new Set();
-      const copyNpcSlot = (wSl, kind) => {
-        if (!wSl || !wSl.wa) return;
-        const wa = wSl.wa;
-        const sIdx = this._pickFreeSlotIndex(wa.k);
-        if (sIdx < 0) return;
-        seenK.add(wa.k);
-        const relCol = keyPl ? (wa.gx - keyPl.cellX) : wa.homeCol;
-        const relRow = keyPl ? (wa.gy - keyPl.cellY) : wa.homeRow;
-        const alive = !!(wSl.active && !state.defeatedActors.has(wSl.uid) &&
-          relCol >= -3 && relCol <= 23 && relRow >= -3 && relRow <= 23);
-        const initFlg = wa.initFlg ?? wa.flg;
-        const fixedDef = (kind === "npc_fixed") ? {
-          ...wa, col: wa.initCol, row: wa.initRow, x: wa.initCol + 3, y: wa.initRow + 3,
-          dir: wa.initDir, flg: initFlg
-        } : null;
-        const randDef = (kind === "npc_random") ? {
-          ...wa, col: wa.origInitCol ?? wa.initCol, row: wa.origInitRow ?? wa.initRow,
-          x: (wa.origInitCol ?? wa.initCol) + 3, y: (wa.origInitRow ?? wa.initRow) + 3,
-          dir: wa.origInitDir ?? wa.initDir, flg: initFlg
-        } : null;
-        const actor = alive ? this._makeActor(wa, key, relCol, relRow, {
-          entityKind: kind,
-          dir: wa.dir, walkStep: wa.walkStep || 0, flg: wa.flg,
-          stationary: wa.stationary, canMove: wa.canMove, stayInScreen: wa.stayInScreen,
-          initFlg, initStationary: wa.initStationary,
-          initCanMove: wa.initCanMove, initStayInScreen: wa.initStayInScreen,
-          initCol: wa.initCol, initRow: wa.initRow, initDir: wa.initDir,
-          origInitCol: wa.origInitCol ?? wa.initCol,
-          origInitRow: wa.origInitRow ?? wa.initRow,
-          origInitDir: wa.origInitDir ?? wa.initDir,
-          initWalkStep: wa.initWalkStep || 0, initStraightLeft: wa.initStraightLeft || 0,
-          straightLeft: wa.straightLeft || 0, tickCounter: wa.tickCounter || 0,
-          atkState: wa.atkState || 0, atkPoseUntil: wa.atkPoseUntil || 0,
-          enteringDir: wa.enteringDir || 0, spawnBlinkUntil: wa.spawnBlinkUntil || 0,
-          nightTriggered: !!wa.nightTriggered, nightStuckMs: wa.nightStuckMs || 0,
-          slot: sIdx, uid: wSl.uid, sourceUid: wSl.uid
-        }) : null;
-        let pendingRestore = null;
-        if (!alive && !this.npcNight && !this.nightLeaving) {
-          if (wSl.pendingNightRestore) pendingRestore = { ...wSl.pendingNightRestore };
-          else if (wSl.respawnNow) pendingRestore = { isFixed: (kind === "npc_fixed"), blinkMs: TIMER.spawnBlinkMs };
-        }
-        this.slots[sIdx] = {
-          slotIdx: sIdx, kind, active: alive, waitTicks: wSl.waitTicks || 0, actor,
-          fixedDef, randDef,
-          nightDismissed: !alive && !pendingRestore && !!(wSl.nightDismissed || wa.nightTriggered),
-          pendingNightRestore: pendingRestore
-        };
+      this._enterNpcFromWorld(entities, mapId, key);
+    } else if (ScreenEntityPlacer.canSpawnEnemies(mapId, key) && state.ovEnemy) {
+      this._enterEnemyFromWorld(entities, mapId, key);
+    }
+    state.actorMoveVersion++;
+  },
+
+  _enterNpcFromWorld(entities, mapId, key) {
+    const worldGeo = entities.worldGeo;
+    const keyPl = worldGeo.placements.find(p => p.key === key && !p.isLoop) ||
+                  worldGeo.placements.find(p => p.key === key);
+    const seenK = new Set();
+    const copyNpcSlot = (wSl, kind) => {
+      if (!wSl || !wSl.wa) return;
+      const wa = wSl.wa;
+      const sIdx = this._pickFreeSlotIndex(wa.k);
+      if (sIdx < 0) return;
+      seenK.add(wa.k);
+      const relCol = keyPl ? (wa.gx - keyPl.cellX) : wa.homeCol;
+      const relRow = keyPl ? (wa.gy - keyPl.cellY) : wa.homeRow;
+      const alive = !!(wSl.active && !state.defeatedActors.has(wSl.uid) &&
+        relCol >= -3 && relCol <= 23 && relRow >= -3 && relRow <= 23);
+      const initFlg = wa.initFlg ?? wa.flg;
+      const fixedDef = (kind === "npc_fixed") ? {
+        ...wa, col: wa.initCol, row: wa.initRow, x: wa.initCol + 3, y: wa.initRow + 3,
+        dir: wa.initDir, flg: initFlg
+      } : null;
+      const randDef = (kind === "npc_random") ? {
+        ...wa, col: wa.origInitCol ?? wa.initCol, row: wa.origInitRow ?? wa.initRow,
+        x: (wa.origInitCol ?? wa.initCol) + 3, y: (wa.origInitRow ?? wa.initRow) + 3,
+        dir: wa.origInitDir ?? wa.initDir, flg: initFlg
+      } : null;
+      const actor = alive ? this._makeActor(wa, key, relCol, relRow, {
+        entityKind: kind,
+        dir: wa.dir, walkStep: wa.walkStep || 0, flg: wa.flg,
+        stationary: wa.stationary, canMove: wa.canMove, stayInScreen: wa.stayInScreen,
+        initFlg, initStationary: wa.initStationary,
+        initCanMove: wa.initCanMove, initStayInScreen: wa.initStayInScreen,
+        initCol: wa.initCol, initRow: wa.initRow, initDir: wa.initDir,
+        origInitCol: wa.origInitCol ?? wa.initCol,
+        origInitRow: wa.origInitRow ?? wa.initRow,
+        origInitDir: wa.origInitDir ?? wa.initDir,
+        initWalkStep: wa.initWalkStep || 0, initStraightLeft: wa.initStraightLeft || 0,
+        straightLeft: wa.straightLeft || 0, tickCounter: wa.tickCounter || 0,
+        atkState: wa.atkState || 0, atkPoseUntil: wa.atkPoseUntil || 0,
+        enteringDir: wa.enteringDir || 0, spawnBlinkUntil: wa.spawnBlinkUntil || 0,
+        nightTriggered: !!wa.nightTriggered, nightStuckMs: wa.nightStuckMs || 0,
+        slot: sIdx, uid: wSl.uid, sourceUid: wSl.uid
+      }) : null;
+      let pendingRestore = null;
+      if (!alive && !this.npcNight && !this.nightLeaving) {
+        if (wSl.pendingNightRestore) pendingRestore = { ...wSl.pendingNightRestore };
+        else if (wSl.respawnNow) pendingRestore = { isFixed: (kind === "npc_fixed"), blinkMs: TIMER.spawnBlinkMs };
+      }
+      this.slots[sIdx] = {
+        slotIdx: sIdx, kind, active: alive, waitTicks: wSl.waitTicks || 0, actor,
+        fixedDef, randDef,
+        nightDismissed: !alive && !pendingRestore && !!(wSl.nightDismissed || wa.nightTriggered),
+        pendingNightRestore: pendingRestore
       };
-      for (const sl of entities.npcFixedSlots) {
-        if (sl.key === key) copyNpcSlot(sl, "npc_fixed");
-      }
-      for (const sl of entities.npcRandomSlots) {
-        if (sl.key === key) copyNpcSlot(sl, "npc_random");
-      }
-      // 全体表示の初回配置で漏れたランダム NPC 枠も補完登録
-      if (state.npcMode === "all" && !this.npcNight) {
-        const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, mapId, key, "day", GimmickCtrl.getLoadOpts());
-        for (const rNpc of npcInfo.random) {
-          if (seenK.has(rNpc.k)) continue;
-          const sIdx = this._pickFreeSlotIndex(rNpc.k);
-          if (sIdx < 0) break;
-          this.slots[sIdx] = {
-            slotIdx: sIdx, kind: "npc_random", active: false, waitTicks: this._randWait(),
-            actor: null, fixedDef: null, randDef: rNpc, nightDismissed: this.nightLeaving,
-            pendingNightRestore: null
-          };
-        }
-      }
-      this.processPendingNightRestores();
-      state.actorMoveVersion++;
-      return;
+    };
+    for (const sl of entities.npcFixedSlots) {
+      if (sl.key === key) copyNpcSlot(sl, "npc_fixed");
     }
-
-    if (!ScreenEntityPlacer.canSpawnEnemies(mapId, key) || !state.ovEnemy) {
-      state.actorMoveVersion++;
-      return;
+    for (const sl of entities.npcRandomSlots) {
+      if (sl.key === key) copyNpcSlot(sl, "npc_random");
     }
+    // 全体表示の初回配置で漏れたランダム NPC 枠も補完登録
+    if (state.npcMode === "all" && !this.npcNight) {
+      const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, mapId, key, "day", GimmickCtrl.getLoadOpts());
+      for (const rNpc of npcInfo.random) {
+        if (seenK.has(rNpc.k)) continue;
+        const sIdx = this._pickFreeSlotIndex(rNpc.k);
+        if (sIdx < 0) break;
+        this.slots[sIdx] = {
+          slotIdx: sIdx, kind: "npc_random", active: false, waitTicks: this._randWait(),
+          actor: null, fixedDef: null, randDef: rNpc, nightDismissed: this.nightLeaving,
+          pendingNightRestore: null
+        };
+      }
+    }
+    this.processPendingNightRestores();
+  },
 
+  _enterEnemyFromWorld(entities, mapId, key) {
     const worldGeo = entities.worldGeo;
     const prefPl = state.selectedCell ? MapGeo.findPlacementForCell(worldGeo, state.selectedCell) : null;
     const refPls = worldGeo.placements
@@ -14538,7 +14737,6 @@ const SingleSim = {
         this.overflow.push(makeFromWa(picked[i], -1, `single_ovf:${wa.uid}`));
       }
     }
-    state.actorMoveVersion++;
   },
 
   _writeEnemyToWorldSlot(entities, wSl, actor, destPl, col, row) {
@@ -14562,7 +14760,7 @@ const SingleSim = {
         uid: wSl.uid,
         extra: {
           slot: wSl.slotIdx ?? 0,
-          spaceSuitOnly: HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(state.mapId)
+          spaceSuitOnly: MAP_GAME_META.spaceSuitSpawnMaps.includes(state.mapId)
         }
       });
       addEntityActor(entities, wSl.wa, destPl);
@@ -14590,8 +14788,6 @@ const SingleSim = {
       this.reset();
       return;
     }
-    const worldGeo = entities.worldGeo;
-    const screenMap = entities.screenMap;
     const worldPl = entities.mainPls.find(p => p.key === this.key);
     if (!worldPl) {
       this.reset();
@@ -14599,181 +14795,186 @@ const SingleSim = {
     }
 
     if (this.nightLeaving) {
-      entities._nightLeaving = true;
-      WorldSim.applyWorldNightTransition(entities, { skipKey: this.key });
+      WorldSim.purgeOffscreenNightNpcsForSingleFixed(this.key, entities);
     }
-    const playerRects = collectPlayerGlobalRects(null, worldGeo);
 
     if (ScreenEntityPlacer.isFixedNpcMap(this.mapId, this.key)) {
-      if (this.npcNight && entities._nightLeaving) {
-        for (const sl of [...entities.npcFixedSlots, ...entities.npcRandomSlots]) {
-          if (sl.key !== this.key) continue;
-          if (sl.wa && ActorSimUtil.isNightPersistentNpc(sl.wa, this.mapId, sl.key)) continue;
-          sl.active = false;
-          sl.nightDismissed = true;
-          state.defeatedActors.add(sl.uid);
-        }
-      }
-      for (const sl of this.slots) {
-        if (sl.kind !== "npc_fixed" && sl.kind !== "npc_random") continue;
-        const k = (sl.kind === "npc_fixed") ? (sl.fixedDef?.k ?? sl.actor?.k) : (sl.randDef?.k ?? sl.actor?.k);
-        if (k === undefined) continue;
-        const uid = `${sl.kind === "npc_fixed" ? "fixed" : "rand"}:${this.key}:${k}`;
-        const wSl = entities.slotsByUid.get(uid);
-        if (!wSl || !wSl.wa) continue;
-
-        if (sl.active && sl.actor) {
-          const a = sl.actor;
-          const inside = (a.col >= 0 && a.col <= 20 && a.row >= 0 && a.row <= 20 &&
-            CollisionUtil.fitsInPlacement(worldPl, a.col, a.row, 2));
-          if (!inside && a.nightTriggered) {
-            wSl.active = false;
-            wSl.nightDismissed = true;
-            state.defeatedActors.add(wSl.uid);
-          } else {
-            const tc = inside ? a.col : Math.max(0, Math.min(20, a.col));
-            const tr = inside ? a.row : Math.max(0, Math.min(20, a.row));
-            placeActorAt(wSl.wa, worldPl, tc, tr, entities.actorsByKey);
-            Object.assign(wSl.wa, {
-              dir: a.dir, walkStep: a.walkStep || 0, flg: a.flg,
-              stationary: !!a.stationary, canMove: !!a.canMove, stayInScreen: !!a.stayInScreen,
-              nightTriggered: !!a.nightTriggered, nightStuckMs: a.nightStuckMs || 0,
-              straightLeft: a.straightLeft || 0, tickCounter: a.tickCounter || 0,
-              enteringDir: inside ? 0 : (a.enteringDir || 0), spawnBlinkUntil: a.spawnBlinkUntil || 0
-            });
-            wSl.active = true;
-            wSl.nightDismissed = false;
-            wSl.waitTicks = 0;
-            state.defeatedActors.delete(wSl.uid);
-          }
-        } else {
-          wSl.active = false;
-          wSl.waitTicks = sl.waitTicks || 0;
-          wSl.nightDismissed = !!sl.nightDismissed;
-          if (sl.pendingNightRestore) {
-            wSl.respawnNow = true;
-            wSl.pendingNightRestore = { ...sl.pendingNightRestore };
-          }
-          state.defeatedActors.add(wSl.uid);
-        }
-      }
-      state.defeatedVersion++;
-      state.actorMoveVersion++;
-      this.reset();
-      return;
+      this._handoffNpcToWorld(entities, worldPl);
+    } else if (ScreenEntityPlacer.canSpawnEnemies(this.mapId, this.key)) {
+      this._handoffEnemyToWorld(entities, worldPl);
     }
+    this.reset();
+  },
 
-    if (ScreenEntityPlacer.canSpawnEnemies(this.mapId, this.key)) {
-      const variant = getVariant();
-      const validKeySet = new Set(getValidKeys(variant));
-      const checkSpot = (pl, col, row, a) => {
-        const scr = screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
-        const fp = CollisionUtil.inspectFootprint(pl, scr, col, row, a.hCells);
-        if (fp.oob || fp.outOfMask || fp.hasEvent40 || (!a.ignoreWall && fp.footWallCount > 0)) return false;
-        const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
-        const gx1 = gx0 + 1, gy1 = gy0 + a.hCells - 1;
-        return !playerRects.some(pr => CollisionUtil.rectsOverlap(gx0, gy0, gx1, gy1, pr.x0, pr.y0, pr.x1, pr.y1));
-      };
-      const resolveWorldSpot = a => {
-        if (CollisionUtil.fitsInPlacement(worldPl, a.col, a.row, a.hCells)) {
-          return { pl: worldPl, col: a.col, row: a.row };
+  _handoffNpcToWorld(entities, worldPl) {
+    if (this.npcNight && entities._nightLeaving) {
+      for (const sl of [...entities.npcFixedSlots, ...entities.npcRandomSlots]) {
+        if (sl.key !== this.key) continue;
+        if (sl.wa && ActorSimUtil.isNightPersistentNpc(sl.wa, this.mapId, sl.key)) continue;
+        sl.active = false;
+        sl.nightDismissed = true;
+        state.defeatedActors.add(sl.uid);
+      }
+    }
+    for (const sl of this.slots) {
+      if (sl.kind !== "npc_fixed" && sl.kind !== "npc_random") continue;
+      const k = (sl.kind === "npc_fixed") ? (sl.fixedDef?.k ?? sl.actor?.k) : (sl.randDef?.k ?? sl.actor?.k);
+      if (k === undefined) continue;
+      const uid = `${sl.kind === "npc_fixed" ? "fixed" : "rand"}:${this.key}:${k}`;
+      const wSl = entities.slotsByUid.get(uid);
+      if (!wSl || !wSl.wa) continue;
+
+      if (sl.active && sl.actor) {
+        const a = sl.actor;
+        const inside = (a.col >= 0 && a.col <= 20 && a.row >= 0 && a.row <= 20 &&
+          CollisionUtil.fitsInPlacement(worldPl, a.col, a.row, 2));
+        if (!inside && a.nightTriggered) {
+          wSl.active = false;
+          wSl.nightDismissed = true;
+          state.defeatedActors.add(wSl.uid);
+        } else {
+          const tc = inside ? a.col : Math.max(0, Math.min(20, a.col));
+          const tr = inside ? a.row : Math.max(0, Math.min(20, a.row));
+          placeActorAt(wSl.wa, worldPl, tc, tr, entities.actorsByKey);
+          Object.assign(wSl.wa, {
+            dir: a.dir, walkStep: a.walkStep || 0, flg: a.flg,
+            stationary: !!a.stationary, canMove: !!a.canMove, stayInScreen: !!a.stayInScreen,
+            nightTriggered: !!a.nightTriggered, nightStuckMs: a.nightStuckMs || 0,
+            straightLeft: a.straightLeft || 0, tickCounter: a.tickCounter || 0,
+            enteringDir: inside ? 0 : (a.enteringDir || 0), spawnBlinkUntil: a.spawnBlinkUntil || 0
+          });
+          wSl.active = true;
+          wSl.nightDismissed = false;
+          wSl.waitTicks = 0;
+          state.defeatedActors.delete(wSl.uid);
         }
-        const ngx = worldPl.cellX + a.col;
-        const ngy = worldPl.cellY + a.row;
-        for (const cand of worldGeo.placements) {
-          if (cand === worldPl || cand.isLoop) continue;
-          const lc = ngx - cand.cellX;
-          const lr = ngy - cand.cellY;
-          if (CollisionUtil.fitsInPlacement(cand, lc, lr, a.hCells) && checkSpot(cand, lc, lr, a)) {
-            return { pl: cand, col: lc, row: lr };
-          }
+      } else {
+        wSl.active = false;
+        wSl.waitTicks = sl.waitTicks || 0;
+        wSl.nightDismissed = !!sl.nightDismissed;
+        if (sl.pendingNightRestore) {
+          wSl.respawnNow = true;
+          wSl.pendingNightRestore = { ...sl.pendingNightRestore };
         }
-        if ((worldGeo.overlap || 0) === 2 && MapGeo.canUseLoopMap()) {
-          const dx = a.col < 0 ? -1 : (a.col > 20 ? 1 : 0);
-          const dy = a.row < 0 ? -1 : (a.row + a.hCells > 22 ? 1 : 0);
-          if ((dx !== 0) !== (dy !== 0)) {
-            const nb = MapGeo.findLoopBoundaryNeighbor(state.mapId, this.key, dx, dy, screenMap, variant, validKeySet);
-            const mains = nb && entities.mainPlsByKey && entities.mainPlsByKey.get(nb.key);
-            if (mains) {
-              const lc = a.col - dx * 20;
-              const lr = a.row - dy * 20;
-              for (const mp of mains) {
-                if (CollisionUtil.fitsInPlacement(mp, lc, lr, a.hCells) && checkSpot(mp, lc, lr, a)) {
-                  return { pl: mp, col: lc, row: lr };
-                }
+        state.defeatedActors.add(wSl.uid);
+      }
+    }
+    state.defeatedVersion++;
+    state.actorMoveVersion++;
+  },
+
+  _handoffEnemyToWorld(entities, worldPl) {
+    const worldGeo = entities.worldGeo;
+    const screenMap = entities.screenMap;
+    const playerRects = ActorSimUtil.collectPlayerWorldRects(worldGeo);
+    const variant = getVariant();
+    const validKeySet = new Set(getValidKeys(variant));
+    const checkSpot = (pl, col, row, a) => {
+      const scr = screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+      const fp = CollisionUtil.inspectFootprint(pl, scr, col, row, a.hCells);
+      if (fp.oob || fp.outOfMask || fp.hasEvent40 || (!a.ignoreWall && fp.footWallCount > 0)) return false;
+      const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
+      const gx1 = gx0 + 1, gy1 = gy0 + a.hCells - 1;
+      return !playerRects.some(pr => CollisionUtil.rectsOverlap(gx0, gy0, gx1, gy1, pr.x0, pr.y0, pr.x1, pr.y1));
+    };
+    const resolveWorldSpot = a => {
+      if (CollisionUtil.fitsInPlacement(worldPl, a.col, a.row, a.hCells)) {
+        return { pl: worldPl, col: a.col, row: a.row };
+      }
+      const ngx = worldPl.cellX + a.col;
+      const ngy = worldPl.cellY + a.row;
+      for (const cand of worldGeo.placements) {
+        if (cand === worldPl || cand.isLoop) continue;
+        const lc = ngx - cand.cellX;
+        const lr = ngy - cand.cellY;
+        if (CollisionUtil.fitsInPlacement(cand, lc, lr, a.hCells) && checkSpot(cand, lc, lr, a)) {
+          return { pl: cand, col: lc, row: lr };
+        }
+      }
+      if ((worldGeo.overlap || 0) === 2 && MapGeo.canUseLoopMap()) {
+        const dx = a.col < 0 ? -1 : (a.col > 20 ? 1 : 0);
+        const dy = a.row < 0 ? -1 : (a.row + a.hCells > 22 ? 1 : 0);
+        if ((dx !== 0) !== (dy !== 0)) {
+          const nb = MapGeo.findLoopBoundaryNeighbor(state.mapId, this.key, dx, dy, screenMap, variant, validKeySet);
+          const mains = nb && entities.mainPlsByKey && entities.mainPlsByKey.get(nb.key);
+          if (mains) {
+            const lc = a.col - dx * 20;
+            const lr = a.row - dy * 20;
+            for (const mp of mains) {
+              if (CollisionUtil.fitsInPlacement(mp, lc, lr, a.hCells) && checkSpot(mp, lc, lr, a)) {
+                return { pl: mp, col: lc, row: lr };
               }
             }
           }
         }
-        return null;
-      };
-
-      const dstWorldSlots = entities.enemySlots.filter(s => s.key === this.key);
-      const ovfKeepUids = new Set(this.overflow.map(oa => oa.sourceUid));
-      // 全体→画面単位で取り込んだ他エリア由来の敵のうち、overflow に残らないものは重複防止で消去
-      for (const pUid of this.pulledSourceUids) {
-        const srcSl = entities.slotsByUid.get(pUid);
-        if (srcSl && srcSl.key !== this.key && !ovfKeepUids.has(pUid)) {
-          srcSl.active = false;
-          srcSl.waitTicks = this._randWait();
-          state.defeatedActors.add(pUid);
-        }
       }
+      return null;
+    };
 
-      const protectedUids = new Set([...dstWorldSlots.map(s => s.uid), ...ovfKeepUids]);
-      const clearOverlapOrProtectFixed = (pl, col, row, hCells) => {
-        const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
-        const gx1 = gx0 + 1, gy1 = gy0 + hCells - 1;
-        const toClear = [];
-        for (const wa of entities.worldActors) {
-          if (state.defeatedActors.has(wa.uid) || protectedUids.has(wa.uid)) continue;
-          if (!CollisionUtil.rectsOverlap(gx0, gy0, gx1, gy1, wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1)) continue;
-          if (wa.entityKind === "npc_fixed") return false;
-          toClear.push(wa);
-        }
-        for (const wa of toClear) {
-          const oSl = entities.slotsByUid.get(wa.uid);
-          if (oSl) { oSl.active = false; oSl.waitTicks = this._randWait(); }
-          state.defeatedActors.add(wa.uid);
-        }
-        return true;
-      };
-
-      for (let i = 0; i < dstWorldSlots.length; i++) {
-        const wSl = dstWorldSlots[i];
-        const sl = this.slots[i];
-        if (!sl || !sl.active || !sl.actor) {
-          wSl.active = false;
-          wSl.waitTicks = (sl && sl.waitTicks > 0) ? sl.waitTicks : this._randWait();
-          state.defeatedActors.add(wSl.uid);
-          continue;
-        }
-        const spot = resolveWorldSpot(sl.actor);
-        if (!spot || !clearOverlapOrProtectFixed(spot.pl, spot.col, spot.row, sl.actor.hCells)) {
-          wSl.active = false;
-          wSl.waitTicks = this._randWait();
-          state.defeatedActors.add(wSl.uid);
-          continue;
-        }
-        this._writeEnemyToWorldSlot(entities, wSl, sl.actor, spot.pl, spot.col, spot.row);
+    const dstWorldSlots = entities.enemySlots.filter(s => s.key === this.key);
+    const ovfKeepUids = new Set(this.overflow.map(oa => oa.sourceUid));
+    // 全体→画面単位で取り込んだ他エリア由来の敵のうち、overflow に残らないものは重複防止で消去
+    for (const pUid of this.pulledSourceUids) {
+      const srcSl = entities.slotsByUid.get(pUid);
+      if (srcSl && srcSl.key !== this.key && !ovfKeepUids.has(pUid)) {
+        srcSl.active = false;
+        srcSl.waitTicks = this._randWait();
+        state.defeatedActors.add(pUid);
       }
-
-      for (const oa of this.overflow) {
-        const oSl = entities.slotsByUid.get(oa.sourceUid);
-        if (!oSl) continue;
-        const spot = resolveWorldSpot(oa);
-        if (!spot || !clearOverlapOrProtectFixed(spot.pl, spot.col, spot.row, oa.hCells)) {
-          oSl.active = false;
-          oSl.waitTicks = this._randWait();
-          state.defeatedActors.add(oSl.uid);
-          continue;
-        }
-        this._writeEnemyToWorldSlot(entities, oSl, oa, spot.pl, spot.col, spot.row);
-      }
-      state.defeatedVersion++;
-      state.actorMoveVersion++;
     }
-    this.reset();
+
+    const protectedUids = new Set([...dstWorldSlots.map(s => s.uid), ...ovfKeepUids]);
+    const clearOverlapOrProtectFixed = (pl, col, row, hCells) => {
+      const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
+      const gx1 = gx0 + 1, gy1 = gy0 + hCells - 1;
+      const toClear = [];
+      for (const wa of entities.worldActors) {
+        if (state.defeatedActors.has(wa.uid) || protectedUids.has(wa.uid)) continue;
+        if (!CollisionUtil.rectsOverlap(gx0, gy0, gx1, gy1, wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1)) continue;
+        if (wa.entityKind === "npc_fixed") return false;
+        toClear.push(wa);
+      }
+      for (const wa of toClear) {
+        const oSl = entities.slotsByUid.get(wa.uid);
+        if (oSl) { oSl.active = false; oSl.waitTicks = this._randWait(); }
+        state.defeatedActors.add(wa.uid);
+      }
+      return true;
+    };
+
+    for (let i = 0; i < dstWorldSlots.length; i++) {
+      const wSl = dstWorldSlots[i];
+      const sl = this.slots[i];
+      if (!sl || !sl.active || !sl.actor) {
+        wSl.active = false;
+        wSl.waitTicks = (sl && sl.waitTicks > 0) ? sl.waitTicks : this._randWait();
+        state.defeatedActors.add(wSl.uid);
+        continue;
+      }
+      const spot = resolveWorldSpot(sl.actor);
+      if (!spot || !clearOverlapOrProtectFixed(spot.pl, spot.col, spot.row, sl.actor.hCells)) {
+        wSl.active = false;
+        wSl.waitTicks = this._randWait();
+        state.defeatedActors.add(wSl.uid);
+        continue;
+      }
+      this._writeEnemyToWorldSlot(entities, wSl, sl.actor, spot.pl, spot.col, spot.row);
+    }
+
+    for (const oa of this.overflow) {
+      const oSl = entities.slotsByUid.get(oa.sourceUid);
+      if (!oSl) continue;
+      const spot = resolveWorldSpot(oa);
+      if (!spot || !clearOverlapOrProtectFixed(spot.pl, spot.col, spot.row, oa.hCells)) {
+        oSl.active = false;
+        oSl.waitTicks = this._randWait();
+        state.defeatedActors.add(oSl.uid);
+        continue;
+      }
+      this._writeEnemyToWorldSlot(entities, oSl, oa, spot.pl, spot.col, spot.row);
+    }
+    state.defeatedVersion++;
+    state.actorMoveVersion++;
   },
 
   // --- ROM 差し替え時の状態退避・復元 ---
@@ -14809,7 +15010,7 @@ const SingleSim = {
       const a = this._makeActor(m, key, pa.col, pa.row, ActorSimUtil.buildActorRestoreOpts(pa, m, {
         slot: pa.slot, uid: pa.uid, sourceUid: pa.sourceUid,
         extra: {
-          spaceSuitOnly: pa.entityKind === "enemy" && HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(snap.mapId)
+          spaceSuitOnly: pa.entityKind === "enemy" && MAP_GAME_META.spaceSuitSpawnMaps.includes(snap.mapId)
         }
       }));
       ActorSimUtil.registerSpawnBlink(a.spawnBlinkUntil, nowTs);
@@ -14918,16 +15119,9 @@ const SingleSim = {
       let tc = (rNpc.col !== undefined && rNpc.col >= 0 && rNpc.col <= 20) ? rNpc.col : -1;
       let tr = (rNpc.row !== undefined && rNpc.row >= 0 && rNpc.row <= 20) ? rNpc.row : -1;
       if (tc < 0 || tr < 0 || this.readBoxFlags(buf, tc + 3, tr + 3, 2, -1) !== 0) {
-        let found = false;
-        for (let tries = 0; tries < 10; tries++) {
-          const cc = Math.floor(Math.random() * 21);
-          const rr = Math.floor(Math.random() * 21);
-          if (this.readBoxFlags(buf, cc + 3, rr + 3, 2, -1) === 0) {
-            tc = cc; tr = rr; found = true;
-            break;
-          }
-        }
-        if (!found) continue;
+        const placed = this._findRandomEmptySpot(buf);
+        if (!placed) continue;
+        [tc, tr] = placed;
       }
       sl.pendingNightRestore = null;
       const dir = rNpc.dir || DIR_CHOICES[Math.floor(Math.random() * 4)];
@@ -14973,16 +15167,7 @@ const SingleSim = {
             actor: null, fixedDef: fNpc, randDef: null, nightDismissed: false,
             pendingNightRestore: { isFixed: true, blinkMs: TIMER.spawnBlinkMs }
           };
-          const bx = fNpc.col + SINGLE_MODE_SPEC.cellOffset;
-          const by = fNpc.row + SINGLE_MODE_SPEC.cellOffset;
-          for (let dr = 0; dr < 2; dr++) {
-            for (let dc = 0; dc < 2; dc++) {
-              const cy = by + dr, cx = bx + dc;
-              if (cy >= 0 && cy < SINGLE_MODE_SPEC.bufSize && cx >= 0 && cx < SINGLE_MODE_SPEC.bufSize) {
-                buf.occ[cy * SINGLE_MODE_SPEC.bufSize + cx] = 999;
-              }
-            }
-          }
+          this.paintBoxOcc(buf, fNpc.col + SINGLE_MODE_SPEC.cellOffset, fNpc.row + SINGLE_MODE_SPEC.cellOffset, 2, 999);
           changed = true;
         }
 
@@ -14990,15 +15175,7 @@ const SingleSim = {
           for (const rNpc of npcInfo.random) {
             const sIdx = this._pickFreeSlotIndex(rNpc.k);
             if (sIdx < 0) break;
-            let placed = null;
-            for (let tries = 0; tries < 10; tries++) {
-              const col = Math.floor(Math.random() * 21);
-              const row = Math.floor(Math.random() * 21);
-              if (this.readBoxFlags(buf, col + 3, row + 3, 2, -1) === 0) {
-                placed = [col, row];
-                break;
-              }
-            }
+            const placed = this._findRandomEmptySpot(buf);
             if (placed) {
               const dir = DIR_CHOICES[Math.floor(Math.random() * 4)];
               const randDef = {
@@ -15010,11 +15187,7 @@ const SingleSim = {
                 actor: null, fixedDef: null, randDef, nightDismissed: false,
                 pendingNightRestore: { isFixed: false, blinkMs: TIMER.spawnBlinkMs }
               };
-              for (let dr = 0; dr < 2; dr++) {
-                for (let dc = 0; dc < 2; dc++) {
-                  buf.occ[(placed[1] + 3 + dr) * SINGLE_MODE_SPEC.bufSize + (placed[0] + 3 + dc)] = 999;
-                }
-              }
+              this.paintBoxOcc(buf, placed[0] + SINGLE_MODE_SPEC.cellOffset, placed[1] + SINGLE_MODE_SPEC.cellOffset, 2, 999);
             } else {
               this.slots[sIdx] = {
                 slotIdx: sIdx, kind: "npc_random", active: false, waitTicks: this._randWait(),
@@ -15064,6 +15237,8 @@ const SingleSim = {
     if (changed) {
       this.nightLeaving = true;
       state.actorMoveVersion++;
+    } else {
+      this.npcNight = true;
     }
     return changed;
   },
@@ -15243,7 +15418,7 @@ const SingleSim = {
   // --- 実機準拠 時間経過リポップ (71CEH-729BH: RND(4)外周1点・AND BFH==0) ---
   _findNpcEntrySpot(buf) {
     const off = SINGLE_MODE_SPEC.cellOffset;
-    return searchShuffledEdges([
+    return ActorSimUtil.searchShuffledEdges([
       { isH: true,  inFixed: 0,  outFixed: -2, start: 0, end: 20, dir: 0x02 },
       { isH: true,  inFixed: 20, outFixed: 22, start: 0, end: 20, dir: 0x01 },
       { isH: false, inFixed: 0,  outFixed: -2, start: 0, end: 20, dir: 0x08 },
@@ -15273,12 +15448,12 @@ const SingleSim = {
       const pool = entries.filter(e => !e.isNpc);
       if (pool.length > 0) {
         let activeEnemies = this.countActiveEnemies();
-        const spaceSuitOnly = HYD3_SPRITE_DB.encounterRules.spaceSuitSpawnMaps.includes(this.mapId);
+        const spaceSuitOnly = MAP_GAME_META.spaceSuitSpawnMaps.includes(this.mapId);
         for (const sl of this.slots) {
           if (activeEnemies >= SINGLE_MODE_SPEC.maxSlots) break;
           if (sl.active) continue;
           if (sl.waitTicks > 0) { sl.waitTicks--; continue; }
-          const m = pickRespawnMonster(pool);
+          const m = ActorSimUtil.pickRespawnMonster(pool);
           if (!m) continue;
           const hCells = m.isLarge ? 3 : 2;
           const edge = Math.floor(Math.random() * 4);
@@ -15321,7 +15496,7 @@ const SingleSim = {
         if (sl.active || sl.nightDismissed || sl.pendingNightRestore) continue;
         if (sl.kind === "npc_random" && state.npcMode === "all" && sl.randDef) {
           if (sl.waitTicks > 0) { sl.waitTicks--; continue; }
-          if (!shouldNpcRespawn(sl.randDef, sl)) continue;
+          if (!ActorSimUtil.shouldNpcRespawn(sl.randDef, sl)) continue;
           const spot = this._findNpcEntrySpot(buf);
           if (!spot) continue;
           const rNpc = sl.randDef;
@@ -15337,7 +15512,7 @@ const SingleSim = {
           respawnedAny = true;
         } else if (sl.kind === "npc_fixed" && sl.fixedDef) {
           if (sl.waitTicks > 0) { sl.waitTicks--; continue; }
-          if (!shouldNpcRespawn(sl.fixedDef, sl)) continue;
+          if (!ActorSimUtil.shouldNpcRespawn(sl.fixedDef, sl)) continue;
           const fNpc = sl.fixedDef;
           const bx = fNpc.col + SINGLE_MODE_SPEC.cellOffset;
           const by = fNpc.row + SINGLE_MODE_SPEC.cellOffset;
@@ -15754,6 +15929,121 @@ const MapRenderer = {
     }
   },
 
+  drawStaticMaskOverlay(ctx, geo, screenMap) {
+    const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+    const maskAtlas = state.tilesetCache.getMaskAtlas(gfxBank);
+    const { maskMeta } = state.tilesetCache.decodeBank(gfxBank);
+    for (const pl of geo.placements) {
+      if (pl.hiddenByMask) continue;
+      const scr = screenMap.get(pl.key);
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const cm = pl.cellMask;
+      for (let r = 0; r < 22; r++) {
+        const dy = oy + r * 16;
+        const rowOff = r * 22;
+        for (let c = 0; c < 22; c++) {
+          const idx = rowOff + c;
+          if (cm && !cm[idx]) continue;
+          const chip = scr.effDisp[idx];
+          if (maskMeta[chip].kind === "none") continue;
+          ctx.drawImage(maskAtlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, ox + c * 16, dy, 16, 16);
+        }
+      }
+    }
+  },
+
+  drawStaticAttrOverlay(ctx, geo, screenMap) {
+    for (const pl of geo.placements) {
+      if (pl.hiddenByMask) continue;
+      const scr = screenMap.get(pl.key);
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const cm = pl.cellMask;
+      for (let r = 0; r < 22; r++) {
+        const dy = oy + r * 16;
+        const rowOff = r * 22;
+        for (let c = 0; c < 22; c++) {
+          const idx = rowOff + c;
+          if (cm && !cm[idx]) continue;
+          MapRenderer.drawCellAttrOverlay(ctx, ox + c * 16, dy, scr.effAttr[idx]);
+        }
+      }
+    }
+  },
+
+  drawStaticAnnotFloor(ctx, geo, screenMap) {
+    ctx.save();
+    for (const pl of geo.placements) {
+      if (pl.hiddenByMask) continue;
+      const scr = screenMap.get(pl.key);
+      const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const cm = pl.cellMask;
+
+      for (const [idx, prim] of annotData.cellPrimary.entries()) {
+        if (cm && !cm[idx]) continue;
+        const st = ANNOT_CAT_STYLE[prim.category] || ANNOT_CAT_STYLE.info;
+        const c = idx % 22;
+        const r = Math.floor(idx / 22);
+        const dx = ox + c * 16;
+        const dy = oy + r * 16;
+        if (prim.category === "hole") {
+          ctx.strokeStyle = st.stroke;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.strokeRect(dx + 1.5, dy + 1.5, 13, 13);
+          ctx.setLineDash([]);
+        } else {
+          ctx.fillStyle = st.fill;
+          ctx.fillRect(dx, dy, 16, 16);
+          ctx.strokeStyle = st.stroke;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(dx + 0.75, dy + 0.75, 14.5, 14.5);
+        }
+      }
+    }
+    ctx.restore();
+  },
+
+  drawStaticAreaFrames(ctx, geo) {
+    ctx.save();
+    const hNorm = (geo.overlap === 2) ? MapCache.getDashedLineStrip(321, true, "rgba(255,255,255,0.42)") : null;
+    const vNorm = (geo.overlap === 2) ? MapCache.getDashedLineStrip(319, false, "rgba(255,255,255,0.42)") : null;
+    const hLoop = (geo.overlap === 2) ? MapCache.getDashedLineStrip(321, true, "rgba(240,180,40,0.34)") : null;
+    const vLoop = (geo.overlap === 2) ? MapCache.getDashedLineStrip(319, false, "rgba(240,180,40,0.34)") : null;
+    for (const pl of geo.placements) {
+      if (pl.hiddenByMask) continue;
+      const ox = pl.cellX * 16;
+      const oy = pl.cellY * 16;
+      const b = pl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
+      if (pl.cellMask) {
+        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.38)" : "rgba(255,255,255,0.42)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(ox + b.c0 * 16 + 0.5, oy + b.r0 * 16 + 0.5, (b.c1 - b.c0 + 1) * 16 - 1, (b.r1 - b.r0 + 1) * 16 - 1);
+        ctx.setLineDash([]);
+      } else if (geo.overlap === 2) {
+        const hs = pl.isLoop ? hLoop : hNorm;
+        const vs = pl.isLoop ? vLoop : vNorm;
+        ctx.drawImage(hs, ox + 16, oy + 16);
+        ctx.drawImage(hs, ox + 16, oy + 336);
+        ctx.drawImage(vs, ox + 16, oy + 17);
+        ctx.drawImage(vs, ox + 336, oy + 17);
+      } else {
+        ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.45)" : "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ox + 0.5, oy + 0.5, 22 * 16 - 1, 22 * 16 - 1);
+      }
+
+      const lx = ox + (pl.cellMask ? (b.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
+      const ly = oy + (pl.cellMask ? (b.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
+      ctx.drawImage(MapCache.getAreaBadgeCanvas(pl.key, !!pl.isLoop), lx, ly);
+    }
+    ctx.restore();
+  },
+
   renderMap(opts = {}) {
     if (!state.rom) return;
     ViewportCtrl.cancelScrollAnim();
@@ -15790,126 +16080,12 @@ const MapRenderer = {
       }
     }
 
-    // 背景マスク（スプライト遮蔽区分）オーバーレイ
-    if (state.ovMask) {
-      const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
-      const maskAtlas = state.tilesetCache.getMaskAtlas(gfxBank);
-      const { maskMeta } = state.tilesetCache.decodeBank(gfxBank);
-      for (const pl of geo.placements) {
-        if (pl.hiddenByMask) continue;
-        const scr = screenMap.get(pl.key);
-        const ox = pl.cellX * 16;
-        const oy = pl.cellY * 16;
-        const cm = pl.cellMask;
-        for (let r = 0; r < 22; r++) {
-          const dy = oy + r * 16;
-          const rowOff = r * 22;
-          for (let c = 0; c < 22; c++) {
-            const idx = rowOff + c;
-            if (cm && !cm[idx]) continue;
-            const chip = scr.effDisp[idx];
-            if (maskMeta[chip].kind === "none") continue;
-            ctx.drawImage(maskAtlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, ox + c * 16, dy, 16, 16);
-          }
-        }
-      }
-    }
-
-    // 1セルグリッド
+    if (state.ovMask) MapRenderer.drawStaticMaskOverlay(ctx, geo, screenMap);
     if (state.ovGrid) MapRenderer.drawGridLines(ctx, 0, 0, wPx, hPx);
-
-    // 壁(20H) / イベント(40H) オーバーレイ
-    if (state.ovWall || state.ovEvent) {
-      for (const pl of geo.placements) {
-        if (pl.hiddenByMask) continue;
-        const scr = screenMap.get(pl.key);
-        const ox = pl.cellX * 16;
-        const oy = pl.cellY * 16;
-        const cm = pl.cellMask;
-        for (let r = 0; r < 22; r++) {
-          const dy = oy + r * 16;
-          const rowOff = r * 22;
-          for (let c = 0; c < 22; c++) {
-            const idx = rowOff + c;
-            if (cm && !cm[idx]) continue;
-            MapRenderer.drawCellAttrOverlay(ctx, ox + c * 16, dy, scr.effAttr[idx]);
-          }
-        }
-      }
-    }
-
-    // 注釈オーバーレイ（第1層: 床ハイライト・色枠）
-    if (state.ovAnnot) {
-      ctx.save();
-      for (const pl of geo.placements) {
-        if (pl.hiddenByMask) continue;
-        const scr = screenMap.get(pl.key);
-        const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
-        const ox = pl.cellX * 16;
-        const oy = pl.cellY * 16;
-        const cm = pl.cellMask;
-
-        for (const [idx, prim] of annotData.cellPrimary.entries()) {
-          if (cm && !cm[idx]) continue;
-          const st = ANNOT_CAT_STYLE[prim.category] || ANNOT_CAT_STYLE.info;
-          const c = idx % 22;
-          const r = Math.floor(idx / 22);
-          const dx = ox + c * 16;
-          const dy = oy + r * 16;
-          if (prim.category === "hole") {
-            ctx.strokeStyle = st.stroke;
-            ctx.lineWidth = 1;
-            ctx.setLineDash([2, 2]);
-            ctx.strokeRect(dx + 1.5, dy + 1.5, 13, 13);
-            ctx.setLineDash([]);
-          } else {
-            ctx.fillStyle = st.fill;
-            ctx.fillRect(dx, dy, 16, 16);
-            ctx.strokeStyle = st.stroke;
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(dx + 0.75, dy + 0.75, 14.5, 14.5);
-          }
-        }
-      }
-      ctx.restore();
-    }
-
-    // 画面枠とエリア番号バッジ（静的レイヤへキャッシュ画像で高速描画・選択中エリアの強調枠はDOMオーバーレイ）
+    if (state.ovWall || state.ovEvent) MapRenderer.drawStaticAttrOverlay(ctx, geo, screenMap);
+    if (state.ovAnnot) MapRenderer.drawStaticAnnotFloor(ctx, geo, screenMap);
     if (state.ovFrame && state.viewMode !== "single" && (geo.mode === "full" || geo.mode === "unfold")) {
-      ctx.save();
-      const hNorm = (geo.overlap === 2) ? MapCache.getDashedLineStrip(321, true, "rgba(255,255,255,0.42)") : null;
-      const vNorm = (geo.overlap === 2) ? MapCache.getDashedLineStrip(319, false, "rgba(255,255,255,0.42)") : null;
-      const hLoop = (geo.overlap === 2) ? MapCache.getDashedLineStrip(321, true, "rgba(240,180,40,0.34)") : null;
-      const vLoop = (geo.overlap === 2) ? MapCache.getDashedLineStrip(319, false, "rgba(240,180,40,0.34)") : null;
-      for (const pl of geo.placements) {
-        if (pl.hiddenByMask) continue;
-        const ox = pl.cellX * 16;
-        const oy = pl.cellY * 16;
-        const b = pl.bounds || { c0: 0, r0: 0, c1: 21, r1: 21 };
-        if (pl.cellMask) {
-          ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.38)" : "rgba(255,255,255,0.42)";
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 4]);
-          ctx.strokeRect(ox + b.c0 * 16 + 0.5, oy + b.r0 * 16 + 0.5, (b.c1 - b.c0 + 1) * 16 - 1, (b.r1 - b.r0 + 1) * 16 - 1);
-          ctx.setLineDash([]);
-        } else if (geo.overlap === 2) {
-          const hs = pl.isLoop ? hLoop : hNorm;
-          const vs = pl.isLoop ? vLoop : vNorm;
-          ctx.drawImage(hs, ox + 16, oy + 16);
-          ctx.drawImage(hs, ox + 16, oy + 336);
-          ctx.drawImage(vs, ox + 16, oy + 17);
-          ctx.drawImage(vs, ox + 336, oy + 17);
-        } else {
-          ctx.strokeStyle = pl.isLoop ? "rgba(240,180,40,0.45)" : "rgba(255,255,255,0.55)";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(ox + 0.5, oy + 0.5, 22 * 16 - 1, 22 * 16 - 1);
-        }
-
-        const lx = ox + (pl.cellMask ? (b.c0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-        const ly = oy + (pl.cellMask ? (b.r0 * 16 + 3) : (geo.overlap === 2 ? 19 : 4));
-        ctx.drawImage(MapCache.getAreaBadgeCanvas(pl.key, !!pl.isLoop), lx, ly);
-      }
-      ctx.restore();
+      MapRenderer.drawStaticAreaFrames(ctx, geo);
     }
 
     if (!opts.skipZoom) {
@@ -16249,9 +16425,9 @@ const MapRenderer = {
     // 装備武器（攻撃モーション中）
     if (isAtk && state.playerWeaponNum > 0) {
       const wEnt = state.spriteCatalog.getWeapon(state.playerWeaponNum);
-      if (wEnt) {
-        const wMeta = wEnt.weaponMeta;
-        if (wMeta.kind === "melee" || wMeta.kind === "both") {
+      const wSpec = state.gameData && state.gameData.getWeaponSpec(state.playerWeaponNum);
+      if (wEnt && wSpec) {
+        if (wSpec.kind === "melee" || wSpec.kind === "both") {
           const [ox, oy] = HYD3_SPRITE_DB.attackOffsets.melee[state.playerDir] || [0, 2];
           const wFrame = SpritePoseResolver.resolveFrameIndex(wEnt, { dirBit: state.playerDir, pagePartIdx: 0 });
           MapRenderer.drawMaskedSpriteAtGlobal(ctx, geo, bgDecoded, sprPal, sprPalKey, wEnt, wFrame, pgX + ox, pgY + oy, 0xFF);
@@ -17307,7 +17483,7 @@ const SidePanelUI = {
       line.addEventListener("click", openSpawnTab);
       wrap.appendChild(line);
       emBox.appendChild(wrap);
-    } else if (HYD3_SPRITE_DB.encounterRules.noSpawnMaps.includes(state.mapId)) {
+    } else if (MAP_GAME_META.noSpawnMaps.includes(state.mapId)) {
       emBox.textContent = "敵・NPC出現なし";
     } else if (entries.length === 0) {
       emBox.textContent = "なし";
@@ -18392,7 +18568,7 @@ const AnnotListUI = {
   collectMapSpawnSummary(mapId) {
     const spawnUnique = [];
     const spawnCountMap = new Map();
-    const isNoSpawnMap = HYD3_SPRITE_DB.encounterRules.noSpawnMaps.includes(mapId);
+    const isNoSpawnMap = MAP_GAME_META.noSpawnMaps.includes(mapId);
     if (!isNoSpawnMap && mapId !== 0x21) {
       const { entries: rawSpawnEntries } = EncounterResolver.getMapEnemySlots(state.rom, state.profile, mapId);
       for (const e of rawSpawnEntries) {
@@ -19340,6 +19516,9 @@ const MapNavCtrl = {
     AnnotListUI.syncAnnotScopeForViewMode();
     MapNavCtrl.syncAndRender();
     ViewportCtrl.ensureSelectedCellVisible();
+    if (MapGeo.isSingleCenterWindowMode() && state.renderGeo && state.timeKey === "night") {
+      WorldSim.purgeOffscreenNightNpcsInSingleWindow(state.renderGeo, MapRenderer.getViewportCanvasRect(state.renderGeo, 0));
+    }
   },
 
   toggleSingleViewMode() {
@@ -19352,6 +19531,7 @@ const MapNavCtrl = {
       }
       state.prevMultiZoom = null;
       if (wasSingleFixed) handoffSingleSimToWorld();
+      WorldSim.purgeOutOfOriginNightNpcs();
       AnnotListUI.syncAnnotScopeForViewMode();
       MapNavCtrl.syncAndRender();
       ViewportCtrl.scrollToSelectedScreen(true);
@@ -19371,6 +19551,7 @@ const MapNavCtrl = {
     }
     state.prevMultiZoom = null;
     if (wasSingleFixed) handoffSingleSimToWorld();
+    WorldSim.purgeOutOfOriginNightNpcs();
     MapGeo.centerLoopOriginOnKey(state.curKey);
     AnnotListUI.syncAnnotScopeForViewMode();
     MapNavCtrl.syncAndRender();
@@ -19485,6 +19666,125 @@ const MapNavCtrl = {
     }
     if (state.viewMode !== "single") ViewportCtrl.scrollToSelectedScreen();
     setStatus(`開始地点へ移動しました (地上 00H / エリア 09H / X=${DEFAULT_START.x}, Y=${DEFAULT_START.y} / 階数=${DEFAULT_START.floor})`, "ok");
+  },
+
+  ACTION_ORDER: Object.freeze(["none", "move", "attack"]),
+
+  setLangMode(nextLang) {
+    if (nextLang !== "jp" && nextLang !== "en") return;
+    if (state.langMode === nextLang) return;
+    state.langMode = nextLang;
+    MapNavCtrl.syncControls();
+    if (state.rom) {
+      SidePanelUI.renderCellInfo();
+      MapCache.uiSig.annotRender = "";
+      AnnotListUI.renderAreaAnnotationList(false);
+      if (GameMsgWindow.isOpen()) GameMsgWindow.render();
+    }
+  },
+
+  setTimeKey(nextTimeKey) {
+    if (state.timeKey === nextTimeKey) return;
+    const prevTimeKey = state.timeKey;
+    state.timeKey = nextTimeKey;
+    if (prevTimeKey !== "night" && nextTimeKey === "night") {
+      if (SingleSim.isActive()) {
+        SingleSim.triggerNightTransition();
+        WorldSim.purgeOffscreenNightNpcsForSingleFixed(state.curKey);
+      } else {
+        WorldSim.applyWorldNightTransition();
+      }
+    } else if (prevTimeKey === "night" && nextTimeKey !== "night") {
+      const hasActiveWorldNight = WorldSim.isWorldNightLeavingActive();
+      if (!hasActiveWorldNight && MapCache.worldNightLeaving) {
+        MapCache.worldNightLeaving = null;
+      }
+      if (SingleSim.isActive()) {
+        SingleSim.restoreFromNightToDay();
+        if (hasActiveWorldNight) WorldSim.restoreWorldNightActors();
+      } else if (hasActiveWorldNight) {
+        WorldSim.restoreWorldNightActors();
+      } else {
+        WorldSim.prepareWorldNightToDayRestore();
+      }
+    }
+    MapNavCtrl.syncAndRender();
+  },
+
+  setCharDisplayMode(v) {
+    if (v === "all") {
+      state.npcMode = "all";
+      state.ovEnemy = true;
+    } else if (v === "fixed") {
+      state.npcMode = "fixed";
+      state.ovEnemy = false;
+    } else {
+      state.npcMode = "none";
+      state.ovEnemy = false;
+    }
+    state.defeatedActors.clear();
+    state.dyingActors.clear();
+    state.defeatedVersion++;
+    MapCache.clear("entities");
+    if (SingleSim.isActive()) {
+      SingleSim.enterArea(state.mapId, state.variantIdx, state.curKey, { isWarp: true, forceReset: true });
+    }
+    MapNavCtrl.syncAndRender();
+  },
+
+  setActionMode(nextMode) {
+    if (state.actionMode === nextMode) return;
+    state.actionMode = nextMode;
+    if (nextMode !== "attack") {
+      state.enemyShots = [];
+      state.enemyMeleeEffects = [];
+      state.playerBlinkUntil = 0;
+      state.playerBlinkColor = "";
+      state.playerHitInvulnUntil = 0;
+      BossCtrl.clearShots();
+      if (state.rom) {
+        const list = SingleSim.isActive() ? SingleSim.getActiveActors() : WorldSim.getWorldEntitiesCached().worldActors;
+        for (const wa of list) {
+          wa.atkState = 0;
+          wa.atkPoseUntil = 0;
+        }
+      }
+    }
+    if (nextMode === "none") {
+      state.animPhase = 0;
+      state.spawnBlinkMaxUntil = 0;
+      if (state.rom) {
+        const list = SingleSim.isActive() ? SingleSim.getActiveActors() : WorldSim.getWorldEntitiesCached().worldActors;
+        for (const wa of list) wa.spawnBlinkUntil = 0;
+      }
+      if (SingleSim.isActive()) SingleSim.resetActorPositions();
+      else WorldSim.resetWorldActorPositions();
+    }
+    MapNavCtrl.syncControls();
+    SimCtrl.sync();
+    if (state.rom && !ViewportCtrl.isAnimating()) {
+      MapRenderer.renderDynamicLayer({ full: false });
+      SidePanelUI.renderCellInfo();
+    }
+  },
+
+  cycleActionMode(step = 1) {
+    const order = MapNavCtrl.ACTION_ORDER;
+    const idx = order.indexOf(state.actionMode);
+    const next = order[(Math.max(0, idx) + step + order.length) % order.length];
+    MapNavCtrl.setActionMode(next);
+  },
+
+  toggleRespawnMode() {
+    state.respawnMode = (state.respawnMode === "none") ? "all" : "none";
+    MapNavCtrl.syncControls();
+  },
+
+  toggleSightHideSprites() {
+    if (!state.rom || state.sightMode <= 0) return;
+    state.sightHideSprites = !state.sightHideSprites;
+    MapNavCtrl.syncControls();
+    if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
   },
 
   toggleOverlaySpec(spec) {
@@ -20226,11 +20526,10 @@ const PlayerCtrl = {
 
   applyMeleeHit() {
     if (!state.rom || state.playerMode !== "attack" || !state.selectedCell) return false;
-    const wEnt = (state.playerWeaponNum > 0 && state.spriteCatalog)
-      ? state.spriteCatalog.getWeapon(state.playerWeaponNum)
+    const wSpec = (state.playerWeaponNum > 0 && state.gameData)
+      ? state.gameData.getWeaponSpec(state.playerWeaponNum)
       : null;
-    const wMeta = wEnt && wEnt.weaponMeta;
-    const meleeRange = wMeta ? (wMeta.meleeRange || 0) : 1; // 武器なし(素手)は実機539BH準拠で直接距離1
+    const meleeRange = wSpec ? (wSpec.meleeRange || 0) : 1; // 武器なし(素手)は実機539BH準拠で直接距離1
     if (meleeRange <= 0) return false;
     const geo = state.renderGeo || MapGeo.computeRenderGeometry();
     const pPl = MapGeo.findPlacementForCell(geo, state.selectedCell);
@@ -20250,18 +20549,17 @@ const PlayerCtrl = {
 
     const geo = state.renderGeo || MapGeo.computeRenderGeometry();
     const pPl = MapGeo.findPlacementForCell(geo, state.selectedCell);
-    const wEnt = (state.playerWeaponNum > 0 && state.spriteCatalog)
-      ? state.spriteCatalog.getWeapon(state.playerWeaponNum)
+    const wSpec = (state.playerWeaponNum > 0 && state.gameData)
+      ? state.gameData.getWeaponSpec(state.playerWeaponNum)
       : null;
-    const wMeta = wEnt && wEnt.weaponMeta;
     let defeatedAny = false;
 
     // 1. 近接攻撃の命中判定（実機 4824H 準拠: 幅1セル直線で邪魔な敵・NPCを消去）
     if (this.applyMeleeHit()) defeatedAny = true;
 
     // 2. 飛び道具発射（画面単位は現在画面内、それ以外は自機を中心とした1画面[22×22セル]範囲内の弾数で同時発射数を制限）
-    if (pPl && wMeta && (wMeta.kind === "ranged" || wMeta.kind === "both")) {
-      const maxShots = wMeta.maxShots || 1;
+    if (pPl && wSpec && (wSpec.kind === "ranged" || wSpec.kind === "both")) {
+      const maxShots = wSpec.maxShots || 1;
       const pgX = pPl.cellX + state.selectedCell.col;
       const pgY = pPl.cellY + state.selectedCell.row;
       const winX0 = (geo.mode === "single") ? pPl.cellX : (pgX - 10);
@@ -20315,8 +20613,8 @@ const PlayerCtrl = {
               gy: sgy,
               dir: state.playerDir,
               weaponNum: state.playerWeaponNum,
-              partIdx: (wMeta.kind === "both") ? 1 : 0,
-              remain: wMeta.shotRange || 5
+              partIdx: (wSpec.kind === "both") ? 1 : 0,
+              remain: wSpec.shotRange || 5
             });
           }
         }
@@ -21467,9 +21765,25 @@ function openRomFile(file) {
       state.rom = bytes;
       state.profile = profile;
       state.tilesetCache = new TilesetCache(bytes, profile, state.msx1PalMode);
+      state.msgCatalog = MessageRomResolver.buildCatalog(bytes, profile);
+      state.gameData = GameDataRomResolver.buildCatalog(bytes, profile, state.msgCatalog);
+      EncounterResolver.setContext({
+        msgCatalog: state.msgCatalog,
+        npcEventMapBase: state.gameData.npcEventMapBase,
+        specialEvents: MAP_GAME_META.npcSpecialEvents,
+        npcShortTags: MAP_GAME_META.npcShortTags,
+        noSpawnMaps: MAP_GAME_META.noSpawnMaps,
+        mapSectionLabels: MAP_GAME_META.mapSectionLabels
+      });
       state.spriteCache = new SpriteCache(bytes, profile);
       state.spriteCatalog = SpriteRomResolver.buildCatalog(bytes, profile);
-      state.msgCatalog = MessageRomResolver.buildCatalog(bytes, profile);
+      const selPWpn = $("selPlayerWeapon");
+      if (selPWpn && state.gameData) {
+        for (let i = 1; i <= 14; i++) {
+          const opt = selPWpn.querySelector(`option[value="${i}"]`);
+          if (opt) opt.textContent = `${i}: ${state.gameData.getItemName(i - 1)}`;
+        }
+      }
       state.tilesetCols = 0;
       state.pinnedChips.clear();
       state.dragHighlightChip = null;
@@ -21520,80 +21834,6 @@ function openRomFile(file) {
 /* ============================================================================
  * 9. 初期化・イベント接続
  * ============================================================================ */
-
-function setCharDisplayMode(v) {
-  if (v === "all") {
-    state.npcMode = "all";
-    state.ovEnemy = true;
-  } else if (v === "fixed") {
-    state.npcMode = "fixed";
-    state.ovEnemy = false;
-  } else {
-    state.npcMode = "none";
-    state.ovEnemy = false;
-  }
-  MapCache.clear("entities");
-  if (SingleSim.isActive()) {
-    SingleSim.enterArea(state.mapId, state.variantIdx, state.curKey, { isWarp: true, forceReset: true });
-  }
-  MapNavCtrl.syncAndRender();
-}
-
-const ACTION_ORDER = ["none", "move", "attack"];
-
-function setActionMode(nextMode) {
-  if (state.actionMode === nextMode) return;
-  state.actionMode = nextMode;
-  if (nextMode !== "attack") {
-    state.enemyShots = [];
-    state.enemyMeleeEffects = [];
-    state.playerBlinkUntil = 0;
-    state.playerBlinkColor = "";
-    state.playerHitInvulnUntil = 0;
-    BossCtrl.clearShots();
-    if (state.rom) {
-      const list = SingleSim.isActive() ? SingleSim.getActiveActors() : WorldSim.getWorldEntitiesCached().worldActors;
-      for (const wa of list) {
-        wa.atkState = 0;
-        wa.atkPoseUntil = 0;
-      }
-    }
-  }
-  if (nextMode === "none") {
-    state.animPhase = 0;
-    state.spawnBlinkMaxUntil = 0;
-    if (state.rom) {
-      const list = SingleSim.isActive() ? SingleSim.getActiveActors() : WorldSim.getWorldEntitiesCached().worldActors;
-      for (const wa of list) wa.spawnBlinkUntil = 0;
-    }
-    if (SingleSim.isActive()) SingleSim.resetActorPositions();
-    else WorldSim.resetWorldActorPositions();
-  }
-  MapNavCtrl.syncControls();
-  SimCtrl.sync();
-  if (state.rom && !ViewportCtrl.isAnimating()) {
-    MapRenderer.renderDynamicLayer({ full: false });
-    SidePanelUI.renderCellInfo();
-  }
-}
-
-function cycleActionMode(step = 1) {
-  const idx = ACTION_ORDER.indexOf(state.actionMode);
-  const next = ACTION_ORDER[(Math.max(0, idx) + step + ACTION_ORDER.length) % ACTION_ORDER.length];
-  setActionMode(next);
-}
-
-function toggleRespawnMode() {
-  state.respawnMode = (state.respawnMode === "none") ? "all" : "none";
-  MapNavCtrl.syncControls();
-}
-
-function toggleSightHideSprites() {
-  if (!state.rom || state.sightMode <= 0) return;
-  state.sightHideSprites = !state.sightHideSprites;
-  MapNavCtrl.syncControls();
-  if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
-}
 
 function initUI() {
   initTheme();
@@ -21686,14 +21926,14 @@ function initUI() {
   // 時間帯
   document.querySelectorAll("#timeSeg button").forEach(btn => {
     btn.addEventListener("click", () => {
-      setTimeKey(btn.dataset.time);
+      MapNavCtrl.setTimeKey(btn.dataset.time);
     });
   });
 
   // 言語切替
   document.querySelectorAll("#langSeg button").forEach(btn => {
     btn.addEventListener("click", () => {
-      setLangMode(btn.dataset.lang);
+      MapNavCtrl.setLangMode(btn.dataset.lang);
       btn.blur();
     });
   });
@@ -21703,7 +21943,7 @@ function initUI() {
     $(ov.btnId).addEventListener("click", () => MapNavCtrl.toggleOverlaySpec(ov));
   }
   $("selOvNpc").addEventListener("change", e => {
-    setCharDisplayMode(e.target.value);
+    MapNavCtrl.setCharDisplayMode(e.target.value);
     e.target.blur();
   });
   $("btnRerollSpawn").addEventListener("click", e => {
@@ -21715,11 +21955,11 @@ function initUI() {
     PlayerCtrl.setMode(state.playerMode === "none" ? "attack" : "none");
   });
   $("btnActionMode").addEventListener("click", e => {
-    cycleActionMode(1);
+    MapNavCtrl.cycleActionMode(1);
     e.currentTarget.blur();
   });
   $("btnRespawnMode").addEventListener("click", e => {
-    toggleRespawnMode();
+    MapNavCtrl.toggleRespawnMode();
     e.currentTarget.blur();
   });
   $("selPlayerEquip").addEventListener("change", e => {
@@ -21805,7 +22045,7 @@ function initUI() {
     e.target.blur();
   });
   $("btnSightHideSpr").addEventListener("click", e => {
-    toggleSightHideSprites();
+    MapNavCtrl.toggleSightHideSprites();
     e.currentTarget.blur();
   });
 
@@ -22915,11 +23155,11 @@ function bindKeyboardInput() {
       if (e.repeat) return;
       const order = ["dawn", "day", "dusk", "night"];
       const step = e.shiftKey ? -1 : 1;
-      setTimeKey(order[(order.indexOf(state.timeKey) + step + order.length) % order.length]);
+      MapNavCtrl.setTimeKey(order[(order.indexOf(state.timeKey) + step + order.length) % order.length]);
     },
     u: e => {
       if (e.repeat) return;
-      setLangMode(state.langMode === "jp" ? "en" : "jp");
+      MapNavCtrl.setLangMode(state.langMode === "jp" ? "en" : "jp");
     },
     l: e => {
       if (e.repeat) return;
@@ -22942,7 +23182,7 @@ function bindKeyboardInput() {
       MapNavCtrl.syncControls();
       if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
     },
-    h: e => { if (!e.repeat) toggleSightHideSprites(); },
+    h: e => { if (!e.repeat) MapNavCtrl.toggleSightHideSprites(); },
     q: e => {
       if (e.repeat) return;
       if (!MapGeo.canUseRegionMask()) {
@@ -22980,10 +23220,10 @@ function bindKeyboardInput() {
       if (e.repeat) return;
       const order = ["none", "fixed", "all"];
       const cur = (state.npcMode === "all" || state.ovEnemy) ? "all" : (state.npcMode === "fixed" ? "fixed" : "none");
-      setCharDisplayMode(order[(order.indexOf(cur) + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
+      MapNavCtrl.setCharDisplayMode(order[(order.indexOf(cur) + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
     },
-    a: e => { if (!e.repeat) cycleActionMode(e.shiftKey ? -1 : 1); },
-    o: e => { if (!e.repeat) toggleRespawnMode(); },
+    a: e => { if (!e.repeat) MapNavCtrl.cycleActionMode(e.shiftKey ? -1 : 1); },
+    o: e => { if (!e.repeat) MapNavCtrl.toggleRespawnMode(); },
     z: e => {
       if (state.playerMode !== "attack") return false;
       if (!e.repeat) PlayerCtrl.startAttackHold();
