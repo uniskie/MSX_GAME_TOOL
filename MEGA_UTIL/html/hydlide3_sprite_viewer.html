@@ -948,17 +948,16 @@
 <script>
 "use strict";
 
-/* === HYD3_SPRITE_CORE:START === */
+/* === HYD3_GFX_CORE:START === */
 /* ============================================================================
- * 共通スプライトコア (データ駆動 8 モジュール)
- *   1. HYD3_SPRITE_DB     : 静的スキーマ・向き/アニメ規則・関連性DB・ROM配置定義
+ * 第1層: グラフィック描画コア (HYD3_GFX_CORE / データ駆動 7 モジュール)
+ *   1. HYD3_GFX_DB        : 静的スキーマ・向き/アニメ規則・スプライト対応・ROM配置定義
  *   2. RomDetector        : MSX1/MSX2・前期/後期ロット判別
- *   3. EncounterResolver  : バンク8 登場リスト・マスタ42種・固定/ランダムNPC直読み
- *   4. SpriteRomResolver  : バンク15 テーブル検出・O(1)逆引き付きカタログ生成
- *   5. SpriteCodec / Cache: MSX1/MSX2統一デコード・パレット取得・フレームキャッシュ
- *   6. SpriteMaskComposer : 実機 B364H/B3A5H/B782H 準拠 2.5D背景マスク合成エンジン
- *   7. SpritePoseResolver : 実機方向ビット・歩行/攻撃ポーズ・アニメ進行の統一解決
- *   8. BgBankDecoder      : MSX1 SCREEN2 / MSX2 SCREEN7 共通BGタイル・マスク・パレット展開
+ *   3. SpriteRomResolver  : バンク15 テーブル検出・O(1)逆引き付きカタログ生成（疎結合）
+ *   4. SpriteCodec / Cache: MSX1/MSX2統一デコード・パレット取得・フレームキャッシュ
+ *   5. SpriteMaskComposer : 実機 B364H/B3A5H/B782H 準拠 2.5D背景マスク合成エンジン
+ *   6. SpritePoseResolver : 実機方向ビット・歩行/攻撃ポーズ・アニメ進行の統一解決
+ *   7. BgBankDecoder      : MSX1 SCREEN2 / MSX2 SCREEN7 共通BGタイル・マスク・パレット展開
  * ============================================================================ */
 
 const hex2 = n => (n & 0xFF).toString(16).toUpperCase().padStart(2, "0");
@@ -1039,7 +1038,7 @@ const MSX1_PALETTE_PROFILES = {
   }
 };
 
-const HYD3_SPRITE_DB = Object.freeze({
+const HYD3_GFX_DB = Object.freeze({
   colorNames: [
     "透明(黒)","黒","中緑","明緑","濃青","明青","暗赤","シアン",
     "中赤","明赤","暗黄","明黄","濃緑","紫","灰","白"
@@ -1210,127 +1209,20 @@ const HYD3_SPRITE_DB = Object.freeze({
     }
   },
 
-  // 武器 14 種（D097H = 1..14、アイテムID = 0..13 / 実機表 53C9H・6F9FH: [直接距離D09BH, 飛距離D09CH, 同時弾数D09DH]）
-  weapons: [
-    { num: 1,  itemId: 0,  name: "ナイフ",       kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0E, 0x00] },
-    { num: 2,  itemId: 1,  name: "短剣",         kind: "melee",  meleeRange: 2, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0F, 0x00] },
-    { num: 3,  itemId: 2,  name: "長剣",         kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0E, 0x01] },
-    { num: 4,  itemId: 3,  name: "聖なる剣",     kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0A, 0x01] },
-    { num: 5,  itemId: 4,  name: "銀製の剣",     kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0F, 0x01] },
-    {
-      num: 6, itemId: 5, name: "炎の剣", kind: "both", meleeRange: 2, maxShots: 2, shotRange: 15, fallbackMsx1: [0x08, 0x02],
-      pageParts: [
-        { part: "melee",  label: "刀身:", shortTag: "剣", pageDelta: 0 },
-        { part: "ranged", label: "火球:", shortTag: "弾", pageDelta: 1 }
-      ],
-      note: "炎の剣: 頁02H=手元の刀身(D=0CH) / 頁03H=発射される火球(D=0DH〜0FH) / 同時2発・飛距離15"
-    },
-    { num: 7,  itemId: 6,  name: "光の剣",       kind: "melee",  meleeRange: 3, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x07, 0x04] },
-    { num: 8,  itemId: 7,  name: "スリング",     kind: "ranged", meleeRange: 0, maxShots: 1, shotRange: 5,  fallbackMsx1: [0x0B, 0x05] },
-    { num: 9,  itemId: 8,  name: "やり",         kind: "ranged", meleeRange: 0, maxShots: 2, shotRange: 10, fallbackMsx1: [0x02, 0x06] },
-    { num: 10, itemId: 9,  name: "小型の弓",     kind: "ranged", meleeRange: 0, maxShots: 2, shotRange: 15, fallbackMsx1: [0x0B, 0x07] },
-    { num: 11, itemId: 10, name: "偉大な弓",     kind: "ranged", meleeRange: 0, maxShots: 3, shotRange: 99, fallbackMsx1: [0x0A, 0x07] },
-    { num: 12, itemId: 11, name: "こん棒",       kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x06, 0x08] },
-    { num: 13, itemId: 12, name: "オノ",         kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0E, 0x09] },
-    { num: 14, itemId: 13, name: "戦闘用のオノ", kind: "melee",  meleeRange: 1, maxShots: 0, shotRange: 0,  fallbackMsx1: [0x0F, 0x09] }
-  ],
-
-  // 全 69 種アイテム日本語名（ID 00H〜44H / MSX実ROMアイテム表順）
-  itemNames: [
-    "ナイフ", "短剣", "長剣", "聖なる剣", "銀製の剣", "炎の剣", "光の剣",
-    "スリング", "やり", "小型の弓", "偉大な弓", "こん棒", "オノ", "戦闘用のオノ",
-    "革の服", "鎖かたびら", "鋼製のヨロイ", "銀製のヨロイ", "魔法のヨロイ", "妖精のヨロイ",
-    "盾", "精神の盾", "鋼製の盾", "命の盾", "妖精の盾",
-    "かぶと", "和風かぶと", "星飾りのかぶと", "妖精のかぶと",
-    "体力回復剤", "解毒剤", "薬草", "+3体力回復剤", "+5体力回復剤", "完全体力回復剤",
-    "ソーマの杯", "まやかしの薬",
-    "両替機", "神の十字架", "戦士の石", "キャンプの道具", "真夜中の目", "魔法のお守り",
-    "食料", "ランプ", "オイル", "スーパーオイル",
-    "$10金貨", "$100金貨", "$1000金貨", "VIPカード", "ニベアんクリーム",
-    "熱田神宮のお守り", "由美ちゃん人形", "T&Eパック", "おどレーター", "漬物の石", "太陽のオイル",
-    "ドラゴンの牙", "ジムの巻物", "暗証カード", "雲の石", "角笛", "バラリスの像",
-    "出口のお守り", "宇宙コンパス", "宇宙服", "次元のお守り", "聖水"
-  ],
-
-  // 戦利品ドロップ表記（バンク14 663FH: +3BH が 0 以外のとき RND(+3BH)==0［確率 1/N］で +3CH を入手）
-  formatDropInfo(entry) {
-    if (!entry || entry.isNpc || !entry.dropRate) return "";
-    const nm = this.itemNames[entry.dropItemId] || `アイテム ${hex2(entry.dropItemId)}H`;
-    const pct = (100 / entry.dropRate).toFixed(1);
-    return `${nm} (1/${entry.dropRate}・${pct}%)`;
+  // 武器グラフィック構造定義（名称・飛距離・同時弾数は第2層 GameDataRomResolver で ROM から動的取得）
+  weaponCount: 14,
+  weaponPageParts: {
+    6: [
+      { part: "melee",  label: "刀身:", shortTag: "剣", pageDelta: 0 },
+      { part: "ranged", label: "火球:", shortTag: "弾", pageDelta: 1 }
+    ]
   },
 
-  // モンスター・NPC 42 種（バンク8 8683H/8959H に対応）
-  monsterJpNames: [
-    "王様", "男の人", "店主", "女の人(Lady)", "女の人(Female)", "老人", "長老", "衛兵", "兵士",
-    "ヘビースライム", "スライム", "ジェリー", "ダークアイ", "ゾンビ", "グール", "ガイコツ騎士",
-    "浮遊霊", "悪霊", "殺人クワガタ", "巨大軍隊アリ", "バルバル", "エルガル", "吸血こうもり",
-    "グバ", "ガルバ", "護衛ロボット", "ディフェンサー", "悪の騎士", "闇の戦士", "バクラス",
-    "ハルトフォース", "ゾッド", "ガイザー", "サラ", "自動攻撃装置", "ビーコン", "人面石",
-    "影の悪魔", "地獄の使者", "樹木の精", "食人樹", "吸血鬼"
-  ],
-
-  npcShortTags: {
-    0x00: "王", 0x01: "男", 0x02: "店", 0x03: "女", 0x04: "女",
-    0x05: "老", 0x06: "長", 0x07: "衛", 0x08: "兵"
-  },
-
-  mapSectionLabels: [
-    "00H: 地上", "01H: 異次元", "02H: 森の街", "03H: 地下の街", "04H: 水のお城",
-    "05H: 幻想の街", "06H: 天空のお城", "07H–08H: ハーベルの塔 1–2F",
-    "09H–0CH: ハーベルの塔 3–6F", "0DH–0FH: ハーベルの塔 7–196F",
-    "10H–13H: ハーベルの塔 197–200F / 天空の街",
-    "14H: 慰霊の洞窟", "15H: 禁断の洞窟 B1F", "16H: 禁断の洞窟 B2F",
-    "17H: 宇宙空間", "18H: 宇宙船", "19H: 失われた宮殿 1F",
-    "1AH: 失われた宮殿 2F", "1BH: 失われた宮殿 3F",
-    "1CH: 時のとびら B1F", "1DH: 時のとびら B2F", "1EH: 時のとびら B3F",
-    "1FH: 時のとびら B4F", "20H: 時のとびら B5F"
-  ],
-
-  npcEventMapBase: { 0x02: 0x00, 0x03: 0x2D, 0x04: 0x5A, 0x05: 0x87, 0x06: 0xC3, 0x11: 0xF0 },
-
-  npcSpecialEvents: {
-    0x5A: {
-      tag: "イベント", badge: "王", title: "王様（ドラゴンの牙イベント）",
-      shortNote: "ドラゴンの牙イベント",
-      detail: "マッドドラゴン撃破後(D08CH=1)にドラゴンの牙を渡すと宝物庫(08H)が開放される(D08CH=2)"
-    },
-    0x69: {
-      tag: "台詞変化", badge: "話", title: "暗証カード紛失の女性（台詞変化）",
-      shortNote: "暗証カードで台詞変化",
-      detail: "暗証カード入手前(0069H)は応接室のヒント、入手後(D08DH≠0)は台詞が変化(0134H)"
-    },
-    0xC2: {
-      tag: "アイテム", badge: "貰", title: "出口のお守りをくれる男",
-      shortNote: "出口のお守り入手",
-      detail: "バラリスの像入手済(D08FH≠0)かつ未受取(D090H=0)のとき話しかけると「出口のお守り」を入手（昼・朝夕のみ出現）"
-    },
-    0xDC: {
-      tag: "アイテム", badge: "貰", title: "薬草をくれるNPC",
-      shortNote: "薬草入手",
-      detail: "話しかけて「はい」を選ぶと「薬草」(MP+20)を何度でも入手できる（上限10個 / 隣のk=1は通常会話のみ）"
-    },
-    0xF1: {
-      tag: "台詞変化", badge: "話", title: "176階・雲の石のヒント（台詞変化）",
-      shortNote: "雲の石使用中で台詞変化",
-      detail: "「はい」選択時、雲の石使用中(D08EH≠0)と未使用時で返答が変化(0135H/0136H)"
-    }
-  },
-
-  // 出現・弾関連ルール
-  encounterRules: {
+  // 敵スプライト定義 (05H〜1DH) と弾スプライト (00H〜18H) の構造対応
+  spriteLinkRules: {
     enemyDefCount: 30,
     bulletCount: 25,
-    bulletEnemyDefOffset: 5, // 敵スプライト 05H〜1DH ⇔ 弾 00H〜18H
-    rangedReachThreshold: 4, // reach >= 4: 遠距離飛び道具 / 1..3: 近接攻撃エフェクト
-    bossBullets: {
-      0x01: { bossName: "ガイザック", note: "ガイザック戦攻撃弾(40F4H)" }
-    },
-    noSpawnMaps: [0x10, 0x12, 0x13],
-    spaceSuitSpawnMaps: [0x17, 0x18],
-    bossMaps: {
-      0x21: { name: "ガイザック", stat: "HP:1500 / ボス戦", bulletId: 0x01 }
-    },
+    bulletEnemyDefOffset: 5,
     enemyDefToBulletId(defId) {
       const id = (defId & 0x7F) - this.bulletEnemyDefOffset;
       return (id >= 0 && id < this.bulletCount) ? id : null;
@@ -1345,7 +1237,13 @@ const HYD3_SPRITE_DB = Object.freeze({
   romLayouts: {
     MSX1: {
       player: { baseOff: 0x48000, configStride: 0x300, frameBytes: 0x40, attackOff: 0x200, planeBytes: 0x20, colors: [0x01, 0x0F], blinkColor: 0x06 },
-      weapon: { baseOff: 0x49B00, pageBytes: 0x80, frameBytes: 0x20 },
+      weapon: {
+        baseOff: 0x49B00, pageBytes: 0x80, frameBytes: 0x20,
+        fallbackTbl: [
+          [0x0E,0x00],[0x0F,0x00],[0x0E,0x01],[0x0A,0x01],[0x0F,0x01],[0x08,0x02],[0x07,0x04],
+          [0x0B,0x05],[0x02,0x06],[0x0B,0x07],[0x0A,0x07],[0x06,0x08],[0x0E,0x09],[0x0F,0x09]
+        ]
+      },
       enemy:  { normalFrameBytes: 0x40, largeFrameBytes: 0x80, blinkColor: 0x08 },
       fairy:  { baseOff: 0x11103, frameBytes: 0x60, colors: [0x03, 0x0B, 0x07] },
       bullet: { baseOff: 0x28000, entryBytes: 0x80, frameBytes: 0x20, defaultColTableOff: 0x1F0CF },
@@ -1439,262 +1337,19 @@ const RomDetector = {
   }
 };
 
-/* ---------- 3. EncounterResolver (ROM 直読み: 登場リスト・マスタ42種・固定/ランダムNPC) ---------- */
-
-const EncounterResolver = {
-  readAsciiZ(rom, off, len) {
-    let s = "";
-    for (let i = 0; i < len; i++) {
-      const b = rom[off + i];
-      if (b === 0) break;
-      if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
-    }
-    return s.trim();
-  },
-
-  getMasterEntry(rom, profile, mid) {
-    const base = profile.monsterMasterTable + mid * 64;
-    const en = this.readAsciiZ(rom, base + 0x0F, 15);
-    const jp = HYD3_SPRITE_DB.monsterJpNames[mid] || en || `#${hex2(mid)}H`;
-    const moveMask = rom[base + 0x1E];
-    const flg = rom[base + 0x21];
-    const straightSteps = rom[base + 0x22];
-    const animParam = rom[base + 0x23];
-    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
-    const maxHp = rom[base + 0x27] | (rom[base + 0x28] << 8);
-    const str = rom[base + 0x2C];
-    const agi = rom[base + 0x2D];
-    const atk = rom[base + 0x2E];
-    const def = rom[base + 0x2F];
-    const respawnDiv = rom[base + 0x36];
-    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
-    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
-    const dropRate = rom[base + 0x3B];
-    const dropItemId = rom[base + 0x3C];
-    const reach = rom[base + 0x3D];
-    const aux = rom[base + 0x3E];
-    const defByte = rom[base + 0x3F];
-    const spriteDefId = defByte & 0x7F;
-    const isNpc = (aux === 0xFF);
-    const hasDrop = !isNpc && dropRate > 0;
-    const dropItemName = hasDrop
-      ? (HYD3_SPRITE_DB.itemNames[dropItemId] || `アイテム ${hex2(dropItemId)}H`)
-      : "";
-    const dropProbText = hasDrop ? `1/${dropRate} (${(100 / dropRate).toFixed(1)}%)` : "";
-    return {
-      id: mid,
-      mid,
-      jp,
-      en,
-      hp,
-      maxHp,
-      str,
-      agi,
-      atk,
-      def,
-      exp,
-      gold,
-      reach,
-      respawnDiv,
-      dropRate,
-      dropItemId,
-      dropItemName,
-      dropProbText,
-      moveMask,
-      straightSteps,
-      animParam,
-      aux,
-      flg,
-      defByte,
-      spriteDefId,
-      bulletId: HYD3_SPRITE_DB.encounterRules.enemyDefToBulletId(spriteDefId),
-      isLarge: (defByte & 0x80) !== 0,
-      isNpc,
-      isGood: (flg & 0x40) !== 0 && !isNpc,
-      isRanged: !isNpc && reach >= HYD3_SPRITE_DB.encounterRules.rangedReachThreshold,
-      ignoreWall: (flg & 0x01) !== 0,
-      noMask: (flg & 0x01) !== 0,
-      animOnStop: (flg & 0x08) !== 0,
-      stayInScreen: (flg & 0x20) !== 0,
-      noRespawn: (flg & 0x04) !== 0,
-      shortTag: HYD3_SPRITE_DB.npcShortTags[mid] || "人"
-    };
-  },
-
-  getAllMonsters(rom, profile) {
-    const out = new Array(42);
-    for (let mid = 0; mid < 42; mid++) {
-      out[mid] = this.getMasterEntry(rom, profile, mid);
-    }
-    return out;
-  },
-
-  getMapSection(rom, profile, mapId) {
-    for (let i = 0; i < 23; i++) {
-      if (mapId < rom[profile.enemyBoundTable + i]) return i;
-    }
-    return 23;
-  },
-
-  getMapEnemySlots(rom, profile, mapId) {
-    const sec = this.getMapSection(rom, profile, mapId);
-    const ids = [];
-    const entries = [];
-    for (let s = 0; s < 5; s++) {
-      const mid = rom[profile.enemyListTable + sec * 5 + s];
-      ids.push(mid);
-      if (mid !== 0xFF && mid < 42) {
-        entries.push(this.getMasterEntry(rom, profile, mid));
-      }
-    }
-    return { sec, ids, entries };
-  },
-
-  buildSpriteUsageReverseMap(rom, profile) {
-    const rules = HYD3_SPRITE_DB.encounterRules;
-    const spriteUsage = Array.from({ length: rules.enemyDefCount }, () => []);
-    const slotToMaps = Array.from({ length: 42 }, () => new Set());
-    const noSpawn = new Set(rules.noSpawnMaps);
-
-    for (let mapId = 0; mapId < 33; mapId++) {
-      if (noSpawn.has(mapId)) continue;
-      const sec = this.getMapSection(rom, profile, mapId);
-      for (let s = 0; s < 5; s++) {
-        const mid = rom[profile.enemyListTable + sec * 5 + s];
-        if (mid !== 0xFF && mid < 42) {
-          slotToMaps[mid].add(HYD3_SPRITE_DB.mapSectionLabels[sec] || `${hex2(mapId)}H`);
-        }
-      }
-    }
-
-    const monsters = this.getAllMonsters(rom, profile);
-    for (const m of monsters) {
-      const entry = { ...m, maps: Array.from(slotToMaps[m.mid]) };
-      if (m.spriteDefId < rules.enemyDefCount) {
-        spriteUsage[m.spriteDefId].push(entry);
-      }
-    }
-    return { monsters, spriteUsage };
-  },
-
-  getScreenNpcs(rom, profile, mapId, key, timeKey, opts = {}) {
-    const isFixedMap = (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
-    if (!isFixedMap) {
-      return { isFixedMap: false, isNightClosed: false, fixed: [], random: [] };
-    }
-    const { ids } = this.getMapEnemySlots(rom, profile, mapId);
-
-    if (mapId < 0x06 && timeKey === "night") {
-      if (mapId === 0x04 && key === 0x08) {
-        if (opts.castleVaultOpen) {
-          return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
-        }
-        const slot = rom[profile.nightGuardTable];
-        const posId = rom[profile.nightGuardTable + 1];
-        const mid = ids[slot];
-        const info = this.getMasterEntry(rom, profile, mid);
-        const pOff = profile.npcPosTable + posId * 4;
-        const x = rom[pOff], y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
-        return {
-          isFixedMap: true,
-          isNightClosed: false,
-          fixed: [{
-            k: 0, slot, posId, ...info,
-            x, y, col: x - 3, row: y - 3, dir, flg,
-            ignoreWall: (flg & 0x01) !== 0,
-            noMask: (flg & 0x01) !== 0,
-            stationary: (flg & 0x04) !== 0,
-            animOnStop: (flg & 0x08) !== 0,
-            stayInScreen: (flg & 0x20) !== 0,
-            hostile: (flg & 0x80) !== 0,
-            note: "夜間警備（ドラゴンの牙を渡す前 D08CH<2 のみ出現）"
-          }],
-          random: []
-        };
-      }
-      return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
-    }
-
-    let idx;
-    if (mapId >= 0x02 && mapId <= 0x06) {
-      idx = rom[profile.mapLocTable + mapId] + key - 0x59;
-    } else {
-      idx = (key >= 0x04 && key <= 0x06) ? (key - 4 + 0x30) : 0x33;
-    }
-
-    const base = HYD3_SPRITE_DB.npcEventMapBase[mapId];
-    let eventBase = null;
-    if (base !== undefined) {
-      const areaVal = (mapId === 0x11) ? ((key >= 0x04 && key <= 0x06) ? (key - 4) : 3) : key;
-      eventBase = base + areaVal * 5;
-    }
-
-    const fixed = [];
-    const random = [];
-    const entOff = profile.fixedNpcTable + idx * 10;
-    for (let k = 0; k < 5; k++) {
-      const slot = rom[entOff + k * 2];
-      const posId = rom[entOff + k * 2 + 1];
-      if (slot === 0xFF) break;
-      const mid = ids[slot];
-      if (mid === undefined || mid === 0xFF || mid >= 42) continue;
-      const info = this.getMasterEntry(rom, profile, mid);
-      const eventId = (eventBase !== null) ? (eventBase + k) : null;
-      const special = (eventId !== null && HYD3_SPRITE_DB.npcSpecialEvents[eventId]) || null;
-      if (posId === 0xFF) {
-        random.push({
-          k, slot, eventId, special, ...info,
-          flg: 0x28,
-          ignoreWall: false,
-          noMask: false,
-          animOnStop: true,
-          stayInScreen: true
-        });
-      } else {
-        const pOff = profile.npcPosTable + posId * 4;
-        let x = rom[pOff];
-        const y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
-        let note = "";
-        if (mapId === 0x04 && key === 0x08 && k === 0) {
-          if (opts.castleVaultOpen) {
-            x += 3;
-            note = "ドラゴンの牙を渡した後 (D08CH>=2) の配置（初期位置から右へ+3移動・宝物庫通行可）";
-          } else {
-            note = `ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=${x + 3}) 移動・夜間不在`;
-          }
-        } else if (flg & 0x80) {
-          note = "敵対NPC（留置所の囚人・攻撃あり）";
-        }
-        fixed.push({
-          k, slot, posId, eventId, special, ...info,
-          x, y, col: x - 3, row: y - 3, dir, flg,
-          ignoreWall: (flg & 0x01) !== 0,
-          noMask: (flg & 0x01) !== 0,
-          stationary: (flg & 0x04) !== 0,
-          animOnStop: (flg & 0x08) !== 0,
-          stayInScreen: (flg & 0x20) !== 0,
-          hostile: (flg & 0x80) !== 0,
-          note
-        });
-      }
-    }
-    return { isFixedMap: true, isNightClosed: false, fixed, random };
-  }
-};
-
 /* ---------- 4. SpriteRomResolver (バンク15テーブル自動検出・O(1)逆引きカタログ構築) ---------- */
 
 const SpriteRomResolver = {
   detectTables(rom, profile) {
     const isMsx2 = (profile.version === "MSX2");
     if (!isMsx2) {
-      const lay = HYD3_SPRITE_DB.romLayouts.MSX1;
+      const lay = HYD3_GFX_DB.romLayouts.MSX1;
       let weaponTbl;
       const wPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x0E,0x00, 0x0F,0x00, 0x0E,0x01, 0x0A,0x01, 0x0F,0x01]);
       if (wPos >= 0x1E000) {
         weaponTbl = Array.from({ length: 14 }, (_, i) => [rom[wPos + i * 2], rom[wPos + i * 2 + 1]]);
       } else {
-        weaponTbl = HYD3_SPRITE_DB.weapons.map(w => w.fallbackMsx1);
+        weaponTbl = lay.weapon.fallbackTbl;
       }
 
       let enemyTbl;
@@ -1724,7 +1379,7 @@ const SpriteRomResolver = {
       return { weaponTbl, enemyTbl, bulletCols, fixedOff };
     }
 
-    const lay = HYD3_SPRITE_DB.romLayouts.MSX2;
+    const lay = HYD3_GFX_DB.romLayouts.MSX2;
     const sigPos = findBytesSeq(rom, 0x1E000, 0x20000, [0x21, 0x71, 0xDA, 0xFD, 0x21, 0x6C, 0xDA]);
     let eOff = -1;
     if (sigPos >= 0) {
@@ -1765,16 +1420,20 @@ const SpriteRomResolver = {
     return { enemyTbl, weaponPages, fixedColOff, fixedPatOff };
   },
 
-  buildCatalog(rom, profile) {
+  buildCatalog(rom, profile, opts = {}) {
     const isMsx2 = (profile.version === "MSX2");
-    const schemas = HYD3_SPRITE_DB.categorySchemas;
-    const charLabels = HYD3_SPRITE_DB.dirSystems.char.labels;
-    const wpnLabels = HYD3_SPRITE_DB.dirSystems.weapon.labels;
-    const colNames = HYD3_SPRITE_DB.colorNames;
-    const encRules = HYD3_SPRITE_DB.encounterRules;
-    const lay = HYD3_SPRITE_DB.romLayouts[profile.version];
+    const schemas = HYD3_GFX_DB.categorySchemas;
+    const charLabels = HYD3_GFX_DB.dirSystems.char.labels;
+    const wpnLabels = HYD3_GFX_DB.dirSystems.weapon.labels;
+    const colNames = HYD3_GFX_DB.colorNames;
+    const linkRules = HYD3_GFX_DB.spriteLinkRules;
+    const lay = HYD3_GFX_DB.romLayouts[profile.version];
     const tables = this.detectTables(rom, profile);
-    const { monsters, spriteUsage } = EncounterResolver.buildSpriteUsageReverseMap(rom, profile);
+    const monsters = opts.monsters || [];
+    const spriteUsage = opts.spriteUsage || Array.from({ length: linkRules.enemyDefCount }, () => []);
+    const weaponNames = opts.weaponNames || [];
+    const weaponSpecs = opts.weaponSpecs || [];
+    const bossBullets = opts.bossBullets || {};
 
     const entries = [];
 
@@ -1782,7 +1441,7 @@ const SpriteRomResolver = {
     {
       const sc = schemas.player;
       const pl = lay.player;
-      for (const cfg of HYD3_SPRITE_DB.playerConfigs) {
+      for (const cfg of HYD3_GFX_DB.playerConfigs) {
         const baseOff = pl.baseOff + cfg.id * pl.configStride;
         const frames = [];
         for (let f = 0; f < sc.frameCount; f++) {
@@ -1841,9 +1500,12 @@ const SpriteRomResolver = {
     {
       const sc = schemas.weapon;
       const wl = lay.weapon;
-      for (let idx = 0; idx < HYD3_SPRITE_DB.weapons.length; idx++) {
-        const wDef = HYD3_SPRITE_DB.weapons[idx];
-        const parts = wDef.pageParts || [{ part: wDef.kind, label: "", shortTag: "", pageDelta: 0 }];
+      const wCount = HYD3_GFX_DB.weaponCount;
+      for (let idx = 0; idx < wCount; idx++) {
+        const wNum = idx + 1;
+        const wSpec = weaponSpecs[idx] || { num: wNum, itemId: idx, kind: "melee", meleeRange: 0, shotRange: 0, maxShots: 0 };
+        const wName = weaponNames[idx] || `武器 ${wNum}`;
+        const parts = HYD3_GFX_DB.weaponPageParts[wNum] || [{ part: wSpec.kind || "melee", label: "", shortTag: "", pageDelta: 0 }];
         const basePage = isMsx2 ? tables.weaponPages[idx] : tables.weaponTbl[idx][1];
         const msx1Col = isMsx2 ? 0 : tables.weaponTbl[idx][0];
         const baseOff = wl.baseOff + basePage * wl.pageBytes;
@@ -1870,14 +1532,20 @@ const SpriteRomResolver = {
         const multiPageTxt = (parts.length > 1)
           ? `・${hex2(basePage + parts[parts.length - 1].pageDelta)}H`
           : "";
+        const note = (parts.length > 1)
+          ? `${wName}: 頁${hex2(basePage)}H=手元の刀身(D=0CH) / 頁${hex2(basePage + parts[1].pageDelta)}H=発射される火球(D=0DH〜0FH)` +
+            (wSpec.maxShots ? ` / 同時${wSpec.maxShots}発・飛距離${wSpec.shotRange}` : "")
+          : (isMsx2
+              ? `武器番号 ${wNum} (Bank 3EH 7800H + 頁${hex2(basePage)}H×C0H / 4方向)`
+              : `武器番号 ${wNum} (頁 ${hex2(basePage)}H 参照 / 4方向)`);
         entries.push({
-          uid: `weapon:${wDef.num}`,
+          uid: `weapon:${wNum}`,
           cat: "weapon",
-          id: wDef.num,
-          hexId: hex2(wDef.num),
-          name: `${wDef.num}: ${wDef.name}`,
-          shortName: wDef.name,
-          weaponMeta: wDef,
+          id: wNum,
+          hexId: hex2(wNum),
+          name: `${wNum}: ${wName}`,
+          shortName: wName,
+          weaponMeta: { ...wSpec, name: wName },
           w: sc.w,
           h: sc.h,
           isLarge: false,
@@ -1893,9 +1561,7 @@ const SpriteRomResolver = {
           colorDesc: isMsx2
             ? `モード2 ラインカラー (1プレーン / 頁 ${hex2(basePage)}H${multiPageTxt})`
             : `単色 ${hex2(msx1Col)}H (${colNames[msx1Col]}) / 頁 ${hex2(basePage)}H${multiPageTxt}`,
-          note: wDef.note || (isMsx2
-            ? `武器番号 ${wDef.num} (Bank 3EH 7800H + 頁${hex2(basePage)}H×C0H / 4方向)`
-            : `武器番号 ${wDef.num} (頁 ${hex2(basePage)}H 参照 / 4方向)`)
+          note
         });
       }
     }
@@ -1904,7 +1570,7 @@ const SpriteRomResolver = {
     {
       const sc = schemas.enemy;
       const el = lay.enemy;
-      for (let id = 0; id < encRules.enemyDefCount; id++) {
+      for (let id = 0; id < linkRules.enemyDefCount; id++) {
         const isLarge = (id >= sc.largeStartId);
         const h = isLarge ? sc.largeH : sc.h;
         const users = spriteUsage[id] || [];
@@ -1978,7 +1644,7 @@ const SpriteRomResolver = {
           cat: "enemy",
           id,
           hexId: hex2(id),
-          bulletId: encRules.enemyDefToBulletId(id),
+          bulletId: linkRules.enemyDefToBulletId(id),
           name: `${hex2(id)}H: ${repNames}`,
           shortName: users[0] ? users[0].jp : `敵${hex2(id)}`,
           w: sc.w,
@@ -2052,13 +1718,17 @@ const SpriteRomResolver = {
     {
       const sc = schemas.bullet;
       const bl = lay.bullet;
-      for (let id = 0; id < encRules.bulletCount; id++) {
-        const enemyDefId = encRules.bulletIdToEnemyDef(id);
+      for (let id = 0; id < linkRules.bulletCount; id++) {
+        const enemyDefId = linkRules.bulletIdToEnemyDef(id);
         const users = spriteUsage[enemyDefId] || [];
         const isRanged = users.some(u => u.isRanged);
-        const kindTag = isRanged ? "遠距離弾" : "近接効果";
-        const bossInfo = encRules.bossBullets[id] || null;
-        const bossExtra = bossInfo ? `＋${bossInfo.bossName}弾` : "";
+        const usesMeleeEffect = !isRanged && users.some(u => !u.isNpc && u.reach >= 2);
+        const isEnemyUnused = !isRanged && !usesMeleeEffect;
+        const bossInfo = bossBullets[id] || null;
+        const kindTag = isRanged
+          ? "遠距離弾"
+          : (usesMeleeEffect ? "近接効果" : (bossInfo ? `${bossInfo.bossName}弾` : "敵未使用"));
+        const bossExtra = (!isEnemyUnused && bossInfo) ? `＋${bossInfo.bossName}弾` : "";
         const repNames = users.map(u => u.jp).join(" / ") || `敵スプライト ${hex2(enemyDefId)}H`;
         const baseOff = bl.baseOff + id * bl.entryBytes;
         const msx1Col = isMsx2 ? 0 : (tables.bulletCols[id] || 0x0F);
@@ -2076,6 +1746,9 @@ const SpriteRomResolver = {
               : [{ patOff: fOff, color: msx1Col, blinkColor: msx1Col }]
           });
         }
+        const kindDesc = isRanged
+          ? "遠距離飛び道具(リーチ4以上)"
+          : (usesMeleeEffect ? "近接攻撃エフェクト(リーチ2〜3)" : "通常敵は未使用(リーチ1のためエフェクト表示なし)");
         entries.push({
           uid: `bullet:${id}`,
           cat: "bullet",
@@ -2084,10 +1757,16 @@ const SpriteRomResolver = {
           enemyDefId,
           users,
           isRanged,
+          usesMeleeEffect,
+          isEnemyUnused,
           bossInfo,
           kindTag: kindTag + bossExtra,
-          name: `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
-          shortName: users[0] ? users[0].jp : `弾${hex2(id)}`,
+          name: (isEnemyUnused && bossInfo)
+            ? `${hex2(id)}H: [${bossInfo.bossName}弾] ${bossInfo.bossName}（敵 ${hex2(enemyDefId)}H: ${repNames} は未使用）`
+            : `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
+          shortName: (isEnemyUnused && bossInfo)
+            ? `${bossInfo.bossName}弾`
+            : (users[0] ? users[0].jp : `弾${hex2(id)}`),
           w: sc.w,
           h: sc.h,
           isLarge: false,
@@ -2103,7 +1782,7 @@ const SpriteRomResolver = {
           colorDesc: isMsx2
             ? "モード2 ラインカラー (1プレーン / コマ別16B色)"
             : `単色 ${hex2(msx1Col)}H (${colNames[msx1Col]}) [B0CFH+${id}]`,
-          note: `${isRanged ? "遠距離飛び道具(リーチ4以上)" : "近接攻撃エフェクト(リーチ1〜3)"}${bossInfo ? ` / ${bossInfo.note}` : ""} / 敵スプライト ${hex2(enemyDefId)}H`
+          note: `${kindDesc}${bossInfo ? ` / ${bossInfo.note}` : ""} / 敵スプライト ${hex2(enemyDefId)}H`
         });
       }
     }
@@ -2173,7 +1852,7 @@ const SpriteRomResolver = {
       getCategoryList: cat => (cat === "all" ? entries : (byCat[cat] || [])),
       getPlayer: cfgId => byPlayerCfg.get(cfgId) || byPlayerCfg.get(0) || null,
       getPlayerFromEquip: (armor, shield, helm) =>
-        byPlayerCfg.get(HYD3_SPRITE_DB.equipRules.resolvePlayerConfigId(armor, shield, helm)) || null,
+        byPlayerCfg.get(HYD3_GFX_DB.equipRules.resolvePlayerConfigId(armor, shield, helm)) || null,
       getWeapon: wNum => byWeaponNum.get(wNum) || null,
       getEnemyByDef: defId => byEnemyDefId.get(defId & 0x7F) || null,
       getEnemyByMonster: mid => {
@@ -2182,11 +1861,11 @@ const SpriteRomResolver = {
       },
       getBullet: bulletId => byBulletId.get(bulletId) || null,
       getBulletForEnemyDef: defId => {
-        const bid = encRules.enemyDefToBulletId(defId);
+        const bid = linkRules.enemyDefToBulletId(defId);
         return (bid !== null) ? (byBulletId.get(bid) || null) : null;
       },
       getEnemyForBullet: bulletId => {
-        const defId = encRules.bulletIdToEnemyDef(bulletId);
+        const defId = linkRules.bulletIdToEnemyDef(bulletId);
         return (defId !== null) ? (byEnemyDefId.get(defId) || null) : null;
       },
       getFairy: () => byUid.get("fairy:0") || null,
@@ -2457,11 +2136,11 @@ const SpriteMaskComposer = {
 
 const SpritePoseResolver = {
   getSchema(entry) {
-    return HYD3_SPRITE_DB.categorySchemas[entry.cat];
+    return HYD3_GFX_DB.categorySchemas[entry.cat];
   },
 
   getDirSystem(entry) {
-    return HYD3_SPRITE_DB.dirSystems[entry.dirSystem || "none"] || HYD3_SPRITE_DB.dirSystems.none;
+    return HYD3_GFX_DB.dirSystems[entry.dirSystem || "none"] || HYD3_GFX_DB.dirSystems.none;
   },
 
   resolveDirIdx(entry, { dirBit, dirIdx } = {}) {
@@ -2756,7 +2435,747 @@ class BgBankDecoder {
     return cvs;
   }
 }
-/* === HYD3_SPRITE_CORE:END === */
+/* === HYD3_GFX_CORE:END === */
+
+/* === HYD3_DATA_CORE:START === */
+/* ============================================================================
+ * 第2層: ROMゲームデータ読み取り層 (MessageRomResolver / GameDataRomResolver / EncounterResolver)
+ * ============================================================================ */
+
+const MSG_HALFWIDTH_CHARS = (
+  " !\"#$%&'()*+,-./0123456789:;<=>?" +
+  "@" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ[¥]^_" +
+  "`abcdefghijklmnopqrstuvwxyz{|}~-" +
+  "♠♥♣♦○●をぁぃぅぇぉゃゅょっ" +
+  "❼あいうえおかきくけこさしすせそ" +
+  "Ⅲ。「」、・ヲァィゥェォャュョッ" +
+  "ーアイウエオカキクケコサシスセソ" +
+  "タチツテトナニヌネノハヒフヘホマ" +
+  "ミムメモヤユヨラリルレロワン゛゜" +
+  "たちつてとなにぬねのはひふへほま" +
+  "みむめもやゆよらりるれろわん"
+);
+
+const MSG_KANJI_FE = (
+  "悪宿扱安暗闇以偉慰異移敵一印飲院" +
+  "隠宇噂運雲栄英衛越炎奥応王屋俺下" +
+  "何加可家果架貨過我牙会解回怪界開" +
+  "階外街覚角革楽■割活巻完感慣換敢" +
+  "■管間関館危器棄機帰気記■議休宮" +
+  "弓急求許強恐教響驚業近金銀具空偶" +
+  "窟係刑兄型形経計撃剣堅建見険験元" +
+  "幻現言古呼己庫湖御語誤光功効口好" +
+  "幸広攻更航行貢鋼■高合告込今困差" +
+  "査鎖座再最裁際剤在罪作参残■使士" +
+  "姿子師思支止死私事字寺持時次治示" +
+  "自郎失室■実捨者邪主取守手■酒受" +
+  "呪授修終住十重銃出準盾■所緒書助" +
+  "商唱小少招消証上丈城場常状飾職食" +
+  "信寝心振新森深真神身針人吹水睡酔" +
+  "世制成星正生精聖声製西昔石積切接"
+);
+
+const MSG_KANJI_FF = (
+  "説先戦線船選前然全素僧創倉想早総" +
+  "草装送像造側足速賊続存他太駄体■" +
+  "待態替代大択達脱誰探短弾段■値知" +
+  "地置遅築■中宙懲聴調超長直沈珍追" +
+  "通漬底笛天店転伝殿田電登途都度奴" +
+  "倒塔盗当■到闘動洞道得■毒読内■" +
+  "南二日入任熱■能波破引■敗杯配培" +
+  "買売泊爆箱発飯疲皮■飛備美必標■" +
+  "表■敏不夫怖普浮武部封風復服物分" +
+  "文聞平閉別変■保捕歩墓暮報宝放方" +
+  "法棒冒防北本魔埋毎抹慢味未魅■眠" +
+  "務夢無名命明滅面目戻■夜役薬勇友" +
+  "由遊雄予与預妖様用要陽養欲来頼落" +
+  "理■立■侶旅了両料量力礼霊裂録和" +
+  "話惑腕木…々湧岩跡拾騎殺巨軍隊吸" +
+  "０１２３４５６７８９血護影獄樹鬼"
+);
+
+const MessageRomResolver = {
+  TALK_SPEC: { baseRom: 0x4C000, count: 0x140 },
+  SYS_SPEC:  { baseRom: 0x50000, count: 0x148 },
+  BLOCK_SIZE: 0x4000,
+  CPU_BASE: 0x4000,
+
+  decodeBytesToText(rawBytes) {
+    let out = "";
+    for (let i = 0; i < rawBytes.length; i++) {
+      const b = rawBytes[i];
+      if (b === 0x0D) {
+        out += "\n";
+      } else if (b < 0x20) {
+        // 制御コードは表示テキスト上ではスキップ
+      } else if (b === 0xDE || b === 0xDF) {
+        const comb = (b === 0xDE) ? "\u3099" : "\u309A";
+        if (out.length > 0) {
+          const prev = out[out.length - 1];
+          const merged = (prev + comb).normalize("NFC");
+          if (merged.length === 1) {
+            out = out.slice(0, -1) + merged;
+          } else {
+            out += (b === 0xDE) ? "゛" : "゜";
+          }
+        } else {
+          out += (b === 0xDE) ? "゛" : "゜";
+        }
+      } else if (b === 0xFE || b === 0xFF) {
+        if (i + 1 >= rawBytes.length) break;
+        const b2 = rawBytes[++i];
+        out += (b === 0xFE) ? MSG_KANJI_FE[b2] : MSG_KANJI_FF[b2];
+      } else {
+        out += MSG_HALFWIDTH_CHARS[b - 0x20] || " ";
+      }
+    }
+    return out;
+  },
+
+  decodeEntry(block, startOff, hasRowPrefix) {
+    const limit = block.length;
+    let pos = startOff;
+    let rowC = 0;
+    if (hasRowPrefix) {
+      if (pos >= limit) return null;
+      rowC = block[pos++];
+    }
+    const bodyStart = pos;
+    let jpChars = 0;
+    let totalChars = 0;
+    while (pos < limit) {
+      const b = block[pos++];
+      if (b === 0x00) {
+        const rawBytes = block.subarray(bodyStart, pos - 1);
+        return {
+          rowC,
+          rawBytes,
+          text: this.decodeBytesToText(rawBytes),
+          endOff: pos,
+          jpChars,
+          totalChars
+        };
+      }
+      if (b === 0xFE || b === 0xFF) {
+        if (pos >= limit) return null;
+        pos++;
+        jpChars++;
+        totalChars++;
+      } else if (b >= 0x20) {
+        if (b >= 0x80) jpChars++;
+        totalChars++;
+      } else {
+        totalChars++;
+      }
+    }
+    return null;
+  },
+
+  validateCandidate(block, off, count, hasRowPrefix) {
+    const tableSize = count * 2;
+    const bodyMinCpu = this.CPU_BASE + off + tableSize;
+    const ptrs = new Uint16Array(count);
+    let minPtr = 0xFFFF;
+    let maxPtr = 0;
+
+    for (let i = 0; i < count; i++) {
+      const p = block[off + i * 2] | (block[off + i * 2 + 1] << 8);
+      ptrs[i] = p;
+      if (p < minPtr) minPtr = p;
+      if (p > maxPtr) maxPtr = p;
+    }
+    if (minPtr < bodyMinCpu || maxPtr >= this.CPU_BASE + block.length) return null;
+
+    const uniquePtrs = Array.from(new Set(ptrs)).sort((a, b) => a - b);
+    const decodedMap = new Map();
+    const intervals = [];
+    let prevNullHits = 0;
+    let totalJp = 0;
+    let totalCh = 0;
+
+    for (const p of uniquePtrs) {
+      const pOff = p - this.CPU_BASE;
+      const res = this.decodeEntry(block, pOff, hasRowPrefix);
+      if (!res) return null;
+      decodedMap.set(p, res);
+      intervals.push([pOff, res.endOff]);
+      totalJp += res.jpChars;
+      totalCh += res.totalChars;
+      if (p > minPtr && pOff > 0 && block[pOff - 1] === 0x00) prevNullHits++;
+    }
+
+    for (let i = 0; i < intervals.length - 1; i++) {
+      const [, e1] = intervals[i];
+      const [s2, e2] = intervals[i + 1];
+      if (s2 < e1 && e2 !== e1) return null;
+    }
+
+    const prevNullRatio = prevNullHits / Math.max(1, uniquePtrs.length - 1);
+    let mergedLen = 0;
+    let [curS, curE] = intervals[0];
+    let maxEndOff = curE;
+    for (let i = 1; i < intervals.length; i++) {
+      const [s, e] = intervals[i];
+      if (e > maxEndOff) maxEndOff = e;
+      if (s <= curE) {
+        if (e > curE) curE = e;
+      } else {
+        mergedLen += curE - curS;
+        curS = s;
+        curE = e;
+      }
+    }
+    mergedLen += curE - curS;
+    const spanLen = maxEndOff - (bodyMinCpu - this.CPU_BASE);
+    const coverageRatio = spanLen > 0 ? (mergedLen / spanLen) : 0;
+    if (prevNullRatio < 0.85 || coverageRatio < 0.85) return null;
+
+    return {
+      tableOff: off,
+      minPtrGap: minPtr - bodyMinCpu,
+      maxEndOff,
+      prevNullRatio,
+      coverageRatio,
+      jpCharRatio: totalCh > 0 ? (totalJp / totalCh) : 0,
+      ptrs,
+      decodedMap
+    };
+  },
+
+  findJpEnTables(block, spec, hasRowPrefix) {
+    const tableSize = spec.count * 2;
+    const maxOff = block.length - tableSize;
+    const cands = [];
+    for (let off = 0; off <= maxOff; off++) {
+      const minHi = (this.CPU_BASE + off + tableSize) >> 8;
+      let validHi = true;
+      for (let i = off + 1; i < off + tableSize; i += 2) {
+        const hi = block[i];
+        if (hi < minHi || hi >= 0x80) { validHi = false; break; }
+      }
+      if (!validHi) continue;
+      const cand = this.validateCandidate(block, off, spec.count, hasRowPrefix);
+      if (cand) cands.push(cand);
+    }
+    if (cands.length < 2) return null;
+
+    let bestPair = null;
+    let bestScore = null;
+    for (const jp of cands) {
+      for (const en of cands) {
+        if (jp.maxEndOff > en.tableOff) continue;
+        const gapBetween = en.tableOff - jp.maxEndOff;
+        const score = [
+          jp.jpCharRatio > en.jpCharRatio ? 1 : 0,
+          (jp.minPtrGap === 0 && en.minPtrGap === 0) ? 1 : 0,
+          gapBetween === 0 ? 1 : 0,
+          Math.round((jp.prevNullRatio + en.prevNullRatio + jp.coverageRatio + en.coverageRatio) * 1e6),
+          -gapBetween
+        ];
+        if (!bestScore || score.some((v, idx) => v !== bestScore[idx]) && (() => {
+          for (let k = 0; k < score.length; k++) {
+            if (score[k] !== bestScore[k]) return score[k] > bestScore[k];
+          }
+          return false;
+        })()) {
+          bestScore = score;
+          bestPair = [jp, en];
+        }
+      }
+    }
+    return bestPair;
+  },
+
+  materializeItems(cand) {
+    const items = new Array(cand.ptrs.length);
+    for (let i = 0; i < cand.ptrs.length; i++) {
+      const e = cand.decodedMap.get(cand.ptrs[i]);
+      items[i] = { id: i, rowC: e.rowC, text: e.text, rawBytes: e.rawBytes };
+    }
+    return items;
+  },
+
+  detectItemTableBase(rom, profile) {
+    if (!rom || !profile || profile.version === "MSX1") return 0x1045B;
+    for (let off = 0x1044B; off <= 0x10959 - 69 * 8; off++) {
+      const w0 = rom[off] | (rom[off + 1] << 8);
+      const p0 = rom[off + 2] | (rom[off + 3] << 8);
+      const w1 = rom[off + 8] | (rom[off + 9] << 8);
+      const p1 = rom[off + 10] | (rom[off + 11] << 8);
+      if (w0 >= 100 && w0 <= 1000 && p0 >= 1 && p0 <= 20 && w1 >= w0 && p1 > p0 && p1 <= 100) {
+        return off;
+      }
+    }
+    return (rom[0x1044B] !== undefined) ? 0x1044B : 0x1045B;
+  },
+
+  extractItemSpecs(rom, profile) {
+    const tableBase = this.detectItemTableBase(rom, profile);
+    const specs = new Array(69);
+    for (let i = 0; i < 69; i++) {
+      const base = tableBase + i * 8;
+      specs[i] = (base + 4 <= rom.length)
+        ? { weight: rom[base] | (rom[base + 1] << 8), price: rom[base + 2] | (rom[base + 3] << 8) }
+        : { weight: 0, price: 0 };
+    }
+    return specs;
+  },
+
+  extractSoundTestNames(rom) {
+    if (!rom) return [];
+    const sig = Array.from("Out of freedom", c => c.charCodeAt(0));
+    const pos = findBytesSeq(rom, 0x14000, 0x16000, sig);
+    if (pos < 0) return [];
+    const out = [];
+    let p = pos;
+    for (let i = 0; i < 11 && p < 0x16000; i++) {
+      let s = "";
+      while (p < 0x16000 && rom[p] !== 0x00) s += String.fromCharCode(rom[p++]);
+      p++;
+      out.push(s);
+    }
+    return out;
+  },
+
+  buildCatalog(rom, profile = null) {
+    if (!rom || rom.length < this.SYS_SPEC.baseRom + this.BLOCK_SIZE) return null;
+    const talkBlock = rom.subarray(this.TALK_SPEC.baseRom, this.TALK_SPEC.baseRom + this.BLOCK_SIZE);
+    const sysBlock = rom.subarray(this.SYS_SPEC.baseRom, this.SYS_SPEC.baseRom + this.BLOCK_SIZE);
+    const talkPair = this.findJpEnTables(talkBlock, this.TALK_SPEC, true);
+    const sysPair = this.findJpEnTables(sysBlock, this.SYS_SPEC, false);
+    if (!talkPair || !sysPair) return null;
+
+    const talk = { jp: this.materializeItems(talkPair[0]), en: this.materializeItems(talkPair[1]) };
+    const sys = { jp: this.materializeItems(sysPair[0]), en: this.materializeItems(sysPair[1]) };
+    const itemSpecs = this.extractItemSpecs(rom, profile);
+    const soundTestNames = this.extractSoundTestNames(rom);
+    return {
+      talk,
+      sys,
+      itemSpecs,
+      soundTestNames,
+      getItemSpec(itemId) {
+        return itemSpecs[itemId & 0xFF] || { weight: 0, price: 0 };
+      },
+      getSoundTestNames() {
+        return soundTestNames;
+      },
+      getTalk(id, lang = state.langMode) {
+        const list = (lang === "en") ? talk.en : talk.jp;
+        return list[id] || null;
+      },
+      getSys(id, lang = state.langMode) {
+        const list = (lang === "en") ? sys.en : sys.jp;
+        return list[id] || null;
+      },
+      getTalkText(id, lang = state.langMode) {
+        const e = this.getTalk(id, lang);
+        return e ? e.text : "";
+      },
+      getSysText(id, lang = state.langMode) {
+        const e = this.getSys(id, lang);
+        return e ? e.text : "";
+      }
+    };
+  }
+};
+
+const GameDataRomResolver = {
+  SHOP_META: [
+    { key: "2:5",   nameSysId: 0x102, kindSysId: 0xA2, canSell: true,  dayOnly: true },
+    { key: "2:7",   nameSysId: 0x103, kindSysId: 0xA1, canSell: false, dayOnly: true,  altGimmick: "bakuretsuResell" },
+    { key: "3:7",   nameSysId: 0x108, kindSysId: 0xA1, canSell: false, dayOnly: true },
+    { key: "5:2",   nameSysId: 0x109, kindSysId: 0xA2, canSell: true,  dayOnly: true,  altGimmick: "nyajiraResell" },
+    { key: "17:10", nameSysId: 0x107, kindSysId: 0xA2, canSell: true,  dayOnly: false, altGimmick: "pochiResellBug" }
+  ],
+
+  readTextColorTable(rom) {
+    return Array.from(rom.subarray(0x103D1, 0x103D9), b => b & 0x0F);
+  },
+
+  readWeaponSpecs(rom) {
+    const bank = rom.subarray(0x12000, 0x14000);
+    let tblOff = 0x13C9;
+    const wr = findBytesSeq(bank, 0, bank.length, [0x32, 0x9B, 0xD0]);
+    if (wr > 0) {
+      for (let i = wr - 3; i >= Math.max(0, wr - 32); i--) {
+        if (bank[i] !== 0x21) continue;
+        const addr = bank[i + 1] | (bank[i + 2] << 8);
+        const off = addr - 0x4000;
+        if (off >= 0 && off + 42 <= bank.length &&
+            bank[off] <= 5 && bank[off + 1] <= 99 && bank[off + 2] <= 5 &&
+            (bank[off] > 0 || bank[off + 1] > 0)) {
+          tblOff = off;
+          break;
+        }
+      }
+    }
+    const list = [];
+    for (let i = 0; i < 14; i++) {
+      const meleeRange = bank[tblOff + i * 3];
+      const shotRange = bank[tblOff + i * 3 + 1];
+      const maxShots = bank[tblOff + i * 3 + 2];
+      const kind = (meleeRange > 0 && maxShots > 0) ? "both" : (maxShots > 0 ? "ranged" : "melee");
+      list.push({ num: i + 1, itemId: i, meleeRange, shotRange, maxShots, kind });
+    }
+    return list;
+  },
+
+  readShopTables(rom) {
+    const bank = rom.subarray(0x14000, 0x16000);
+    const shops = {};
+    for (const meta of this.SHOP_META) {
+      const sig = [0x21, meta.nameSysId & 0xFF, meta.nameSysId >> 8, 0x11];
+      const found = [];
+      let pos = 0;
+      while (pos < bank.length) {
+        const hit = findBytesSeq(bank, pos, bank.length, sig);
+        if (hit < 0) break;
+        pos = hit + 1;
+        const addr = bank[hit + 4] | (bank[hit + 5] << 8);
+        const off = addr - 0x4000;
+        if (off < 0 || off >= bank.length) continue;
+        const cnt = bank[off];
+        if (cnt === 0 || off + 1 + cnt > bank.length) continue;
+        const slotOp = bank[hit + 6];
+        const slotD = (slotOp === 0xAF) ? 0 : ((slotOp === 0x3E) ? bank[hit + 7] : 1);
+        found.push({ slotD, items: Array.from(bank.subarray(off + 1, off + 1 + cnt)) });
+      }
+      if (found.length === 0) continue;
+      const entry = { ...meta, slotD: found[0].slotD, items: found[0].items };
+      if (meta.altGimmick && found.length >= 2) entry.altItems = found[1].items;
+      shops[meta.key] = entry;
+    }
+    return shops;
+  },
+
+  readBuyLimits(rom) {
+    const bank = rom.subarray(0x14000, 0x16000);
+    let off = 0x1847;
+    const hit = findBytesSeq(bank, 0, bank.length, [0xD6, 0x1D, 0x5F, 0x16, 0x00, 0x23, 0x4E, 0x21]);
+    if (hit >= 0 && hit + 10 <= bank.length) {
+      const addr = bank[hit + 8] | (bank[hit + 9] << 8);
+      if (addr >= 0x4000 && addr - 0x4000 + 8 <= bank.length) off = addr - 0x4000;
+    }
+    return Array.from(bank.subarray(off, off + 8));
+  },
+
+  readTowerEvDestTable(rom) {
+    const bank = rom.subarray(0x1A000, 0x1C000);
+    const hit = findBytesSeq(bank, 0, bank.length, [0x3A, 0xC4, 0xD0, 0x3D, 0x3D, 0xFE, 0x05]);
+    let off = -1;
+    if (hit >= 0) {
+      for (let i = hit + 7; i < Math.min(bank.length - 3, hit + 24); i++) {
+        if (bank[i] !== 0x21) continue;
+        const addr = bank[i + 1] | (bank[i + 2] << 8);
+        if (addr >= 0x4000 && addr - 0x4000 + 12 <= bank.length) {
+          off = addr - 0x4000;
+          break;
+        }
+      }
+    }
+    if (off < 0) off = 0x12F5;
+    return Array.from({ length: 6 }, (_, i) => ({
+      mapId: bank[off + i * 2],
+      key: bank[off + i * 2 + 1]
+    }));
+  },
+
+  readNpcEventMapBase(rom) {
+    const bank = rom.subarray(0x1A000, 0x1C000);
+    const mapIds = [0x02, 0x03, 0x04, 0x05, 0x06, 0x11];
+    const hit = findBytesSeq(bank, 0, bank.length, [0x00, 0x2D, 0x5A, 0x87, 0xC3, 0xF0]);
+    const raw = (hit >= 0) ? bank.subarray(hit, hit + 6) : [0x00, 0x2D, 0x5A, 0x87, 0xC3, 0xF0];
+    const out = {};
+    mapIds.forEach((mid, i) => { out[mid] = raw[i]; });
+    return out;
+  },
+
+  buildCatalog(rom, profile, msgCatalog) {
+    const textColors = this.readTextColorTable(rom);
+    const weapons = this.readWeaponSpecs(rom);
+    const weaponByNum = new Map(weapons.map(w => [w.num, w]));
+    const shops = this.readShopTables(rom);
+    const buyLimits = this.readBuyLimits(rom);
+    const towerEvDestTable = this.readTowerEvDestTable(rom);
+    const npcEventMapBase = this.readNpcEventMapBase(rom);
+    const normJp = s => String(s || "")
+      .normalize("NFKC")
+      .replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60))
+      .replace(/\s+/g, "");
+    const itemNamesJp = Array.from({ length: 69 }, (_, i) =>
+      (msgCatalog && msgCatalog.getSysText(0x58 + i, "jp")) || `アイテム${hex2(i)}H`
+    );
+    const itemNormJp = itemNamesJp.map(normJp);
+    return {
+      textColors,
+      weapons,
+      shops,
+      buyLimits,
+      towerEvDestTable,
+      npcEventMapBase,
+      itemNamesJp,
+      getWeaponSpec: wNum => weaponByNum.get(wNum) || null,
+      getShopDef: (mapId, key) => shops[`${mapId}:${key}`] || null,
+      getItemName: (itemId, lang = "jp") =>
+        (msgCatalog && msgCatalog.getSysText(0x58 + (itemId & 0xFF), lang)) || itemNamesJp[itemId] || `アイテム${hex2(itemId)}H`,
+      findItemIdByName: name => itemNormJp.indexOf(normJp(name)),
+      findItemIdByPrefix: name => {
+        const nk = normJp(name);
+        let bestId = -1, bestLen = 0;
+        for (let i = 0; i < itemNormJp.length; i++) {
+          const cand = itemNormJp[i];
+          if (cand && nk.startsWith(cand) && cand.length > bestLen) { bestLen = cand.length; bestId = i; }
+        }
+        return bestId;
+      }
+    };
+  }
+};
+
+const EncounterResolver = {
+  RANGED_REACH_THRESHOLD: 4,
+  // ROM のバンク8マスタ先頭15Bに日本語名が入っていない NPC 9種（00H–08H）のみ英語名対訳を保持
+  NPC_JP_LABELS: Object.freeze({
+    "King": "王様", "Male": "男の人", "Shoptender": "店主",
+    "Lady": "女の人(Lady)", "Female": "女の人(Female)",
+    "Old man": "老人", "Old master": "長老",
+    "Sentinel": "衛兵", "Soldier": "兵士"
+  }),
+  _ctx: {
+    msgCatalog: null,
+    npcEventMapBase: null,
+    specialEvents: null,
+    npcShortTags: null,
+    noSpawnMaps: null,
+    mapSectionLabels: null
+  },
+
+  setContext(ctx = {}) {
+    this._ctx = { ...this._ctx, ...ctx };
+  },
+
+  formatDropInfo(entry) {
+    if (!entry || entry.isNpc || !entry.dropRate) return "";
+    const nm = entry.dropItemName || `アイテム ${hex2(entry.dropItemId)}H`;
+    const pct = (100 / entry.dropRate).toFixed(1);
+    return `${nm} (1/${entry.dropRate}・${pct}%)`;
+  },
+
+  readAsciiZ(rom, off, len) {
+    let s = "";
+    for (let i = 0; i < len; i++) {
+      const b = rom[off + i];
+      if (b === 0) break;
+      if (b >= 0x20 && b <= 0x7E) s += String.fromCharCode(b);
+    }
+    return s.trim();
+  },
+
+  readJpZ(rom, off, len) {
+    const raw = rom.subarray(off, off + len);
+    const z = raw.indexOf(0);
+    return MessageRomResolver.decodeBytesToText(z >= 0 ? raw.subarray(0, z) : raw).trim();
+  },
+
+  getMasterEntry(rom, profile, mid, ctx = this._ctx) {
+    const base = profile.monsterMasterTable + mid * 64;
+    const romJp = this.readJpZ(rom, base, 15);
+    const en = this.readAsciiZ(rom, base + 0x0F, 15);
+    const jp = romJp || this.NPC_JP_LABELS[en] || en || `#${hex2(mid)}H`;
+    const moveMask = rom[base + 0x1E];
+    const flg = rom[base + 0x21];
+    const straightSteps = rom[base + 0x22];
+    const animParam = rom[base + 0x23];
+    const hp = rom[base + 0x25] | (rom[base + 0x26] << 8);
+    const maxHp = rom[base + 0x27] | (rom[base + 0x28] << 8);
+    const str = rom[base + 0x2C];
+    const agi = rom[base + 0x2D];
+    const atk = rom[base + 0x2E];
+    const def = rom[base + 0x2F];
+    const respawnDiv = rom[base + 0x36];
+    const exp = rom[base + 0x37] | (rom[base + 0x38] << 8);
+    const gold = rom[base + 0x39] | (rom[base + 0x3A] << 8);
+    const dropRate = rom[base + 0x3B];
+    const dropItemId = rom[base + 0x3C];
+    const reach = rom[base + 0x3D];
+    const aux = rom[base + 0x3E];
+    const defByte = rom[base + 0x3F];
+    const spriteDefId = defByte & 0x7F;
+    const isNpc = (aux === 0xFF);
+    const hasDrop = !isNpc && dropRate > 0;
+    const dropItemName = hasDrop
+      ? ((ctx && ctx.msgCatalog && ctx.msgCatalog.getSysText(0x58 + dropItemId, "jp")) || `アイテム ${hex2(dropItemId)}H`)
+      : "";
+    const dropProbText = hasDrop ? `1/${dropRate} (${(100 / dropRate).toFixed(1)}%)` : "";
+    return {
+      id: mid, mid, jp, en, hp, maxHp, str, agi, atk, def, exp, gold, reach,
+      respawnDiv, dropRate, dropItemId, dropItemName, dropProbText,
+      moveMask, straightSteps, animParam, aux, flg, defByte, spriteDefId,
+      bulletId: (spriteDefId >= 5 && spriteDefId < 30) ? (spriteDefId - 5) : null,
+      isLarge: (defByte & 0x80) !== 0,
+      isNpc,
+      isGood: (flg & 0x40) !== 0 && !isNpc,
+      isRanged: !isNpc && reach >= this.RANGED_REACH_THRESHOLD,
+      ignoreWall: (flg & 0x01) !== 0,
+      noMask: (flg & 0x01) !== 0,
+      animOnStop: (flg & 0x08) !== 0,
+      stayInScreen: (flg & 0x20) !== 0,
+      noRespawn: (flg & 0x04) !== 0,
+      shortTag: (ctx && ctx.npcShortTags && ctx.npcShortTags[mid]) || "人"
+    };
+  },
+
+  getAllMonsters(rom, profile, ctx = this._ctx) {
+    const out = new Array(42);
+    for (let mid = 0; mid < 42; mid++) out[mid] = this.getMasterEntry(rom, profile, mid, ctx);
+    return out;
+  },
+
+  getMapSection(rom, profile, mapId) {
+    for (let i = 0; i < 23; i++) {
+      if (mapId < rom[profile.enemyBoundTable + i]) return i;
+    }
+    return 23;
+  },
+
+  getMapEnemySlots(rom, profile, mapId, ctx = this._ctx) {
+    const sec = this.getMapSection(rom, profile, mapId);
+    const ids = [];
+    const entries = [];
+    for (let s = 0; s < 5; s++) {
+      const mid = rom[profile.enemyListTable + sec * 5 + s];
+      ids.push(mid);
+      if (mid !== 0xFF && mid < 42) entries.push(this.getMasterEntry(rom, profile, mid, ctx));
+    }
+    return { sec, ids, entries };
+  },
+
+  buildSpriteUsageReverseMap(rom, profile, opts = {}) {
+    const ctx = { ...this._ctx, ...opts };
+    const spriteUsage = Array.from({ length: 30 }, () => []);
+    const slotToMaps = Array.from({ length: 42 }, () => new Set());
+    const noSpawn = new Set(ctx.noSpawnMaps || []);
+    const secLabels = ctx.mapSectionLabels || [];
+
+    for (let mapId = 0; mapId < 33; mapId++) {
+      if (noSpawn.has(mapId)) continue;
+      const sec = this.getMapSection(rom, profile, mapId);
+      for (let s = 0; s < 5; s++) {
+        const mid = rom[profile.enemyListTable + sec * 5 + s];
+        if (mid !== 0xFF && mid < 42) slotToMaps[mid].add(secLabels[sec] || `${hex2(mapId)}H`);
+      }
+    }
+
+    const monsters = this.getAllMonsters(rom, profile, ctx);
+    for (const m of monsters) {
+      const entry = { ...m, maps: Array.from(slotToMaps[m.mid]) };
+      if (m.spriteDefId < 30) spriteUsage[m.spriteDefId].push(entry);
+    }
+    return { monsters, spriteUsage };
+  },
+
+  getScreenNpcs(rom, profile, mapId, key, timeKey, opts = {}) {
+    const isFixedMap = (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
+    if (!isFixedMap) return { isFixedMap: false, isNightClosed: false, fixed: [], random: [] };
+    const ctx = this._ctx;
+    const { ids } = this.getMapEnemySlots(rom, profile, mapId, ctx);
+
+    if (mapId < 0x06 && timeKey === "night") {
+      if (mapId === 0x04 && key === 0x08) {
+        if (opts.castleVaultOpen) return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+        const slot = rom[profile.nightGuardTable];
+        const posId = rom[profile.nightGuardTable + 1];
+        const info = this.getMasterEntry(rom, profile, ids[slot], ctx);
+        const pOff = profile.npcPosTable + posId * 4;
+        const x = rom[pOff], y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        return {
+          isFixedMap: true, isNightClosed: false, random: [],
+          fixed: [{
+            k: 0, slot, posId, ...info, x, y, col: x - 3, row: y - 3, dir, flg,
+            ignoreWall: (flg & 0x01) !== 0, noMask: (flg & 0x01) !== 0,
+            stationary: (flg & 0x04) !== 0, animOnStop: (flg & 0x08) !== 0,
+            stayInScreen: (flg & 0x20) !== 0, hostile: (flg & 0x80) !== 0,
+            note: "夜間警備（ドラゴンの牙を渡す前 D08CH<2 のみ出現）"
+          }]
+        };
+      }
+      return { isFixedMap: true, isNightClosed: true, fixed: [], random: [] };
+    }
+
+    const idx = (mapId >= 0x02 && mapId <= 0x06)
+      ? (rom[profile.mapLocTable + mapId] + key - 0x59)
+      : ((key >= 0x04 && key <= 0x06) ? (key - 4 + 0x30) : 0x33);
+    const evBaseTbl = opts.npcEventMapBase || (ctx && ctx.npcEventMapBase) || {};
+    const spEvMap = opts.specialEvents || (ctx && ctx.specialEvents) || {};
+    const base = evBaseTbl[mapId];
+    let eventBase = null;
+    if (base !== undefined) {
+      const areaVal = (mapId === 0x11) ? ((key >= 0x04 && key <= 0x06) ? (key - 4) : 3) : key;
+      eventBase = base + areaVal * 5;
+    }
+
+    const fixed = [];
+    const random = [];
+    const entOff = profile.fixedNpcTable + idx * 10;
+    for (let k = 0; k < 5; k++) {
+      const slot = rom[entOff + k * 2];
+      const posId = rom[entOff + k * 2 + 1];
+      if (slot === 0xFF) break;
+      const mid = ids[slot];
+      if (mid === undefined || mid === 0xFF || mid >= 42) continue;
+      const info = this.getMasterEntry(rom, profile, mid, ctx);
+      const eventId = (eventBase !== null) ? (eventBase + k) : null;
+      const special = (eventId !== null && spEvMap[eventId]) || null;
+      if (posId === 0xFF) {
+        random.push({ k, slot, eventId, special, ...info, flg: 0x28, ignoreWall: false, noMask: false, animOnStop: true, stayInScreen: true });
+      } else {
+        const pOff = profile.npcPosTable + posId * 4;
+        let x = rom[pOff];
+        const y = rom[pOff + 1], dir = rom[pOff + 2], flg = rom[pOff + 3];
+        let note = "";
+        if (mapId === 0x04 && key === 0x08 && k === 0) {
+          if (opts.castleVaultOpen) {
+            x += 3;
+            note = "ドラゴンの牙を渡した後 (D08CH>=2) の配置（初期位置から右へ+3移動・宝物庫通行可）";
+          } else {
+            note = `ドラゴンの牙を渡した後 (D08CH>=2) は右へ+3 (X=${x + 3}) 移動・夜間不在`;
+          }
+        } else if (flg & 0x80) {
+          note = "敵対NPC（留置所の囚人・攻撃あり）";
+        }
+        fixed.push({
+          k, slot, posId, eventId, special, ...info, x, y, col: x - 3, row: y - 3, dir, flg,
+          ignoreWall: (flg & 0x01) !== 0, noMask: (flg & 0x01) !== 0,
+          stationary: (flg & 0x04) !== 0, animOnStop: (flg & 0x08) !== 0,
+          stayInScreen: (flg & 0x20) !== 0, hostile: (flg & 0x80) !== 0, note
+        });
+      }
+    }
+    return { isFixedMap: true, isNightClosed: false, fixed, random };
+  }
+};
+/* === HYD3_DATA_CORE:END === */
+
+/* ============================================================================
+ * 第3層: スプライトビューアー固有メタデータ (SPRITE_GAME_META)
+ * ============================================================================ */
+
+const SPRITE_GAME_META = Object.freeze({
+  bossBullets: { 0x01: { bossName: "ガイザック", note: "ガイザック戦攻撃弾(40F4H)" } },
+  noSpawnMaps: [0x10, 0x12, 0x13],
+  mapSectionLabels: [
+    "00H: 地上", "01H: 異次元", "02H: 森の街", "03H: 地下の街", "04H: 水のお城",
+    "05H: 幻想の街", "06H: 天空のお城", "07H–08H: ハーベルの塔 1–2F",
+    "09H–0CH: ハーベルの塔 3–6F", "0DH–0FH: ハーベルの塔 7–196F",
+    "10H–13H: ハーベルの塔 197–200F / 天空の街",
+    "14H: 慰霊の洞窟", "15H: 禁断の洞窟 B1F", "16H: 禁断の洞窟 B2F",
+    "17H: 宇宙空間", "18H: 宇宙船", "19H: 失われた宮殿 1F",
+    "1AH: 失われた宮殿 2F", "1BH: 失われた宮殿 3F",
+    "1CH: 時のとびら B1F", "1DH: 時のとびら B2F", "1EH: 時のとびら B3F",
+    "1FH: 時のとびら B4F", "20H: 時のとびら B5F"
+  ]
+});
 
 const $ = id => document.getElementById(id);
 
@@ -2792,6 +3211,8 @@ const state = {
   fileName: "",
   bgCache: null,
   spriteCache: null,
+  msgCatalog: null,
+  gameData: null,
   catalog: null,
 
   cat: "all",           // "all" | "player" | "weapon" | "enemy" | "fairy" | "bullet" | "fixed"
@@ -2860,7 +3281,7 @@ const SpriteSheetView = {
     const maxWidth = this.getAvailWidth();
 
     if (state.layoutMode === "rep") {
-      const groups = (state.cat === "all") ? HYD3_SPRITE_DB.categoryOrder : [state.cat];
+      const groups = (state.cat === "all") ? HYD3_GFX_DB.categoryOrder : [state.cat];
       let curY = pad;
       let maxRight = pad + 160;
       for (const gCat of groups) {
@@ -3384,13 +3805,21 @@ const SpritePreviewCtrl = {
       const bulletHex = isBullet ? ent.hexId : (pairEnt ? pairEnt.hexId : "--");
       const enemyHex = isBullet ? (pairEnt ? pairEnt.hexId : "--") : ent.hexId;
       const isRanged = ent.users.some(u => u.isRanged);
-      const kindLbl = isRanged ? "遠距離弾" : "近接効果";
-      const bossInfo = HYD3_SPRITE_DB.encounterRules.bossBullets[isBullet ? ent.id : (pairEnt ? pairEnt.id : -1)];
-      const bossLbl = bossInfo ? `＋${bossInfo.bossName}弾` : "";
+      const usesMelee = !isRanged && ent.users.some(u => !u.isNpc && u.reach >= 2);
+      const isEnemyUnused = !isRanged && !usesMelee;
+      const bossInfo = SPRITE_GAME_META.bossBullets[isBullet ? ent.id : (pairEnt ? pairEnt.id : -1)];
+      const kindLbl = isRanged
+        ? "遠距離弾"
+        : (usesMelee ? "近接効果" : (bossInfo ? `${bossInfo.bossName}弾` : "敵未使用"));
+      const bossLbl = (!isEnemyUnused && bossInfo) ? `＋${bossInfo.bossName}弾` : "";
       $("masterWinTitle").textContent = isBullet
-        ? `弾・効果 ${bulletHex}H［${kindLbl}${bossLbl}］（敵スプライト ${enemyHex}H 用）（クリックで本体へ）`
+        ? (isEnemyUnused
+            ? `弾・効果 ${bulletHex}H［${kindLbl}］（敵 ${enemyHex}H 枠はリーチ1で未使用）（クリックで本体へ）`
+            : `弾・効果 ${bulletHex}H［${kindLbl}${bossLbl}］（敵スプライト ${enemyHex}H 用）（クリックで本体へ）`)
         : (hasPair
-            ? `敵スプライト ${enemyHex}H（弾・効果 ${bulletHex}H［${kindLbl}］）（クリックで弾へ）`
+            ? (isEnemyUnused
+                ? `敵スプライト ${enemyHex}H（リーチ1・攻撃効果なし / 同枠 ${bulletHex}H は${kindLbl}）（クリックで弾へ）`
+                : `敵スプライト ${enemyHex}H（弾・効果 ${bulletHex}H［${kindLbl}］）（クリックで弾へ）`)
             : `敵/NPCスプライト ${enemyHex}H（攻撃・弾なし）`);
       $("masterWinSub").textContent = `該当 ${ent.users.length}種`;
       if (ent.users.length === 0) {
@@ -3404,7 +3833,7 @@ const SpritePreviewCtrl = {
         card.className = "master-card" + (u.isNpc ? " is-npc" : (u.isGood ? " is-good" : ""));
         const atkTag = u.isNpc ? "[NPC]" : `${u.isGood ? "[善" : "[敵"}・${u.isRanged ? "遠距離" : "近接"}]`;
         const mapTxt = u.maps.length ? u.maps.join(", ") : "直接登場なし";
-        const dropTxt = HYD3_SPRITE_DB.formatDropInfo(u);
+        const dropTxt = EncounterResolver.formatDropInfo(u);
         card.innerHTML = `
           <div class="master-head">
             <span>${hex2(u.mid)}H ${u.jp} (${u.en})</span>
@@ -3433,10 +3862,10 @@ const SpritePreviewCtrl = {
 
     if (ent.cat === "player") {
       $("masterWinTitle").textContent = `プレイヤー装備構成 ${ent.hexId}H（クリックで切替）`;
-      $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.playerConfigs.length}構成`;
+      $("masterWinSub").textContent = `全${HYD3_GFX_DB.playerConfigs.length}構成`;
       const grid = document.createElement("div");
       grid.className = "master-grid-2col";
-      for (const cfg of HYD3_SPRITE_DB.playerConfigs) {
+      for (const cfg of HYD3_GFX_DB.playerConfigs) {
         const card = document.createElement("div");
         card.className = "master-card" + (cfg.id === ent.id ? " is-sel" : "");
         card.style.cursor = "pointer";
@@ -3456,20 +3885,19 @@ const SpritePreviewCtrl = {
     }
 
     if (ent.cat === "weapon") {
+      const weapons = state.catalog.byCat.weapon;
       $("masterWinTitle").textContent = `武器 ${ent.id}: ${ent.shortName}（クリックで切替）`;
-      $("masterWinSub").textContent = `全${HYD3_SPRITE_DB.weapons.length}種`;
+      $("masterWinSub").textContent = `全${weapons.length}種`;
       const grid = document.createElement("div");
       grid.className = "master-grid-2col";
-      for (const wDef of HYD3_SPRITE_DB.weapons) {
+      for (const wEnt of weapons) {
         const card = document.createElement("div");
-        card.className = "master-card" + (wDef.num === ent.id ? " is-sel" : "");
+        card.className = "master-card" + (wEnt.id === ent.id ? " is-sel" : "");
         card.style.cursor = "pointer";
-        card.innerHTML = `<div class="master-head"><span>${wDef.num}: ${wDef.name}</span></div>`;
+        card.innerHTML = `<div class="master-head"><span>${wEnt.name}</span></div>`;
         card.addEventListener("mousedown", e => {
           if (e.button !== 0) return;
-          const nextEnt = state.catalog.getWeapon(wDef.num);
-          if (!nextEnt) return;
-          SpriteAppCtrl.setSelection(nextEnt, state.selectedFrameIdx);
+          SpriteAppCtrl.setSelection(wEnt, state.selectedFrameIdx);
           SpriteAppCtrl.syncAndRenderAll();
           SpriteSheetView.scrollSelectedIntoView();
         });
@@ -3892,7 +4320,7 @@ const MaskTestView = {
  * ============================================================================ */
 
 const SpriteAppCtrl = {
-  CAT_ORDER: ["all", ...HYD3_SPRITE_DB.categoryOrder],
+  CAT_ORDER: ["all", ...HYD3_GFX_DB.categoryOrder],
   ZOOM_LEVELS: ["0.5", "1", "1.5", "2"],
   MSX1_PAL_ORDER: Object.keys(MSX1_PALETTE_PROFILES),
   MSX2_GFX_GROUP_COUNT: 7,
@@ -3922,7 +4350,7 @@ const SpriteAppCtrl = {
 
   getCatLabel(cat) {
     if (cat === "all") return "すべて";
-    return (HYD3_SPRITE_DB.categorySchemas[cat] && HYD3_SPRITE_DB.categorySchemas[cat].label) || cat;
+    return (HYD3_GFX_DB.categorySchemas[cat] && HYD3_GFX_DB.categorySchemas[cat].label) || cat;
   },
 
   getCurrentPalette() {
@@ -4303,8 +4731,23 @@ const SpriteAppCtrl = {
         state.profile = profile;
         state.fileName = file.name;
         state.bgCache = new BgAndMaskCache(bytes, profile, state.msx1PalMode);
+        state.msgCatalog = MessageRomResolver.buildCatalog(bytes, profile);
+        state.gameData = GameDataRomResolver.buildCatalog(bytes, profile, state.msgCatalog);
+        EncounterResolver.setContext({
+          msgCatalog: state.msgCatalog,
+          npcEventMapBase: state.gameData.npcEventMapBase,
+          noSpawnMaps: SPRITE_GAME_META.noSpawnMaps,
+          mapSectionLabels: SPRITE_GAME_META.mapSectionLabels
+        });
         state.spriteCache = new SpriteCache(bytes, profile);
-        state.catalog = SpriteRomResolver.buildCatalog(bytes, profile);
+        const { monsters, spriteUsage } = EncounterResolver.buildSpriteUsageReverseMap(bytes, profile);
+        state.catalog = SpriteRomResolver.buildCatalog(bytes, profile, {
+          monsters,
+          spriteUsage,
+          weaponNames: state.gameData.itemNamesJp.slice(0, HYD3_GFX_DB.weaponCount),
+          weaponSpecs: state.gameData.weapons,
+          bossBullets: SPRITE_GAME_META.bossBullets
+        });
         state.lastMasterUid = "";
         state.lastPickerSig = "";
         if (!wasLoaded) {

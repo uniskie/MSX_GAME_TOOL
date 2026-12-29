@@ -2331,9 +2331,13 @@ const SpriteRomResolver = {
         const enemyDefId = linkRules.bulletIdToEnemyDef(id);
         const users = spriteUsage[enemyDefId] || [];
         const isRanged = users.some(u => u.isRanged);
-        const kindTag = isRanged ? "遠距離弾" : "近接効果";
+        const usesMeleeEffect = !isRanged && users.some(u => !u.isNpc && u.reach >= 2);
+        const isEnemyUnused = !isRanged && !usesMeleeEffect;
         const bossInfo = bossBullets[id] || null;
-        const bossExtra = bossInfo ? `＋${bossInfo.bossName}弾` : "";
+        const kindTag = isRanged
+          ? "遠距離弾"
+          : (usesMeleeEffect ? "近接効果" : (bossInfo ? `${bossInfo.bossName}弾` : "敵未使用"));
+        const bossExtra = (!isEnemyUnused && bossInfo) ? `＋${bossInfo.bossName}弾` : "";
         const repNames = users.map(u => u.jp).join(" / ") || `敵スプライト ${hex2(enemyDefId)}H`;
         const baseOff = bl.baseOff + id * bl.entryBytes;
         const msx1Col = isMsx2 ? 0 : (tables.bulletCols[id] || 0x0F);
@@ -2351,6 +2355,9 @@ const SpriteRomResolver = {
               : [{ patOff: fOff, color: msx1Col, blinkColor: msx1Col }]
           });
         }
+        const kindDesc = isRanged
+          ? "遠距離飛び道具(リーチ4以上)"
+          : (usesMeleeEffect ? "近接攻撃エフェクト(リーチ2〜3)" : "通常敵は未使用(リーチ1のためエフェクト表示なし)");
         entries.push({
           uid: `bullet:${id}`,
           cat: "bullet",
@@ -2359,10 +2366,16 @@ const SpriteRomResolver = {
           enemyDefId,
           users,
           isRanged,
+          usesMeleeEffect,
+          isEnemyUnused,
           bossInfo,
           kindTag: kindTag + bossExtra,
-          name: `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
-          shortName: users[0] ? users[0].jp : `弾${hex2(id)}`,
+          name: (isEnemyUnused && bossInfo)
+            ? `${hex2(id)}H: [${bossInfo.bossName}弾] ${bossInfo.bossName}（敵 ${hex2(enemyDefId)}H: ${repNames} は未使用）`
+            : `${hex2(id)}H: [${kindTag}${bossExtra}] ${repNames}（敵 ${hex2(enemyDefId)}H）`,
+          shortName: (isEnemyUnused && bossInfo)
+            ? `${bossInfo.bossName}弾`
+            : (users[0] ? users[0].jp : `弾${hex2(id)}`),
           w: sc.w,
           h: sc.h,
           isLarge: false,
@@ -2378,7 +2391,7 @@ const SpriteRomResolver = {
           colorDesc: isMsx2
             ? "モード2 ラインカラー (1プレーン / コマ別16B色)"
             : `単色 ${hex2(msx1Col)}H (${colNames[msx1Col]}) [B0CFH+${id}]`,
-          note: `${isRanged ? "遠距離飛び道具(リーチ4以上)" : "近接攻撃エフェクト(リーチ1〜3)"}${bossInfo ? ` / ${bossInfo.note}` : ""} / 敵スプライト ${hex2(enemyDefId)}H`
+          note: `${kindDesc}${bossInfo ? ` / ${bossInfo.note}` : ""} / 敵スプライト ${hex2(enemyDefId)}H`
         });
       }
     }
@@ -18223,7 +18236,7 @@ const AnnotListUI = {
     }
     iconCol.appendChild(sprBox);
 
-    if (!e.isNpc && e.bulletId !== null && state.spriteCatalog) {
+    if (!e.isNpc && e.reach >= 2 && e.bulletId !== null && state.spriteCatalog) {
       const bulEnt = state.spriteCatalog.getBullet(e.bulletId);
       if (bulEnt) {
         const bw = document.createElement("div");
