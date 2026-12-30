@@ -5779,30 +5779,30 @@ function getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx, are
  * 3. TilesetDecoder (MSX1 SCREEN 2 / MSX2 SCREEN 7 共通 16×16 規格へ正規化)
  * ============================================================================ */
 
-function getPaletteTimeKey(timeKey = state.timeKey) {
-  return (timeKey === "dawn") ? "dusk" : timeKey;
-}
-
 class TilesetCache extends BgBankDecoder {
+  static getPaletteTimeKey(timeKey = state.timeKey) {
+    return (timeKey === "dawn") ? "dusk" : timeKey;
+  }
+
   constructor(rom, profile, msx1PalMode = "v9938") {
     super(rom, profile, msx1PalMode);
     this.maskAtlases = new Map(); // gfxBank -> HTMLCanvasElement (512x112, 32x7 chips)
   }
 
   getPalette(gfxBank, timeKey) {
-    return this.getPaletteByBank(gfxBank, getPaletteTimeKey(timeKey));
+    return this.getPaletteByBank(gfxBank, TilesetCache.getPaletteTimeKey(timeKey));
   }
 
   getSpritePalette(gfxBank, timeKey) {
-    return this.getSpritePaletteByBank(gfxBank, getPaletteTimeKey(timeKey));
+    return this.getSpritePaletteByBank(gfxBank, TilesetCache.getPaletteTimeKey(timeKey));
   }
 
   getSpritePalKey(gfxBank, timeKey) {
-    return super.getSpritePalKey(gfxBank, getPaletteTimeKey(timeKey));
+    return super.getSpritePalKey(gfxBank, TilesetCache.getPaletteTimeKey(timeKey));
   }
 
   getAtlas(gfxBank, timeKey) {
-    return this.getTilesetCanvas(gfxBank, getPaletteTimeKey(timeKey), 32);
+    return this.getTilesetCanvas(gfxBank, TilesetCache.getPaletteTimeKey(timeKey), 32);
   }
 
   getMaskAtlas(gfxBank) {
@@ -6148,40 +6148,6 @@ const ANNOT_CAT_STYLE = {
   hole:  { fill: "rgba(255,80,48,0.10)",  stroke: "rgba(255,110,80,0.45)", badgeBg: "#6a2018", badgeFg: "#ffffff", pri: 0 }
 };
 
-function makeSeededRng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function hashSeed(mapId, key, spawnSeed, salt = 0) {
-  let h = 2166136261 >>> 0;
-  h = Math.imul(h ^ (mapId & 0xFF), 16777619) >>> 0;
-  h = Math.imul(h ^ (key & 0xFF), 16777619) >>> 0;
-  h = Math.imul(h ^ (spawnSeed >>> 0), 16777619) >>> 0;
-  h = Math.imul(h ^ (salt >>> 0), 16777619) >>> 0;
-  return h >>> 0;
-}
-
-function nextRandomSpawnSeed(prevSeed = 0) {
-  let next = 0;
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    next = buf[0] >>> 0;
-  } else {
-    next = ((Math.random() * 0x100000000) ^ Date.now()) >>> 0;
-  }
-  if (next === (prevSeed >>> 0)) {
-    next = (next + 1) >>> 0;
-  }
-  return next;
-}
-
 const CollisionUtil = {
   // 閉区間 [x0..x1] × [y0..y1] の AABB 交差判定
   rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1) {
@@ -6282,96 +6248,41 @@ const CollisionUtil = {
   }
 };
 
-function createWorldActor(base, pl, col, row, opts = {}) {
-  const entityKind = opts.entityKind || "enemy";
-  const hCells = opts.hCells ?? ((entityKind === "enemy" && base.isLarge) ? 3 : 2);
-  const initPl = opts.initHomePl || pl;
-  const initCol = opts.initCol ?? col;
-  const initRow = opts.initRow ?? row;
-  const dir = opts.dir ?? base.dir ?? 0x02;
-  const walkStep = opts.walkStep ?? 0;
-  const flg = opts.flg ?? base.flg ?? 0;
-  const stationary = opts.stationary !== undefined ? !!opts.stationary : !!(base.stationary ?? ((flg & 0x04) !== 0));
-  const canMove = opts.canMove !== undefined ? !!opts.canMove : !stationary;
-  const stayInScreen = opts.stayInScreen !== undefined ? !!opts.stayInScreen : !!(base.stayInScreen ?? ((flg & 0x20) !== 0));
-  const initStraightLeft = opts.initStraightLeft ?? (base.straightSteps || 0);
-  return {
-    ...base,
-    ignoreWall: (flg & 0x01) !== 0,
-    noMask: (flg & 0x01) !== 0,
-    animOnStop: (flg & 0x08) !== 0,
-    ...opts.extra,
-    entityKind,
-    x: col + 3,
-    y: row + 3,
-    col,
-    row,
-    hCells,
-    dir,
-    walkStep,
-    flg,
-    stationary,
-    canMove,
-    stayInScreen,
-    initFlg: opts.initFlg ?? flg,
-    initStationary: opts.initStationary !== undefined ? !!opts.initStationary : stationary,
-    initCanMove: opts.initCanMove !== undefined ? !!opts.initCanMove : canMove,
-    initStayInScreen: opts.initStayInScreen !== undefined ? !!opts.initStayInScreen : stayInScreen,
-    nightTriggered: !!opts.nightTriggered,
-    nightStuckMs: opts.nightStuckMs ?? 0,
-    origInitHomePl: initPl,
-    origInitCol: opts.origInitCol ?? initCol,
-    origInitRow: opts.origInitRow ?? initRow,
-    origInitDir: opts.origInitDir ?? (opts.initDir ?? dir),
-    initCol,
-    initRow,
-    initGx: initPl.cellX + initCol,
-    initGy: initPl.cellY + initRow,
-    initDir: opts.initDir ?? dir,
-    initWalkStep: opts.initWalkStep ?? walkStep,
-    initHomePl: initPl,
-    homePl: pl,
-    homeKey: pl.key,
-    homePlGx: pl.gx,
-    homePlGy: pl.gy,
-    homeCol: col,
-    homeRow: row,
-    gx: pl.cellX + col,
-    gy: pl.cellY + row,
-    attackMask: base.aux ?? 0xFF,
-    straightBase: base.animParam || 0,
-    atkState: opts.atkState ?? 0,
-    atkPoseUntil: opts.atkPoseUntil ?? 0,
-    tickCounter: opts.tickCounter ?? 0,
-    initStraightLeft,
-    straightLeft: opts.straightLeft ?? initStraightLeft,
-    enteringDir: opts.enteringDir ?? 0,
-    spawnBlinkUntil: opts.spawnBlinkUntil ?? 0,
-    outOfAreaMs: opts.outOfAreaMs ?? 0,
-    uid: opts.uid
-  };
-}
-
-function addEntityActor(entities, wa, pl = wa.homePl) {
-  if (!wa) return;
-  if (!entities.worldActors.includes(wa)) entities.worldActors.push(wa);
-  let arr = entities.actorsByKey.get(pl.key);
-  if (!arr) { arr = []; entities.actorsByKey.set(pl.key, arr); }
-  if (!arr.includes(wa)) arr.push(wa);
-}
-
-function removeEntityActor(entities, wa) {
-  if (!wa) return;
-  const wi = entities.worldActors.indexOf(wa);
-  if (wi >= 0) entities.worldActors.splice(wi, 1);
-  const arr = entities.actorsByKey.get(wa.homeKey);
-  if (arr) {
-    const ai = arr.indexOf(wa);
-    if (ai >= 0) arr.splice(ai, 1);
-  }
-}
-
 const ScreenEntityPlacer = {
+  makeSeededRng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  },
+
+  hashSeed(mapId, key, spawnSeed, salt = 0) {
+    let h = 2166136261 >>> 0;
+    h = Math.imul(h ^ (mapId & 0xFF), 16777619) >>> 0;
+    h = Math.imul(h ^ (key & 0xFF), 16777619) >>> 0;
+    h = Math.imul(h ^ (spawnSeed >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (salt >>> 0), 16777619) >>> 0;
+    return h >>> 0;
+  },
+
+  nextRandomSpawnSeed(prevSeed = 0) {
+    let next = 0;
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      next = buf[0] >>> 0;
+    } else {
+      next = ((Math.random() * 0x100000000) ^ Date.now()) >>> 0;
+    }
+    if (next === (prevSeed >>> 0)) {
+      next = (next + 1) >>> 0;
+    }
+    return next;
+  },
+
   isFixedNpcMap(mapId, key) {
     return (mapId >= 0x02 && mapId <= 0x06) || (mapId === 0x11 && key !== 0x00);
   },
@@ -6489,7 +6400,7 @@ const ScreenEntityPlacer = {
         if (pl.cellMask && !ActorSimUtil.isVisibleInCellMask({ col: npc.col, row: npc.row, hCells: 2 }, pl.cellMask)) continue;
         markAt(pl, npc.col, npc.row, 2);
         if (npcMode !== "none") {
-          const fixedWa = createWorldActor(npc, pl, npc.col, npc.row, {
+          const fixedWa = ActorSimUtil.createWorldActor(npc, pl, npc.col, npc.row, {
             entityKind: "npc_fixed",
             tickCounter: (npc.slot * 3) & 0xFF,
             uid: `fixed:${pl.key}:${npc.k}`
@@ -6523,7 +6434,7 @@ const ScreenEntityPlacer = {
         const npcInfo = npcInfoByKey.get(pl.key);
         if (!npcInfo || !npcInfo.isFixedMap || npcInfo.random.length === 0) continue;
         const scr = screenMap.get(pl.key);
-        const rng = makeSeededRng(hashSeed(mapId, pl.key, spawnSeed, 100 + pi));
+        const rng = this.makeSeededRng(this.hashSeed(mapId, pl.key, spawnSeed, 100 + pi));
         for (const rNpc of npcInfo.random) {
           let placed = null;
           for (let tries = 0; tries < 10; tries++) {
@@ -6539,7 +6450,7 @@ const ScreenEntityPlacer = {
           markAt(pl, col, row, 2);
           const rDir = DIR_CHOICES[Math.floor(rng() * 4)];
           const rStep = Math.floor(rng() * 2);
-          const randWa = createWorldActor(rNpc, pl, col, row, {
+          const randWa = ActorSimUtil.createWorldActor(rNpc, pl, col, row, {
             entityKind: "npc_random",
             dir: rDir,
             walkStep: rStep,
@@ -6574,7 +6485,7 @@ const ScreenEntityPlacer = {
           const pl = mainPls[pi];
           if (!this.canSpawnEnemies(mapId, pl.key)) continue;
           const scr = screenMap.get(pl.key);
-          const rng = makeSeededRng(hashSeed(mapId, pl.key, spawnSeed, 200 + pi));
+          const rng = this.makeSeededRng(this.hashSeed(mapId, pl.key, spawnSeed, 200 + pi));
           const uidKey = (mapId === 0x00 && pl.key === 0x3F) ? 0x3E : pl.key;
           for (let slotIdx = 0; slotIdx < 5; slotIdx++) {
             const uid = `enemy:${uidKey}:${slotIdx}`;
@@ -6599,7 +6510,7 @@ const ScreenEntityPlacer = {
             const canMove = !(m.flg & 0x04);
             const eDir = canMove ? DIR_CHOICES[Math.floor(rng() * 4)] : 0x02;
             const eStep = Math.floor(rng() * 2);
-            const enemyWa = createWorldActor(m, pl, col, row, {
+            const enemyWa = ActorSimUtil.createWorldActor(m, pl, col, row, {
               entityKind: "enemy",
               hCells,
               dir: eDir,
@@ -6652,42 +6563,6 @@ const ScreenEntityPlacer = {
     };
   }
 };
-
-function fmtChestDetail(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "") {
-  const trapTxt = trapId ? `罠: ${TRAP_NAMES[trapId] || trapId} (難易度${diff})` : "罠なし";
-  const parts = [trapTxt];
-  if (flagAddr) parts.push(`フラグ ${flagAddr}`);
-  if (extra) parts.push(extra);
-  return parts.join(" / ");
-}
-
-function mkChest(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "", opts = null) {
-  const isEmpty = (itemName === "空箱") || !!(opts && opts.forceEmpty);
-  const chestItemId = isEmpty ? -1 : (state.gameData ? state.gameData.findItemIdByName(itemName) : -1);
-  const chestTrapId = trapId || 0;
-  return {
-    category: "chest",
-    badge: isEmpty ? "空" : "宝",
-    kind: "足もと",
-    title: isEmpty ? ((opts && opts.title) || "宝箱（空箱）") : `宝箱: ${itemName}`,
-    detail: (isEmpty && !chestTrapId && !extra) ? "中身なし（空箱）" : fmtChestDetail(itemName, trapId, diff, flagAddr, extra),
-    msgAction: { type: "chest", itemId: chestItemId, trapId: chestTrapId, itemName, ...(opts && opts.msgExtra) },
-    jump: null
-  };
-}
-
-function mkPickup(itemName, flagAddr = "", extra = "", altItemId = -1) {
-  const pickupItemId = state.gameData ? state.gameData.findItemIdByPrefix(itemName) : -1;
-  return {
-    category: "chest",
-    badge: "拾",
-    kind: "足もと",
-    title: `足もと入手: ${itemName}`,
-    detail: [flagAddr ? `フラグ ${flagAddr}` : "", extra].filter(Boolean).join(" / ") || "足もとを調べて入手",
-    msgAction: { type: "pickup", itemId: pickupItemId, altItemId },
-    jump: null
-  };
-}
 
 // 共通定型注釈プリセット
 const ANNOT_PRESETS = {
@@ -7347,16 +7222,59 @@ const MAP_ANNOT_DB = {
   ]
 };
 
-function matchField(cond, val) {
-  if (cond === undefined) return true;
-  return Array.isArray(cond) ? cond.includes(val) : cond === val;
-}
-
 const AnnotationResolver = {
+  fmtChestDetail(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "") {
+    const trapTxt = trapId ? `罠: ${TRAP_NAMES[trapId] || trapId} (難易度${diff})` : "罠なし";
+    const parts = [trapTxt];
+    if (flagAddr) parts.push(`フラグ ${flagAddr}`);
+    if (extra) parts.push(extra);
+    return parts.join(" / ");
+  },
+
+  mkChest(itemName, trapId = 0, diff = 0, flagAddr = "", extra = "", opts = null) {
+    const isEmpty = (itemName === "空箱") || !!(opts && opts.forceEmpty);
+    const chestItemId = isEmpty ? -1 : (state.gameData ? state.gameData.findItemIdByName(itemName) : -1);
+    const chestTrapId = trapId || 0;
+    return {
+      category: "chest",
+      badge: isEmpty ? "空" : "宝",
+      kind: "足もと",
+      title: isEmpty ? ((opts && opts.title) || "宝箱（空箱）") : `宝箱: ${itemName}`,
+      detail: (isEmpty && !chestTrapId && !extra) ? "中身なし（空箱）" : this.fmtChestDetail(itemName, trapId, diff, flagAddr, extra),
+      msgAction: { type: "chest", itemId: chestItemId, trapId: chestTrapId, itemName, ...(opts && opts.msgExtra) },
+      jump: null
+    };
+  },
+
+  mkPickup(itemName, flagAddr = "", extra = "", altItemId = -1) {
+    const pickupItemId = state.gameData ? state.gameData.findItemIdByPrefix(itemName) : -1;
+    return {
+      category: "chest",
+      badge: "拾",
+      kind: "足もと",
+      title: `足もと入手: ${itemName}`,
+      detail: [flagAddr ? `フラグ ${flagAddr}` : "", extra].filter(Boolean).join(" / ") || "足もとを調べて入手",
+      msgAction: { type: "pickup", itemId: pickupItemId, altItemId },
+      jump: null
+    };
+  },
+
+  matchField(cond, val) {
+    if (cond === undefined) return true;
+    return Array.isArray(cond) ? cond.includes(val) : cond === val;
+  },
+
+  sortByPriority(list) {
+    if (!list || list.length <= 1) return list || [];
+    return list.slice().sort((a, b) =>
+      (ANNOT_CAT_STYLE[b.category]?.pri || 0) - (ANNOT_CAT_STYLE[a.category]?.pri || 0)
+    );
+  },
+
   matchesRule(rule, key, disp, nth, ctx) {
     if (rule.areaWide || rule.anchorDisp !== undefined) return false;
-    if (!matchField(rule.key, key)) return false;
-    if (!matchField(rule.disp, disp)) return false;
+    if (!this.matchField(rule.key, key)) return false;
+    if (!this.matchField(rule.disp, disp)) return false;
     if (rule.nth !== undefined && rule.nth !== nth) return false;
     if (rule.staticOnly && ctx.staticAttr !== 0x40) return false;
     if (rule.dynKind !== undefined && ctx.dynKind !== rule.dynKind) return false;
@@ -7367,15 +7285,15 @@ const AnnotationResolver = {
   materializeRule(rule, nth, ctx) {
     if (rule.multiChest) {
       const row = rule.multiChest[nth - 1];
-      return row ? mkChest(row[0], row[1], row[2], row[3], row[4] || "", row[5] || null) : null;
+      return row ? this.mkChest(row[0], row[1], row[2], row[3], row[4] || "", row[5] || null) : null;
     }
     if (rule.chest) {
       const c = rule.chest;
-      return mkChest(c[0], c[1] || 0, c[2] || 0, c[3] || "", c[4] || "");
+      return this.mkChest(c[0], c[1] || 0, c[2] || 0, c[3] || "", c[4] || "");
     }
     if (rule.pickup) {
       const p = rule.pickup;
-      return mkPickup(p[0], p[1] || "", p[2] || "", p[3] ?? -1);
+      return this.mkPickup(p[0], p[1] || "", p[2] || "", p[3] ?? -1);
     }
     const base = rule.preset ? ANNOT_PRESETS[rule.preset] : null;
     const cat = rule.cat || (base && base.cat) || "info";
@@ -7438,7 +7356,7 @@ const AnnotationResolver = {
     const areaWide = [];
     for (const rule of rules) {
       if (rule.areaWide) {
-        if (!matchField(rule.key, key)) continue;
+        if (!this.matchField(rule.key, key)) continue;
         if (rule.when && !rule.when(opts, { key, disp: null, nth: 0 })) continue;
         const item = this.materializeRule(rule, 0, opts);
         if (item) areaWide.push({
@@ -7451,7 +7369,7 @@ const AnnotationResolver = {
         continue;
       }
       if (rule.anchorDisp !== undefined) {
-        if (!matchField(rule.key, key)) continue;
+        if (!this.matchField(rule.key, key)) continue;
         if (rule.when && !rule.when(opts, { key, disp: rule.anchorDisp, nth: 0 })) continue;
         const item = this.materializeRule(rule, 0, opts);
         if (!item) continue;
@@ -7886,7 +7804,7 @@ const GimmickCtrl = {
     const wasOpen = !!state.gimmicks[spec.key];
     state.gimmicks[spec.key] = !!open;
     if (!wasOpen && open && state.rom && state.mapId === 0x00 && spec.key === "graveStairsOpen") {
-      clearEnemiesOnGravePush();
+      SimCtrl.clearEnemiesOnGravePush();
     }
   },
 
@@ -8034,7 +7952,7 @@ const GimmickCtrl = {
     };
 
     if (act.kind === "castle_npc") {
-      const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, state.mapId, key, getEffectiveNpcTimeKey(), this.getLoadOpts());
+      const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, state.mapId, key, SimCtrl.getEffectiveNpcTimeKey(), this.getLoadOpts());
       const targetNpc = npcInfo.fixed.find(n => n.k === 0 && (key === 0x08 || n.special));
       if (!targetNpc) return false;
       let hit = false;
@@ -8303,7 +8221,7 @@ function loadScreenWithState(mapId, key) {
 
 function getScreenTileCanvas(mapId, key, scrOpt = null) {
   const palTag = (state.profile.version === "MSX1") ? state.msx1PalMode : "msx2";
-  const ck = `${mapId}:${key}:${getPaletteTimeKey()}:${palTag}:${GimmickCtrl.getFlagsKey()}`;
+  const ck = `${mapId}:${key}:${TilesetCache.getPaletteTimeKey()}:${palTag}:${GimmickCtrl.getFlagsKey()}`;
   const cached = MapCache.screenTile.get(ck);
   if (cached) return cached;
   if (MapCache.screenTile.size >= 160) MapCache.screenTile.clear();
@@ -9007,7 +8925,7 @@ const state = {
   ovSprite: true,
   npcMode: "fixed", // "none" | "fixed" | "all"
   ovEnemy: false,
-  spawnSeed: nextRandomSpawnSeed(),
+  spawnSeed: ScreenEntityPlacer.nextRandomSpawnSeed(),
 
   // Phase 3: プレイヤー仮置き・歩行・装備・攻撃・キャラアニメ
   playerMode: "none",     // "none" | "show" | "attack"
@@ -9266,29 +9184,6 @@ const InputCtrl = {
     if (key) this.onDirKeyUp(key);
   }
 };
-
-function isNightNpcMap(mapId = state.mapId) {
-  return mapId >= 0x02 && mapId <= 0x05;
-}
-
-function getEffectiveNpcNight() {
-  if (!isNightNpcMap(state.mapId)) return false;
-  if (SingleSim.isActive() && SingleSim.npcNight !== null) {
-    return SingleSim.npcNight;
-  }
-  if (!MapGeo.isSingleFixedMode() && state.timeKey === "night" && WorldSim.isWorldNightLeavingActive()) {
-    return false;
-  }
-  return state.timeKey === "night";
-}
-
-function getEffectiveNpcTimeKey() {
-  return getEffectiveNpcNight() ? "night" : "day";
-}
-
-function hasPendingSingleNpcTimeChange() {
-  return SingleSim.isActive() && SingleSim.isNpcNightMismatch();
-}
 
 const MapGeo = {
   MAX_INF_HALF: 6,
@@ -10871,7 +10766,7 @@ const ViewportCtrl = {
 
     state.hoverCell = null;
     state.renderGeo = nextGeo;
-    syncSingleSimOnRender({ dx, dy });
+    SimCtrl.syncSingleSimOnRender({ dx, dy });
     $("areaSelected").style.display = "none";
     $("cursorSelected").style.display = "none";
     $("cursorHover").style.display = "none";
@@ -11235,6 +11130,76 @@ const ViewportCtrl = {
 };
 
 const ActorSimUtil = {
+  createWorldActor(base, pl, col, row, opts = {}) {
+    const entityKind = opts.entityKind || "enemy";
+    const hCells = opts.hCells ?? ((entityKind === "enemy" && base.isLarge) ? 3 : 2);
+    const initPl = opts.initHomePl || pl;
+    const initCol = opts.initCol ?? col;
+    const initRow = opts.initRow ?? row;
+    const dir = opts.dir ?? base.dir ?? 0x02;
+    const walkStep = opts.walkStep ?? 0;
+    const flg = opts.flg ?? base.flg ?? 0;
+    const stationary = opts.stationary !== undefined ? !!opts.stationary : !!(base.stationary ?? ((flg & 0x04) !== 0));
+    const canMove = opts.canMove !== undefined ? !!opts.canMove : !stationary;
+    const stayInScreen = opts.stayInScreen !== undefined ? !!opts.stayInScreen : !!(base.stayInScreen ?? ((flg & 0x20) !== 0));
+    const initStraightLeft = opts.initStraightLeft ?? (base.straightSteps || 0);
+    return {
+      ...base,
+      ignoreWall: (flg & 0x01) !== 0,
+      noMask: (flg & 0x01) !== 0,
+      animOnStop: (flg & 0x08) !== 0,
+      ...opts.extra,
+      entityKind,
+      x: col + 3,
+      y: row + 3,
+      col,
+      row,
+      hCells,
+      dir,
+      walkStep,
+      flg,
+      stationary,
+      canMove,
+      stayInScreen,
+      initFlg: opts.initFlg ?? flg,
+      initStationary: opts.initStationary !== undefined ? !!opts.initStationary : stationary,
+      initCanMove: opts.initCanMove !== undefined ? !!opts.initCanMove : canMove,
+      initStayInScreen: opts.initStayInScreen !== undefined ? !!opts.initStayInScreen : stayInScreen,
+      nightTriggered: !!opts.nightTriggered,
+      nightStuckMs: opts.nightStuckMs ?? 0,
+      origInitHomePl: initPl,
+      origInitCol: opts.origInitCol ?? initCol,
+      origInitRow: opts.origInitRow ?? initRow,
+      origInitDir: opts.origInitDir ?? (opts.initDir ?? dir),
+      initCol,
+      initRow,
+      initGx: initPl.cellX + initCol,
+      initGy: initPl.cellY + initRow,
+      initDir: opts.initDir ?? dir,
+      initWalkStep: opts.initWalkStep ?? walkStep,
+      initHomePl: initPl,
+      homePl: pl,
+      homeKey: pl.key,
+      homePlGx: pl.gx,
+      homePlGy: pl.gy,
+      homeCol: col,
+      homeRow: row,
+      gx: pl.cellX + col,
+      gy: pl.cellY + row,
+      attackMask: base.aux ?? 0xFF,
+      straightBase: base.animParam || 0,
+      atkState: opts.atkState ?? 0,
+      atkPoseUntil: opts.atkPoseUntil ?? 0,
+      tickCounter: opts.tickCounter ?? 0,
+      initStraightLeft,
+      straightLeft: opts.straightLeft ?? initStraightLeft,
+      enteringDir: opts.enteringDir ?? 0,
+      spawnBlinkUntil: opts.spawnBlinkUntil ?? 0,
+      outOfAreaMs: opts.outOfAreaMs ?? 0,
+      uid: opts.uid
+    };
+  },
+
   resetFlagsToInit(wa) {
     if (!wa || wa.initFlg === undefined) return;
     wa.flg = wa.initFlg;
@@ -11246,7 +11211,7 @@ const ActorSimUtil = {
 
   isNightPersistentNpc(actor, mapId = state.mapId, areaKey = null) {
     if (!actor) return false;
-    if (!isNightNpcMap(mapId)) return true;
+    if (!SimCtrl.isNightNpcMap(mapId)) return true;
     const k = (areaKey !== null) ? areaKey : actor.homeKey;
     return !!(mapId === 0x04 && k === 0x08 && actor.entityKind === "npc_fixed" && actor.k === 0 && !state.gimmicks.castleVaultOpen);
   },
@@ -11909,6 +11874,25 @@ const ActorSimUtil = {
 
 const WorldSim = {
   // --- エンティティ管理・永続化・衛兵同期 ---
+  addActor(entities, wa, pl = wa.homePl) {
+    if (!wa) return;
+    if (!entities.worldActors.includes(wa)) entities.worldActors.push(wa);
+    let arr = entities.actorsByKey.get(pl.key);
+    if (!arr) { arr = []; entities.actorsByKey.set(pl.key, arr); }
+    if (!arr.includes(wa)) arr.push(wa);
+  },
+
+  removeActor(entities, wa) {
+    if (!wa) return;
+    const wi = entities.worldActors.indexOf(wa);
+    if (wi >= 0) entities.worldActors.splice(wi, 1);
+    const arr = entities.actorsByKey.get(wa.homeKey);
+    if (arr) {
+      const ai = arr.indexOf(wa);
+      if (ai >= 0) arr.splice(ai, 1);
+    }
+  },
+
   applyRestoredActorState(wa, sw, initPl) {
     wa.dir = sw.dir; wa.walkStep = sw.walkStep; wa.straightLeft = sw.straightLeft;
     wa.tickCounter = sw.tickCounter; wa.atkState = sw.atkState; wa.atkPoseUntil = sw.atkPoseUntil;
@@ -12053,7 +12037,7 @@ const WorldSim = {
     const pl08 = res.mainPls.find(p => p.key === 0x08);
     if (!pl08) return;
     const oldGuard = res.worldActors.find(a => a.entityKind === "npc_fixed" && a.homeKey === 0x08 && a.k === 0) || null;
-    ActorSimUtil.applyCastleVaultGuardSync(getEffectiveNpcTimeKey(), !!oldGuard, {
+    ActorSimUtil.applyCastleVaultGuardSync(SimCtrl.getEffectiveNpcTimeKey(), !!oldGuard, {
       move(newGuard) {
         ActorSimUtil.placeAt(oldGuard, pl08, newGuard.col, newGuard.row, res.actorsByKey);
         oldGuard.initCol = newGuard.col;
@@ -12064,7 +12048,7 @@ const WorldSim = {
         WorldSim.evacuateActorsFromRect(res, pl08, newGuard.col, newGuard.row, 2, oldGuard.uid);
       },
       remove() {
-        removeEntityActor(res, oldGuard);
+        WorldSim.removeActor(res, oldGuard);
         if (res.npcFixedSlots) {
           const si = res.npcFixedSlots.findIndex(s => s.uid === oldGuard.uid);
           if (si >= 0) res.npcFixedSlots.splice(si, 1);
@@ -12074,12 +12058,12 @@ const WorldSim = {
         state.dyingActors.delete(oldGuard.uid);
       },
       create(newGuard) {
-        const fixedWa = createWorldActor(newGuard, pl08, newGuard.col, newGuard.row, {
+        const fixedWa = ActorSimUtil.createWorldActor(newGuard, pl08, newGuard.col, newGuard.row, {
           entityKind: "npc_fixed",
           tickCounter: (newGuard.slot * 3) & 0xFF,
           uid: `fixed:${pl08.key}:${newGuard.k}`
         });
-        addEntityActor(res, fixedWa, pl08);
+        WorldSim.addActor(res, fixedWa, pl08);
         const sl = { uid: fixedWa.uid, pl: pl08, key: 0x08, active: true, waitTicks: 0, wa: fixedWa };
         if (res.npcFixedSlots) res.npcFixedSlots.push(sl);
         res.slotsByUid.set(sl.uid, sl);
@@ -12089,7 +12073,7 @@ const WorldSim = {
   },
 
   getWorldEntitiesCached() {
-    const effTime = getEffectiveNpcTimeKey();
+    const effTime = SimCtrl.getEffectiveNpcTimeKey();
     const ck = `${state.mapId}:${state.variantIdx}:${effTime}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
     const gk = GimmickCtrl.getFlagsKey();
     if (MapCache.entity.has(ck)) {
@@ -12117,13 +12101,13 @@ const WorldSim = {
   },
 
   getEntityPersistSig() {
-    return `${state.mapId}:${getEffectiveNpcTimeKey()}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
+    return `${state.mapId}:${SimCtrl.getEffectiveNpcTimeKey()}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
   },
 
   captureEntitiesToPersist() {
     if (!state.rom) return;
     const curSig = WorldSim.getEntityPersistSig();
-    const ck = `${state.mapId}:${state.variantIdx}:${getEffectiveNpcTimeKey()}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
+    const ck = `${state.mapId}:${state.variantIdx}:${SimCtrl.getEffectiveNpcTimeKey()}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
     const entities = MapCache.entity.get(ck);
     if (!entities) return;
     if (MapCache.entityPersist.sig !== curSig) {
@@ -12157,7 +12141,7 @@ const WorldSim = {
   buildRestoredWa(sw, destPl, initPl, uid, slotIdx, kind) {
     const m = EncounterResolver.getMasterEntry(state.rom, state.profile, sw.mid);
     const hCells = (kind === "enemy" && m.isLarge) ? 3 : 2;
-    return createWorldActor(m, destPl, sw.homeCol, sw.homeRow, ActorSimUtil.buildActorRestoreOpts(sw, m, {
+    return ActorSimUtil.createWorldActor(m, destPl, sw.homeCol, sw.homeRow, ActorSimUtil.buildActorRestoreOpts(sw, m, {
       hCells,
       initHomePl: initPl,
       uid,
@@ -12181,8 +12165,8 @@ const WorldSim = {
       }
       return (list && list.length > 0) ? list[0] : null;
     };
-    const removeWa = wa => removeEntityActor(entities, wa);
-    const addWa = (wa, pl) => addEntityActor(entities, wa, pl);
+    const removeWa = wa => WorldSim.removeActor(entities, wa);
+    const addWa = (wa, pl) => WorldSim.addActor(entities, wa, pl);
 
     const handledUids = new Set();
     for (const sl of [...entities.enemySlots, ...entities.npcRandomSlots, ...entities.npcFixedSlots]) {
@@ -12239,7 +12223,7 @@ const WorldSim = {
 
   getGeoGlobalActors(geo) {
     if (!geo || !state.rom) return [];
-    const aKey = `${state.mapId}:${state.variantIdx}:${getEffectiveNpcTimeKey()}:${state.spawnSeed}:${GimmickCtrl.getFlagsKey()}:${state.npcMode}:${state.ovEnemy ? 1 : 0}:${state.defeatedVersion}:${state.actorMoveVersion}:${geo.mode === "single" ? state.curKey : ""}`;
+    const aKey = `${state.mapId}:${state.variantIdx}:${SimCtrl.getEffectiveNpcTimeKey()}:${state.spawnSeed}:${GimmickCtrl.getFlagsKey()}:${state.npcMode}:${state.ovEnemy ? 1 : 0}:${state.defeatedVersion}:${state.actorMoveVersion}:${geo.mode === "single" ? state.curKey : ""}`;
     if (geo._actors && geo._actorsKey === aKey) return geo._actors;
 
     if (geo.mode === "single") {
@@ -12392,7 +12376,7 @@ const WorldSim = {
   },
 
   purgeOffscreenNightNpcsForSingleFixed(keepKey, entitiesOpt = null) {
-    if (!state.rom || !isNightNpcMap(state.mapId) || state.npcMode === "none") return false;
+    if (!state.rom || !SimCtrl.isNightNpcMap(state.mapId) || state.npcMode === "none") return false;
     if (state.timeKey !== "night") return false;
     if (!SingleSim.nightLeaving && !WorldSim.isWorldNightLeavingActive() && !(entitiesOpt && entitiesOpt._nightLeaving)) {
       WorldSim.clearNightLeavingCache();
@@ -12438,7 +12422,7 @@ const WorldSim = {
   },
 
   purgeOutOfOriginNightNpcs(entitiesOpt = null) {
-    if (!state.rom || !isNightNpcMap(state.mapId) || state.timeKey !== "night") return false;
+    if (!state.rom || !SimCtrl.isNightNpcMap(state.mapId) || state.timeKey !== "night") return false;
     if (MapGeo.isSingleCenterWindowMode() || SingleSim.isActive()) return false;
     if (!WorldSim.isWorldNightLeavingActive()) return false;
     const entities = entitiesOpt || MapCache.worldNightLeaving.entities || WorldSim.getWorldEntitiesCached();
@@ -12465,7 +12449,7 @@ const WorldSim = {
   },
 
   purgeOffscreenNightNpcsInSingleWindow(geo, vis, entitiesOpt = null) {
-    if (!state.rom || !geo || !vis || !MapGeo.isSingleCenterWindowMode() || !isNightNpcMap(state.mapId)) return false;
+    if (!state.rom || !geo || !vis || !MapGeo.isSingleCenterWindowMode() || !SimCtrl.isNightNpcMap(state.mapId)) return false;
     if (state.timeKey !== "night") return false;
     const entities = entitiesOpt || WorldSim.getWorldEntitiesCached();
     let changed = false;
@@ -12490,7 +12474,7 @@ const WorldSim = {
   },
 
   processPendingNightRestores(entOpt = null) {
-    if (!state.rom || (!entOpt && SingleSim.isActive()) || !isNightNpcMap(state.mapId)) return false;
+    if (!state.rom || (!entOpt && SingleSim.isActive()) || !SimCtrl.isNightNpcMap(state.mapId)) return false;
     if (state.timeKey === "night" || WorldSim.isWorldNightLeavingActive()) return false;
     const ent = entOpt || WorldSim.getWorldEntitiesCached();
     if (!ent) return false;
@@ -12603,10 +12587,10 @@ const WorldSim = {
   },
 
   prepareWorldNightToDayRestore() {
-    if (!state.rom || SingleSim.isActive() || !isNightNpcMap(state.mapId)) return false;
+    if (!state.rom || SingleSim.isActive() || !SimCtrl.isNightNpcMap(state.mapId)) return false;
     if (state.npcMode === "none") return false;
     MapCache.clearEntityPersist();
-    const effTime = getEffectiveNpcTimeKey();
+    const effTime = SimCtrl.getEffectiveNpcTimeKey();
     const ck = `${state.mapId}:${state.variantIdx}:${effTime}:${state.spawnSeed}:${state.npcMode}:${state.ovEnemy ? 1 : 0}`;
     MapCache.entity.delete(ck);
     for (const uid of Array.from(state.defeatedActors)) {
@@ -12646,7 +12630,7 @@ const WorldSim = {
 
   // 全体表示 / 中央ON の 20時帰宅演出: 街・城 (02H-05H) 全エリアの NPC の bit2/bit5 を解除（宝物庫牙前先頭のみ静止維持）
   applyWorldNightTransition(entitiesOpt = null, opts = {}) {
-    if (!state.rom || !isNightNpcMap(state.mapId) || state.npcMode === "none") return false;
+    if (!state.rom || !SimCtrl.isNightNpcMap(state.mapId) || state.npcMode === "none") return false;
     const skipKey = (opts.skipKey !== undefined) ? opts.skipKey : null;
     MapCache.worldNightLeaving = {
       mapId: state.mapId,
@@ -13339,7 +13323,7 @@ const WorldSim = {
     const pl = slot.pl;
     const hCells = m.isLarge ? 3 : 2;
     const canMove = !(m.flg & 0x04);
-    const props = createWorldActor(m, pl, col, row, {
+    const props = ActorSimUtil.createWorldActor(m, pl, col, row, {
       entityKind: "enemy",
       hCells,
       dir: dir || (canMove ? DIR_CHOICES[Math.floor(Math.random() * 4)] : 0x02),
@@ -13364,7 +13348,7 @@ const WorldSim = {
       ActorSimUtil.placeAt(slot.wa, pl, col, row, entities.actorsByKey);
     } else {
       slot.wa = props;
-      addEntityActor(entities, props, pl);
+      WorldSim.addActor(entities, props, pl);
     }
     slot.active = true;
     slot.noFixedRespawn = false;
@@ -13777,7 +13761,7 @@ const WorldSim = {
 
     const entities = WorldSim.getWorldEntitiesCached();
     const { worldGeo, worldActors, screenMap, mainPls, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots } = entities;
-    const suppressNightNpc = isNightNpcMap(state.mapId) && (state.timeKey === "night" || !!entities._nightLeaving);
+    const suppressNightNpc = SimCtrl.isNightNpcMap(state.mapId) && (state.timeKey === "night" || !!entities._nightLeaving);
     const allowEnemy = !!(state.ovEnemy && enemyPool.length > 0);
     const allowNpc = !!(!suppressNightNpc && state.respawnMode === "all" && state.npcMode === "all" && npcRandomSlots.length > 0);
     const allowFixedNpc = !!(!suppressNightNpc && state.respawnMode === "all" && state.npcMode !== "none" && npcFixedSlots && npcFixedSlots.length > 0);
@@ -13908,7 +13892,7 @@ const SingleSim = {
   },
 
   _makeActor(base, key, col, row, opts = {}) {
-    const actor = createWorldActor(base, { key, gx: 0, gy: 0, cellX: 0, cellY: 0 }, col, row, {
+    const actor = ActorSimUtil.createWorldActor(base, { key, gx: 0, gy: 0, cellX: 0, cellY: 0 }, col, row, {
       ...opts,
       extra: {
         ...opts.extra,
@@ -13982,15 +13966,15 @@ const SingleSim = {
   },
 
   isNpcNightMismatch() {
-    if (!this.isActive() || !isNightNpcMap(this.mapId)) return false;
+    if (!this.isActive() || !SimCtrl.isNightNpcMap(this.mapId)) return false;
     return this.nightLeaving || (this.npcNight !== null && this.npcNight !== (state.timeKey === "night"));
   },
 
   getEffectiveNpcTimeKey() {
-    if (this.active && isNightNpcMap(this.mapId) && this.npcNight !== null) {
+    if (this.active && SimCtrl.isNightNpcMap(this.mapId) && this.npcNight !== null) {
       return this.npcNight ? "night" : "day";
     }
-    return (isNightNpcMap(state.mapId) && state.timeKey === "night") ? "night" : "day";
+    return (SimCtrl.isNightNpcMap(state.mapId) && state.timeKey === "night") ? "night" : "day";
   },
 
   getActiveActors() {
@@ -14409,7 +14393,7 @@ const SingleSim = {
     this.castleVaultOpen = !!state.gimmicks.castleVaultOpen;
     this.pulledSourceUids.clear();
     this.nightLeaving = false;
-    this.npcNight = isNightNpcMap(mapId) ? (state.timeKey === "night") : null;
+    this.npcNight = SimCtrl.isNightNpcMap(mapId) ? (state.timeKey === "night") : null;
     if (this.npcNight && MapCache.worldNightLeaving) {
       WorldSim.clearNightLeavingCache();
     }
@@ -14514,8 +14498,8 @@ const SingleSim = {
     this.slots = Array.from({ length: SINGLE_MODE_SPEC.maxSlots }, (_, i) => this._makeEmptySlot(i));
 
     const hasNightLeaving = (state.timeKey === "night") && !!(entities._nightLeaving || WorldSim.isWorldNightLeavingActive() || entities.worldActors.some(w => w.nightTriggered));
-    this.nightLeaving = isNightNpcMap(mapId) && hasNightLeaving;
-    this.npcNight = isNightNpcMap(mapId) ? (this.nightLeaving ? false : (state.timeKey === "night")) : null;
+    this.nightLeaving = SimCtrl.isNightNpcMap(mapId) && hasNightLeaving;
+    this.npcNight = SimCtrl.isNightNpcMap(mapId) ? (this.nightLeaving ? false : (state.timeKey === "night")) : null;
     if (this.nightLeaving) WorldSim.purgeOffscreenNightNpcsForSingleFixed(key, entities);
 
     if (ScreenEntityPlacer.isFixedNpcMap(mapId, key)) {
@@ -14676,8 +14660,8 @@ const SingleSim = {
     const m = EncounterResolver.getMasterEntry(state.rom, state.profile, actor.mid);
     const hCells = m.isLarge ? 3 : 2;
     if (!wSl.wa || wSl.wa.mid !== actor.mid) {
-      if (wSl.wa) removeEntityActor(entities, wSl.wa);
-      wSl.wa = createWorldActor(m, destPl, col, row, {
+      if (wSl.wa) WorldSim.removeActor(entities, wSl.wa);
+      wSl.wa = ActorSimUtil.createWorldActor(m, destPl, col, row, {
         entityKind: "enemy",
         hCells,
         initHomePl: wSl.pl || destPl,
@@ -14696,7 +14680,7 @@ const SingleSim = {
           spaceSuitOnly: MAP_GAME_META.spaceSuitSpawnMaps.includes(state.mapId)
         }
       });
-      addEntityActor(entities, wSl.wa, destPl);
+      WorldSim.addActor(entities, wSl.wa, destPl);
     } else {
       const wa = wSl.wa;
       ActorSimUtil.placeAt(wa, destPl, col, row, entities.actorsByKey);
@@ -14739,6 +14723,55 @@ const SingleSim = {
     this.reset();
   },
 
+  _clearHandoffOverlap(entities, pl, col, row, hCells, protectedUids) {
+    const candRects = [];
+    WorldSim.pushActorMirrorRects(entities, candRects, pl, col, row, hCells);
+    if (candRects.length === 0) return true;
+    const toClear = [];
+    for (const wa of entities.worldActors) {
+      if (state.defeatedActors.has(wa.uid) || protectedUids.has(wa.uid)) continue;
+      if (!ActorSimUtil.overlapsAnyRect(wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1, candRects)) continue;
+      if (wa.entityKind === "npc_fixed") return false;
+      toClear.push(wa);
+    }
+    for (const wa of toClear) {
+      const oSl = entities.slotsByUid.get(wa.uid);
+      if (oSl) { oSl.active = false; oSl.waitTicks = this._randWait(); }
+      state.defeatedActors.add(wa.uid);
+    }
+    return true;
+  },
+
+  _findNearestFreeSpotOnWorldPl(entities, pl, prefCol, prefRow, hCells, ignoreUid) {
+    const scr = entities.screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+    const otherRects = [];
+    for (const wa of entities.worldActors) {
+      if (wa.uid === ignoreUid || state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
+      WorldSim.pushActorMirrorRects(entities, otherRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
+    }
+    const pRects = WorldSim.collectPlayerMirrorRects(entities);
+    let best = null, bestDist = Infinity;
+    const maxR = 22 - hCells;
+    for (let tr = 0; tr <= maxR; tr++) {
+      for (let tc = 0; tc <= 20; tc++) {
+        const dist = Math.abs(tc - prefCol) + Math.abs(tr - prefRow);
+        if (dist >= bestDist) continue;
+        const fp = CollisionUtil.inspectFootprint(pl, scr, tc, tr, hCells);
+        if (fp.oob || fp.outOfMask || fp.hasEvent40 || fp.hasAnyWall20) continue;
+        const candRects = [];
+        WorldSim.pushActorMirrorRects(entities, candRects, pl, tc, tr, hCells);
+        const hitOther = candRects.some(r =>
+          ActorSimUtil.overlapsAnyRect(r.x0, r.y0, r.x1, r.y1, otherRects) ||
+          ActorSimUtil.overlapsAnyRect(r.x0, r.y0, r.x1, r.y1, pRects)
+        );
+        if (hitOther) continue;
+        best = [tc, tr];
+        bestDist = dist;
+      }
+    }
+    return best;
+  },
+
   _handoffNpcToWorld(entities, worldPl) {
     if (this.npcNight && entities._nightLeaving) {
       for (const sl of [...entities.npcFixedSlots, ...entities.npcRandomSlots]) {
@@ -14749,6 +14782,8 @@ const SingleSim = {
         state.defeatedActors.add(sl.uid);
       }
     }
+    const pairs = [];
+    const ownUids = new Set();
     for (const sl of this.slots) {
       if (sl.kind !== "npc_fixed" && sl.kind !== "npc_random") continue;
       const k = (sl.kind === "npc_fixed") ? (sl.fixedDef?.k ?? sl.actor?.k) : (sl.randDef?.k ?? sl.actor?.k);
@@ -14756,7 +14791,27 @@ const SingleSim = {
       const uid = `${sl.kind === "npc_fixed" ? "fixed" : "rand"}:${this.key}:${k}`;
       const wSl = entities.slotsByUid.get(uid);
       if (!wSl || !wSl.wa) continue;
+      ownUids.add(wSl.uid);
+      pairs.push({ sl, wSl });
+    }
 
+    const commitNpc = (wSl, a, col, row, inside) => {
+      ActorSimUtil.placeAt(wSl.wa, worldPl, col, row, entities.actorsByKey);
+      Object.assign(wSl.wa, {
+        dir: a.dir, walkStep: a.walkStep || 0, flg: a.flg,
+        stationary: !!a.stationary, canMove: !!a.canMove, stayInScreen: !!a.stayInScreen,
+        nightTriggered: !!a.nightTriggered, nightStuckMs: a.nightStuckMs || 0,
+        straightLeft: a.straightLeft || 0, tickCounter: a.tickCounter || 0,
+        enteringDir: inside ? 0 : (a.enteringDir || 0), spawnBlinkUntil: a.spawnBlinkUntil || 0
+      });
+      wSl.active = true;
+      wSl.nightDismissed = false;
+      wSl.waitTicks = 0;
+      state.defeatedActors.delete(wSl.uid);
+    };
+
+    const activeCands = [];
+    for (const { sl, wSl } of pairs) {
       if (sl.active && sl.actor) {
         const a = sl.actor;
         const inside = (a.col >= 0 && a.col <= 20 && a.row >= 0 && a.row <= 20 &&
@@ -14766,20 +14821,7 @@ const SingleSim = {
           wSl.nightDismissed = true;
           state.defeatedActors.add(wSl.uid);
         } else {
-          const tc = inside ? a.col : Math.max(0, Math.min(20, a.col));
-          const tr = inside ? a.row : Math.max(0, Math.min(20, a.row));
-          ActorSimUtil.placeAt(wSl.wa, worldPl, tc, tr, entities.actorsByKey);
-          Object.assign(wSl.wa, {
-            dir: a.dir, walkStep: a.walkStep || 0, flg: a.flg,
-            stationary: !!a.stationary, canMove: !!a.canMove, stayInScreen: !!a.stayInScreen,
-            nightTriggered: !!a.nightTriggered, nightStuckMs: a.nightStuckMs || 0,
-            straightLeft: a.straightLeft || 0, tickCounter: a.tickCounter || 0,
-            enteringDir: inside ? 0 : (a.enteringDir || 0), spawnBlinkUntil: a.spawnBlinkUntil || 0
-          });
-          wSl.active = true;
-          wSl.nightDismissed = false;
-          wSl.waitTicks = 0;
-          state.defeatedActors.delete(wSl.uid);
+          activeCands.push({ sl, wSl, a, inside, tc: inside ? a.col : Math.max(0, Math.min(20, a.col)), tr: inside ? a.row : Math.max(0, Math.min(20, a.row)) });
         }
       } else {
         wSl.active = false;
@@ -14789,6 +14831,38 @@ const SingleSim = {
           wSl.respawnNow = true;
           wSl.pendingNightRestore = { ...sl.pendingNightRestore };
         }
+        state.defeatedActors.add(wSl.uid);
+      }
+    }
+
+    // 固定NPCを先に確定し、端2セルの重なりやクランプ衝突がある個体のみ第2パスで最寄り空き床へ退避
+    activeCands.sort((x, y) => (x.sl.kind === "npc_fixed" ? 0 : 1) - (y.sl.kind === "npc_fixed" ? 0 : 1));
+    const deferred = [];
+    for (const item of activeCands) {
+      const { wSl, a, inside, tc, tr } = item;
+      if (inside && this._clearHandoffOverlap(entities, worldPl, tc, tr, 2, ownUids)) {
+        commitNpc(wSl, a, tc, tr, true);
+      } else {
+        wSl.active = false;
+        state.defeatedActors.add(wSl.uid);
+        deferred.push(item);
+      }
+    }
+
+    for (const item of deferred) {
+      const { wSl, a, tc, tr } = item;
+      if (a.nightTriggered) {
+        wSl.active = false;
+        wSl.nightDismissed = true;
+        state.defeatedActors.add(wSl.uid);
+        continue;
+      }
+      const spot = this._findNearestFreeSpotOnWorldPl(entities, worldPl, tc, tr, 2, wSl.uid);
+      if (spot) {
+        commitNpc(wSl, a, spot[0], spot[1], true);
+      } else {
+        wSl.active = false;
+        wSl.waitTicks = this._randWait();
         state.defeatedActors.add(wSl.uid);
       }
     }
@@ -14857,23 +14931,6 @@ const SingleSim = {
     }
 
     const protectedUids = new Set([...dstWorldSlots.map(s => s.uid), ...ovfKeepUids]);
-    const clearOverlapOrProtectFixed = (pl, col, row, hCells) => {
-      const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
-      const gx1 = gx0 + 1, gy1 = gy0 + hCells - 1;
-      const toClear = [];
-      for (const wa of entities.worldActors) {
-        if (state.defeatedActors.has(wa.uid) || protectedUids.has(wa.uid)) continue;
-        if (!CollisionUtil.rectsOverlap(gx0, gy0, gx1, gy1, wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1)) continue;
-        if (wa.entityKind === "npc_fixed") return false;
-        toClear.push(wa);
-      }
-      for (const wa of toClear) {
-        const oSl = entities.slotsByUid.get(wa.uid);
-        if (oSl) { oSl.active = false; oSl.waitTicks = this._randWait(); }
-        state.defeatedActors.add(wa.uid);
-      }
-      return true;
-    };
 
     for (let i = 0; i < dstWorldSlots.length; i++) {
       const wSl = dstWorldSlots[i];
@@ -14885,7 +14942,7 @@ const SingleSim = {
         continue;
       }
       const spot = resolveWorldSpot(sl.actor);
-      if (!spot || !clearOverlapOrProtectFixed(spot.pl, spot.col, spot.row, sl.actor.hCells)) {
+      if (!spot || !this._clearHandoffOverlap(entities, spot.pl, spot.col, spot.row, sl.actor.hCells, protectedUids)) {
         wSl.active = false;
         wSl.waitTicks = this._randWait();
         state.defeatedActors.add(wSl.uid);
@@ -14898,7 +14955,7 @@ const SingleSim = {
       const oSl = entities.slotsByUid.get(oa.sourceUid);
       if (!oSl) continue;
       const spot = resolveWorldSpot(oa);
-      if (!spot || !clearOverlapOrProtectFixed(spot.pl, spot.col, spot.row, oa.hCells)) {
+      if (!spot || !this._clearHandoffOverlap(entities, spot.pl, spot.col, spot.row, oa.hCells, protectedUids)) {
         oSl.active = false;
         oSl.waitTicks = this._randWait();
         state.defeatedActors.add(oSl.uid);
@@ -15012,7 +15069,7 @@ const SingleSim = {
   },
 
   processPendingNightRestores() {
-    if (!this.isActive() || !isNightNpcMap(this.mapId)) return false;
+    if (!this.isActive() || !SimCtrl.isNightNpcMap(this.mapId)) return false;
     if (state.timeKey === "night" || this.npcNight || this.nightLeaving) return false;
     if (!this.slots.some(s => s.pendingNightRestore)) return false;
 
@@ -15078,7 +15135,7 @@ const SingleSim = {
 
   // 夜→朝(昼/朝夕)復帰: 帰宅中・夜入室のどちらからでも 0.5秒点滅＋自機重なり保留で復帰（現存ランダムNPCは座標維持）
   restoreFromNightToDay() {
-    if (!this.isActive() || !isNightNpcMap(this.mapId)) return false;
+    if (!this.isActive() || !SimCtrl.isNightNpcMap(this.mapId)) return false;
     this.nightLeaving = false;
     const wasColdNight = !!this.npcNight;
     this.npcNight = false;
@@ -15153,7 +15210,7 @@ const SingleSim = {
 
   // 実機 BANK_0D 4224H-4256H: 20時到達時、街・城 (02H-05H) の NPC の bit2/bit5 を解除（宝物庫牙前先頭のみ静止維持）
   triggerNightTransition() {
-    if (!this.isActive() || !isNightNpcMap(this.mapId) || state.npcMode === "none") return false;
+    if (!this.isActive() || !SimCtrl.isNightNpcMap(this.mapId) || state.npcMode === "none") return false;
     if (this.npcNight) return false;
     let changed = false;
     for (const sl of this.slots) {
@@ -15423,7 +15480,7 @@ const SingleSim = {
     }
 
     // 2. 攻撃消去後のランダム NPC (専用進入) / 固定 NPC (元位置 0.5 秒点滅復活)
-    const suppressNightNpc = isNightNpcMap(this.mapId) && (state.timeKey === "night" || this.npcNight || this.nightLeaving);
+    const suppressNightNpc = SimCtrl.isNightNpcMap(this.mapId) && (state.timeKey === "night" || this.npcNight || this.nightLeaving);
     if (!suppressNightNpc && state.npcMode !== "none") {
       for (const sl of this.slots) {
         if (sl.active || sl.nightDismissed || sl.pendingNightRestore) continue;
@@ -15500,125 +15557,6 @@ const SingleSim = {
   }
 };
 
-function clearEnemiesOverlappingAreaRects(key, rects) {
-  if (!state.rom || !rects || rects.length === 0) return false;
-  if (SingleSim.isActive()) return SingleSim.clearEnemiesOverlapping(key, rects);
-  return WorldSim.clearEnemiesOverlapping(key, rects);
-}
-
-function clearEnemiesAtPlayerCell(cell = state.selectedCell) {
-  if (!cell || state.playerMode === "none") return false;
-  const c = Math.max(0, Math.min(20, cell.col));
-  const r = Math.max(0, Math.min(20, cell.row));
-  return clearEnemiesOverlappingAreaRects(cell.key, [{ c0: c, r0: r, c1: c + 1, r1: r + 1 }]);
-}
-
-function clearEnemiesOnGravePush() {
-  const scr = loadScreenWithState(0x00, 0x12);
-  for (let i = 0; i < 484; i++) {
-    if (scr.attr[i] !== 0x40 || scr.disp[i] !== 0x49) continue;
-    const c = i % 22, r = Math.floor(i / 22);
-    if (r < 4) continue;
-    return clearEnemiesOverlappingAreaRects(0x12, [
-      { c0: c, r0: r - 4, c1: Math.min(21, c + 1), r1: r - 3 },
-      { c0: Math.max(0, c - 1), r0: r - 2, c1: Math.min(21, c + 2), r1: r - 2 },
-      { c0: Math.min(21, c + 2), r0: r - 1, c1: Math.min(21, c + 2), r1: r - 1 }
-    ]);
-  }
-  return false;
-}
-
-function syncSingleSimOnRender(explicitMoveDir = null) {
-  if (!state.rom || !MapGeo.isSingleFixedMode()) return;
-  const isWarp = !!MapCache.singleForceWarp;
-  MapCache.singleForceWarp = false;
-  SingleSim.enterArea(state.mapId, state.variantIdx, state.curKey, {
-    moveDir: explicitMoveDir,
-    isWarp
-  });
-}
-
-function handoffSingleSimToWorld() {
-  if (!state.rom || !SingleSim.active) return;
-  state.playerShots = [];
-  state.enemyShots = [];
-  state.enemyMeleeEffects = [];
-  if (SingleSim.mapId !== state.mapId) {
-    SingleSim.reset();
-    return;
-  }
-  if (state.dyingActors.size > 0) {
-    for (const uid of Array.from(state.dyingActors.keys())) {
-      state.dyingActors.delete(uid);
-      SingleSim.onActorDisappeared(uid);
-    }
-  }
-  if (SingleSim.nightLeaving) {
-    MapCache.worldNightLeaving = {
-      mapId: state.mapId,
-      variantIdx: state.variantIdx,
-      spawnSeed: state.spawnSeed,
-      npcMode: state.npcMode,
-      entities: null
-    };
-  }
-  const entities = WorldSim.getWorldEntitiesCached();
-  SingleSim.handoffToWorld(entities);
-  if (MapCache.worldNightLeaving) MapCache.worldNightLeaving.entities = entities;
-  if (state.renderGeo) state.renderGeo._actors = null;
-}
-
-function rerollSpawns() {
-  if (!state.rom) return;
-  if (BossCtrl.isBossRoom() && state.bossState !== "idle") {
-    state.bossState = "battle";
-    BossCtrl.flashUntil = 0;
-    BossCtrl.ensureSynced(true);
-    state.playerShots = [];
-    state.hitEffects = [];
-    state.playerBlinkUntil = 0;
-    state.playerHitInvulnUntil = 0;
-    MapNavCtrl.rebuildSpecialBar();
-    MapNavCtrl.syncControls();
-    if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
-    SidePanelUI.renderCellInfo();
-    SimCtrl.sync();
-    setStatus("ボスの状態を戦闘開始時へリセットしました", "ok");
-    return;
-  }
-  const hasSingleEmpty = SingleSim.isActive() && SingleSim.slots.some(s => !s.active && s.kind !== "empty");
-  const can = hasSingleEmpty || hasPendingSingleNpcTimeChange() || WorldSim.isWorldNightLeavingActive() || state.defeatedActors.size > 0 || state.dyingActors.size > 0 || ScreenEntityPlacer.canRerollMap(
-    state.rom, state.profile, state.mapId, getVariant(),
-    getEffectiveNpcTimeKey(), state.npcMode, state.ovEnemy, GimmickCtrl.getLoadOpts(), state.actionMode
-  );
-  if (!can) return;
-  state.spawnSeed = nextRandomSpawnSeed(state.spawnSeed);
-  state.lastFocusedRandomNpcUid = "";
-  state.defeatedActors.clear();
-  state.dyingActors.clear();
-  state.defeatedVersion++;
-  state.actorMoveVersion++;
-  state.hitEffects = [];
-  state.enemyShots = [];
-  state.enemyMeleeEffects = [];
-  state.playerBlinkUntil = 0;
-  state.playerBlinkColor = "";
-  state.playerHitInvulnUntil = 0;
-  if (SingleSim.isActive()) {
-    MapCache.worldNightLeaving = null;
-    MapCache.entity.clear();
-    MapCache.clearEntityPersist();
-    SingleSim.enterArea(state.mapId, state.variantIdx, state.curKey, { isWarp: true, forceReset: true });
-  } else {
-    MapCache.clear("entities");
-  }
-  if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
-  MapNavCtrl.syncControls();
-  SidePanelUI.renderCellInfo();
-  AnnotListUI.renderAreaAnnotationList();
-  setStatus(`キャラ配置をリセット・再抽選しました (seed=${state.spawnSeed})`, "ok");
-}
-
 const MapRenderer = {
   drawChipHighlights(ctx, geo, vis, screenMap) {
     const hasPinned = state.pinnedChips.size > 0;
@@ -15662,7 +15600,7 @@ const MapRenderer = {
   },
 
   getBaseCanvasStateKey() {
-    return `${state.fileName}:${state.mapId}:${state.variantIdx}:${getPaletteTimeKey()}:${state.msx1PalMode}:${GimmickCtrl.getFlagsKey()}:${state.viewMode}:${state.centerScroll ? 1 : 0}`;
+    return `${state.fileName}:${state.mapId}:${state.variantIdx}:${TilesetCache.getPaletteTimeKey()}:${state.msx1PalMode}:${GimmickCtrl.getFlagsKey()}:${state.viewMode}:${state.centerScroll ? 1 : 0}`;
   },
 
   drawShiftedLoopTiles(prevGeo, nextGeo, prevBuf, nextBuf, dx, dy, shiftPx) {
@@ -15987,7 +15925,7 @@ const MapRenderer = {
       MapRenderer.remapDynamicCoordsBetweenGeos(prevGeo, geo);
     }
     state.renderGeo = geo;
-    syncSingleSimOnRender(opts.moveDir || null);
+    SimCtrl.syncSingleSimOnRender(opts.moveDir || null);
 
     const canvas = $("mapCanvas");
     const wPx = geo.totalCols * 16;
@@ -16983,7 +16921,7 @@ const SidePanelUI = {
     $("cellLockState").textContent = isHover ? "ホバー中" : (isPlayerInspect ? "自機:足元左下" : "選択固定中");
 
     if (!target) return;
-    const inspectCell = isPlayerInspect ? getActiveEventCell(target) : target;
+    const inspectCell = isPlayerInspect ? PlayerCtrl.getActiveEventCell(target) : target;
     let scr = state.renderGeo.screenMap && state.renderGeo.screenMap.get(inspectCell.key);
     if (!scr) scr = loadScreenWithState(state.mapId, inspectCell.key);
     scr = BossCtrl.getEffectiveScreen(scr);
@@ -17146,7 +17084,7 @@ const SidePanelUI = {
     const isPlayerBody = (!state.hoverCell && state.playerMode !== "none");
     const annotData = getScreenAnnotationsCached(state.mapId, inspectCell.key, scr);
     const idx = inspectCell.row * 22 + inspectCell.col;
-    const annots = sortAnnotsByPriority(annotData.byCell.get(idx) || []);
+    const annots = AnnotationResolver.sortByPriority(annotData.byCell.get(idx) || []);
     const hasCellAnnot = (annots.length > 0 || (scr.effAttr[idx] & 0x40) !== 0);
     const areaWideAnnots = (!hasCellAnnot && annotData.areaWide) ? annotData.areaWide : [];
     const dispAnnots = annots.concat(areaWideAnnots);
@@ -17574,102 +17512,6 @@ const SidePanelUI = {
  * 6. サイドパネル描画（セル情報・マップ情報・パレット＆チップセット）
  * ============================================================================ */
 
-function getActiveEventCell(cell = state.selectedCell) {
-  if (!cell) return null;
-  if (state.playerMode === "none") {
-    return { key: cell.key, col: cell.col, row: cell.row, gx: cell.gx, gy: cell.gy, isLoop: cell.isLoop };
-  }
-  return {
-    key: cell.key,
-    col: cell.col,
-    row: Math.min(21, cell.row + 1),
-    gx: cell.gx,
-    gy: cell.gy,
-    isLoop: cell.isLoop
-  };
-}
-
-function sortAnnotsByPriority(list) {
-  if (!list || list.length <= 1) return list || [];
-  return list.slice().sort((a, b) =>
-    (ANNOT_CAT_STYLE[b.category]?.pri || 0) - (ANNOT_CAT_STYLE[a.category]?.pri || 0)
-  );
-}
-
-function executeAreaWideAnnot(annot, key) {
-  if (!annot) return false;
-  if (annot.jump && !(annot.msgAction && annot.msgAction.jumpOnConfirm)) {
-    MapNavCtrl.executeJump(annot.jump);
-    return true;
-  }
-  if (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(annot)) {
-    return GameMsgScenarios.openFromAnnotation(annot, state.mapId, key);
-  }
-  return false;
-}
-
-function runCellInteraction(evCell, opts = {}) {
-  if (!state.rom || !evCell) return false;
-  const shopAndNpcOnly = !!opts.shopAndNpcOnly;
-  const includeAreaWide = !!opts.includeAreaWideJump;
-  const actionIndex = opts.actionIndex || 0;
-  const isPlayer = !!opts.isPlayer;
-  const npcCell = opts.npcCell || evCell;
-  const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(evCell.key))
-    || loadScreenWithState(state.mapId, evCell.key);
-  const annotData = getScreenAnnotationsCached(state.mapId, evCell.key, scr);
-  const idx = evCell.row * 22 + evCell.col;
-  const sortedAnnots = sortAnnotsByPriority(annotData.byCell.get(idx) || []);
-
-  const tryBoundaryWarp = () => {
-    if (!state.renderGeo || state.renderGeo.mode !== "unfold") return false;
-    const pl = MapGeo.findPlacementForCell(state.renderGeo, npcCell);
-    if (!pl) return false;
-    const bWarp = MapGeo.findBoundaryWarpForCell(state.renderGeo, pl, evCell.col, evCell.row) ||
-                  (npcCell !== evCell ? MapGeo.findBoundaryWarpForCell(state.renderGeo, pl, npcCell.col, npcCell.row) : null);
-    return bWarp ? MapNavCtrl.applyUnfoldBoundaryWarp(state.renderGeo, bWarp) : false;
-  };
-
-  if (!shopAndNpcOnly && actionIndex === 0) {
-    if (GimmickCtrl.tryActivateAt(evCell.key, evCell.col, evCell.row, { allowAdjacentNpc: !!opts.allowAdjacentNpc })) {
-      return true;
-    }
-    if (opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
-  }
-
-  const actions = [];
-  for (const a of sortedAnnots) {
-    if (shopAndNpcOnly) {
-      if (a.category === "shop" && state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(a)) {
-        actions.push(() => GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key));
-      }
-      continue;
-    }
-    if (a.jump && !(a.msgAction && a.msgAction.jumpOnConfirm)) {
-      actions.push(() => { MapNavCtrl.executeJump(a.jump); return true; });
-    } else if (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(a)) {
-      actions.push(() => GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key));
-    }
-  }
-  if (!shopAndNpcOnly && includeAreaWide && sortedAnnots.length === 0 && (scr.effAttr[idx] & 0x40) === 0 && annotData.areaWide) {
-    for (const aw of annotData.areaWide) {
-      if ((aw.jump && !(aw.msgAction && aw.msgAction.jumpOnConfirm)) || (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(aw))) {
-        actions.push(() => executeAreaWideAnnot(aw, evCell.key));
-      }
-    }
-  }
-  if (state.msgCatalog) {
-    const npcHit = PlayerCtrl.findInteractableNpcAt(npcCell, { isPlayer, includeFront: !!opts.includeFront });
-    if (npcHit) actions.push(() => { GameMsgScenarios.openNpcTalk(npcHit); return true; });
-  }
-
-  if (actionIndex < actions.length) {
-    return !!actions[actionIndex]();
-  }
-  if (!shopAndNpcOnly && actionIndex === 0 && !opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
-  return false;
-}
-
 const AnnotListUI = {
   findAreaWideRepCell(scr) {
     const ea = scr.effAttr;
@@ -17812,7 +17654,7 @@ const AnnotListUI = {
 
     let nextIdx = (dir >= 0) ? 0 : (targets.length - 1);
     if (state.selectedCell) {
-      const evCell = getActiveEventCell(state.selectedCell);
+      const evCell = PlayerCtrl.getActiveEventCell(state.selectedCell);
       const selKey = evCell.key;
       const selCol = evCell.col;
       const selRow = evCell.row;
@@ -17965,7 +17807,7 @@ const AnnotListUI = {
     const box = $("areaAnnotList");
     if (!box) return;
     const sel = state.selectedCell;
-    const evCell = getActiveEventCell(sel);
+    const evCell = PlayerCtrl.getActiveEventCell(sel);
     const isMapScope = (state.annotScope === "map");
     box.querySelectorAll(".annot-row[data-key]").forEach(row => {
       const rk = Number(row.dataset.key);
@@ -18616,6 +18458,80 @@ const ANNOT_TAB_LABELS = { all: "すべて", item: "アイテム", event: "イ�
  * ============================================================================ */
 
 const MapNavCtrl = {
+  executeAreaWideAnnot(annot, key) {
+    if (!annot) return false;
+    if (annot.jump && !(annot.msgAction && annot.msgAction.jumpOnConfirm)) {
+      MapNavCtrl.executeJump(annot.jump);
+      return true;
+    }
+    if (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(annot)) {
+      return GameMsgScenarios.openFromAnnotation(annot, state.mapId, key);
+    }
+    return false;
+  },
+
+  runCellInteraction(evCell, opts = {}) {
+    if (!state.rom || !evCell) return false;
+    const shopAndNpcOnly = !!opts.shopAndNpcOnly;
+    const includeAreaWide = !!opts.includeAreaWideJump;
+    const actionIndex = opts.actionIndex || 0;
+    const isPlayer = !!opts.isPlayer;
+    const npcCell = opts.npcCell || evCell;
+    const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(evCell.key))
+      || loadScreenWithState(state.mapId, evCell.key);
+    const annotData = getScreenAnnotationsCached(state.mapId, evCell.key, scr);
+    const idx = evCell.row * 22 + evCell.col;
+    const sortedAnnots = AnnotationResolver.sortByPriority(annotData.byCell.get(idx) || []);
+
+    const tryBoundaryWarp = () => {
+      if (!state.renderGeo || state.renderGeo.mode !== "unfold") return false;
+      const pl = MapGeo.findPlacementForCell(state.renderGeo, npcCell);
+      if (!pl) return false;
+      const bWarp = MapGeo.findBoundaryWarpForCell(state.renderGeo, pl, evCell.col, evCell.row) ||
+                    (npcCell !== evCell ? MapGeo.findBoundaryWarpForCell(state.renderGeo, pl, npcCell.col, npcCell.row) : null);
+      return bWarp ? MapNavCtrl.applyUnfoldBoundaryWarp(state.renderGeo, bWarp) : false;
+    };
+
+    if (!shopAndNpcOnly && actionIndex === 0) {
+      if (GimmickCtrl.tryActivateAt(evCell.key, evCell.col, evCell.row, { allowAdjacentNpc: !!opts.allowAdjacentNpc })) {
+        return true;
+      }
+      if (opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
+    }
+
+    const actions = [];
+    for (const a of sortedAnnots) {
+      if (shopAndNpcOnly) {
+        if (a.category === "shop" && state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(a)) {
+          actions.push(() => GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key));
+        }
+        continue;
+      }
+      if (a.jump && !(a.msgAction && a.msgAction.jumpOnConfirm)) {
+        actions.push(() => { MapNavCtrl.executeJump(a.jump); return true; });
+      } else if (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(a)) {
+        actions.push(() => GameMsgScenarios.openFromAnnotation(a, state.mapId, evCell.key));
+      }
+    }
+    if (!shopAndNpcOnly && includeAreaWide && sortedAnnots.length === 0 && (scr.effAttr[idx] & 0x40) === 0 && annotData.areaWide) {
+      for (const aw of annotData.areaWide) {
+        if ((aw.jump && !(aw.msgAction && aw.msgAction.jumpOnConfirm)) || (state.msgCatalog && GameMsgScenarios.canOpenForAnnotation(aw))) {
+          actions.push(() => MapNavCtrl.executeAreaWideAnnot(aw, evCell.key));
+        }
+      }
+    }
+    if (state.msgCatalog) {
+      const npcHit = PlayerCtrl.findInteractableNpcAt(npcCell, { isPlayer, includeFront: !!opts.includeFront });
+      if (npcHit) actions.push(() => { GameMsgScenarios.openNpcTalk(npcHit); return true; });
+    }
+
+    if (actionIndex < actions.length) {
+      return !!actions[actionIndex]();
+    }
+    if (!shopAndNpcOnly && actionIndex === 0 && !opts.boundaryBeforeMsg && tryBoundaryWarp()) return true;
+    return false;
+  },
+
   formatKeyOptionLabel(k, variant) {
     const pos = MapGeo.getAreaGridPos(k, variant);
     const posTxt = pos ? ` [${pos.gx},${pos.gy}]` : "";
@@ -19264,7 +19180,7 @@ const MapNavCtrl = {
       // 水のお城 (04H/07H) 出口から地上 (00H/33H) へ脱出した際、実機 56AAH 同様に水のお城前の橋を自動架設
       enableGimmick: jump.autoWaterBridge ? "waterCastleBridge" : null
     });
-    if (clearEnemiesAtPlayerCell()) {
+    if (SimCtrl.clearEnemiesAtPlayerCell()) {
       MapRenderer.renderDynamicLayer({ full: false });
       SidePanelUI.renderCellInfo();
     }
@@ -19316,7 +19232,7 @@ const MapNavCtrl = {
       !!MapGeo.findPlacementForCell(state.renderGeo, state.selectedCell);
 
     if (canFastFocus) {
-      if (opts.clearOverlapEnemies) clearEnemiesAtPlayerCell();
+      if (opts.clearOverlapEnemies) SimCtrl.clearEnemiesAtPlayerCell();
       if (opts.forceSync) MapNavCtrl.syncControls();
       if (prevKey !== key) {
         MapNavCtrl.syncCurrentAreaUI(key);
@@ -19334,7 +19250,7 @@ const MapNavCtrl = {
 
     if (prevKey !== key) MapCache.singleForceWarp = true;
     MapNavCtrl.syncAndRender();
-    if (opts.clearOverlapEnemies && clearEnemiesAtPlayerCell()) {
+    if (opts.clearOverlapEnemies && SimCtrl.clearEnemiesAtPlayerCell()) {
       MapRenderer.renderDynamicLayer({ full: false });
       SidePanelUI.renderCellInfo();
     }
@@ -19376,7 +19292,7 @@ const MapNavCtrl = {
     state.playerAtkHeld = false;
     state.playerAtkUntil = 0;
     state.playerRapidNextAt = 0;
-    state.spawnSeed = nextRandomSpawnSeed(state.spawnSeed);
+    state.spawnSeed = ScreenEntityPlacer.nextRandomSpawnSeed(state.spawnSeed);
     SingleSim.reset();
     if (opts.clearEntities !== false) MapCache.clear("entities");
   },
@@ -19489,7 +19405,7 @@ const MapNavCtrl = {
         state.zoom = state.prevMultiZoom;
       }
       state.prevMultiZoom = null;
-      if (wasSingleFixed) handoffSingleSimToWorld();
+      if (wasSingleFixed) SimCtrl.handoffSingleSimToWorld();
       WorldSim.purgeOutOfOriginNightNpcs();
       AnnotListUI.syncAnnotScopeForViewMode();
       MapNavCtrl.syncAndRender();
@@ -19509,7 +19425,7 @@ const MapNavCtrl = {
       state.zoom = state.prevMultiZoom;
     }
     state.prevMultiZoom = null;
-    if (wasSingleFixed) handoffSingleSimToWorld();
+    if (wasSingleFixed) SimCtrl.handoffSingleSimToWorld();
     WorldSim.purgeOutOfOriginNightNpcs();
     MapGeo.centerLoopOriginOnKey(state.curKey);
     AnnotListUI.syncAnnotScopeForViewMode();
@@ -19538,7 +19454,7 @@ const MapNavCtrl = {
       return;
     }
     if (wasSingleFixed && state.centerScroll) {
-      handoffSingleSimToWorld();
+      SimCtrl.handoffSingleSimToWorld();
     } else if (state.viewMode === "single" && !state.centerScroll && prevEntities) {
       MapCache.singleForceWarp = false;
       state.playerShots = [];
@@ -19619,7 +19535,7 @@ const MapNavCtrl = {
       floor: DEFAULT_START.floor,
       keepScrollPos: false
     });
-    if (clearEnemiesAtPlayerCell()) {
+    if (SimCtrl.clearEnemiesAtPlayerCell()) {
       MapRenderer.renderDynamicLayer({ full: false });
       SidePanelUI.renderCellInfo();
     }
@@ -19777,12 +19693,12 @@ const MapNavCtrl = {
     const canReroll = !!(state.rom && (
       (BossCtrl.isBossRoom() && state.bossState !== "idle") ||
       hasSingleEmpty ||
-      hasPendingSingleNpcTimeChange() ||
+      SimCtrl.hasPendingSingleNpcTimeChange() ||
       WorldSim.isWorldNightLeavingActive() ||
       state.defeatedActors.size > 0 || state.dyingActors.size > 0 ||
       ScreenEntityPlacer.canRerollMap(
         state.rom, state.profile, state.mapId, getVariant(),
-        getEffectiveNpcTimeKey(), state.npcMode, state.ovEnemy, GimmickCtrl.getLoadOpts(), state.actionMode
+        SimCtrl.getEffectiveNpcTimeKey(), state.npcMode, state.ovEnemy, GimmickCtrl.getLoadOpts(), state.actionMode
       )
     ));
     $("btnRerollSpawn").disabled = !canReroll;
@@ -19870,6 +19786,21 @@ const MapNavCtrl = {
 /* ---------- Phase 3: 実機準拠 2.5D 歩行・当たり判定・攻撃・飛び道具・アニメ ---------- */
 
 const PlayerCtrl = {
+  getActiveEventCell(cell = state.selectedCell) {
+    if (!cell) return null;
+    if (state.playerMode === "none") {
+      return { key: cell.key, col: cell.col, row: cell.row, gx: cell.gx, gy: cell.gy, isLoop: cell.isLoop };
+    }
+    return {
+      key: cell.key,
+      col: cell.col,
+      row: Math.min(21, cell.row + 1),
+      gx: cell.gx,
+      gy: cell.gy,
+      isLoop: cell.isLoop
+    };
+  },
+
   findInteractableNpcAt(cell, { isPlayer = false, includeFront = false, dir = state.playerDir } = {}) {
     if (!cell || !state.renderGeo) return null;
     const geo = state.renderGeo;
@@ -21364,6 +21295,148 @@ const SimCtrl = {
   lastShotTick: 0,
   lastBlinkStepTick: 0,
 
+  isNightNpcMap(mapId = state.mapId) {
+    return mapId >= 0x02 && mapId <= 0x05;
+  },
+
+  getEffectiveNpcNight() {
+    if (!SimCtrl.isNightNpcMap(state.mapId)) return false;
+    if (SingleSim.isActive() && SingleSim.npcNight !== null) {
+      return SingleSim.npcNight;
+    }
+    if (!MapGeo.isSingleFixedMode() && state.timeKey === "night" && WorldSim.isWorldNightLeavingActive()) {
+      return false;
+    }
+    return state.timeKey === "night";
+  },
+
+  getEffectiveNpcTimeKey() {
+    return SimCtrl.getEffectiveNpcNight() ? "night" : "day";
+  },
+
+  hasPendingSingleNpcTimeChange() {
+    return SingleSim.isActive() && SingleSim.isNpcNightMismatch();
+  },
+
+  clearEnemiesOverlappingAreaRects(key, rects) {
+    if (!state.rom || !rects || rects.length === 0) return false;
+    if (SingleSim.isActive()) return SingleSim.clearEnemiesOverlapping(key, rects);
+    return WorldSim.clearEnemiesOverlapping(key, rects);
+  },
+
+  clearEnemiesAtPlayerCell(cell = state.selectedCell) {
+    if (!cell || state.playerMode === "none") return false;
+    const c = Math.max(0, Math.min(20, cell.col));
+    const r = Math.max(0, Math.min(20, cell.row));
+    return SimCtrl.clearEnemiesOverlappingAreaRects(cell.key, [{ c0: c, r0: r, c1: c + 1, r1: r + 1 }]);
+  },
+
+  clearEnemiesOnGravePush() {
+    const scr = loadScreenWithState(0x00, 0x12);
+    for (let i = 0; i < 484; i++) {
+      if (scr.attr[i] !== 0x40 || scr.disp[i] !== 0x49) continue;
+      const c = i % 22, r = Math.floor(i / 22);
+      if (r < 4) continue;
+      return SimCtrl.clearEnemiesOverlappingAreaRects(0x12, [
+        { c0: c, r0: r - 4, c1: Math.min(21, c + 1), r1: r - 3 },
+        { c0: Math.max(0, c - 1), r0: r - 2, c1: Math.min(21, c + 2), r1: r - 2 },
+        { c0: Math.min(21, c + 2), r0: r - 1, c1: Math.min(21, c + 2), r1: r - 1 }
+      ]);
+    }
+    return false;
+  },
+
+  syncSingleSimOnRender(explicitMoveDir = null) {
+    if (!state.rom || !MapGeo.isSingleFixedMode()) return;
+    const isWarp = !!MapCache.singleForceWarp;
+    MapCache.singleForceWarp = false;
+    SingleSim.enterArea(state.mapId, state.variantIdx, state.curKey, {
+      moveDir: explicitMoveDir,
+      isWarp
+    });
+  },
+
+  handoffSingleSimToWorld() {
+    if (!state.rom || !SingleSim.active) return;
+    state.playerShots = [];
+    state.enemyShots = [];
+    state.enemyMeleeEffects = [];
+    if (SingleSim.mapId !== state.mapId) {
+      SingleSim.reset();
+      return;
+    }
+    if (state.dyingActors.size > 0) {
+      for (const uid of Array.from(state.dyingActors.keys())) {
+        state.dyingActors.delete(uid);
+        SingleSim.onActorDisappeared(uid);
+      }
+    }
+    if (SingleSim.nightLeaving) {
+      MapCache.worldNightLeaving = {
+        mapId: state.mapId,
+        variantIdx: state.variantIdx,
+        spawnSeed: state.spawnSeed,
+        npcMode: state.npcMode,
+        entities: null
+      };
+    }
+    const entities = WorldSim.getWorldEntitiesCached();
+    SingleSim.handoffToWorld(entities);
+    if (MapCache.worldNightLeaving) MapCache.worldNightLeaving.entities = entities;
+    if (state.renderGeo) state.renderGeo._actors = null;
+  },
+
+  rerollSpawns() {
+    if (!state.rom) return;
+    if (BossCtrl.isBossRoom() && state.bossState !== "idle") {
+      state.bossState = "battle";
+      BossCtrl.flashUntil = 0;
+      BossCtrl.ensureSynced(true);
+      state.playerShots = [];
+      state.hitEffects = [];
+      state.playerBlinkUntil = 0;
+      state.playerHitInvulnUntil = 0;
+      MapNavCtrl.rebuildSpecialBar();
+      MapNavCtrl.syncControls();
+      if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
+      SidePanelUI.renderCellInfo();
+      SimCtrl.sync();
+      setStatus("ボスの状態を戦闘開始時へリセットしました", "ok");
+      return;
+    }
+    const hasSingleEmpty = SingleSim.isActive() && SingleSim.slots.some(s => !s.active && s.kind !== "empty");
+    const can = hasSingleEmpty || SimCtrl.hasPendingSingleNpcTimeChange() || WorldSim.isWorldNightLeavingActive() || state.defeatedActors.size > 0 || state.dyingActors.size > 0 || ScreenEntityPlacer.canRerollMap(
+      state.rom, state.profile, state.mapId, getVariant(),
+      SimCtrl.getEffectiveNpcTimeKey(), state.npcMode, state.ovEnemy, GimmickCtrl.getLoadOpts(), state.actionMode
+    );
+    if (!can) return;
+    state.spawnSeed = ScreenEntityPlacer.nextRandomSpawnSeed(state.spawnSeed);
+    state.lastFocusedRandomNpcUid = "";
+    state.defeatedActors.clear();
+    state.dyingActors.clear();
+    state.defeatedVersion++;
+    state.actorMoveVersion++;
+    state.hitEffects = [];
+    state.enemyShots = [];
+    state.enemyMeleeEffects = [];
+    state.playerBlinkUntil = 0;
+    state.playerBlinkColor = "";
+    state.playerHitInvulnUntil = 0;
+    if (SingleSim.isActive()) {
+      MapCache.worldNightLeaving = null;
+      MapCache.entity.clear();
+      MapCache.clearEntityPersist();
+      SingleSim.enterArea(state.mapId, state.variantIdx, state.curKey, { isWarp: true, forceReset: true });
+    } else {
+      MapCache.clear("entities");
+    }
+    if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
+    MapNavCtrl.syncControls();
+    SidePanelUI.renderCellInfo();
+    AnnotListUI.renderAreaAnnotationList();
+    setStatus(`キャラ配置をリセット・再抽選しました (seed=${state.spawnSeed})`, "ok");
+  },
+
   isPaused() {
     return !!(state.pauseSimOnMsg && GameMsgWindow.isOpen());
   },
@@ -21917,7 +21990,7 @@ function bindToolbarControls() {
   });
   $("btnRerollSpawn").addEventListener("click", e => {
     e.currentTarget.blur();
-    rerollSpawns();
+    SimCtrl.rerollSpawns();
   });
   $("btnPlayerMode").addEventListener("click", e => {
     e.currentTarget.blur();
@@ -22477,7 +22550,7 @@ const MapDragCtrl = {
     if (awHit) {
       e.preventDefault();
       this.lastClickMeta = null;
-      executeAreaWideAnnot(awHit.annot, awHit.key);
+      MapNavCtrl.executeAreaWideAnnot(awHit.annot, awHit.key);
       return;
     }
     const now = performance.now();
@@ -22589,7 +22662,7 @@ const MapDragCtrl = {
     this.lastClickMeta = null;
     if (!hit) return;
     this.selectCellFromHit(hit);
-    runCellInteraction(hit, {
+    MapNavCtrl.runCellInteraction(hit, {
       npcCell: hit,
       isPlayer: false,
       includeFront: false,
@@ -23197,7 +23270,7 @@ function bindKeyboardInput() {
     e: e => AnnotListUI.cycleEventTarget(e.shiftKey ? -1 : 1),
     s: e => { if (!e.repeat) MapNavCtrl.cycleMapVariant(e.shiftKey ? -1 : 1); },
     g: e => { if (!e.repeat) GimmickCtrl.toggle(e.shiftKey ? -1 : 1); },
-    r: e => { if (!e.repeat) rerollSpawns(); },
+    r: e => { if (!e.repeat) SimCtrl.rerollSpawns(); },
     p: e => { if (!e.repeat) PlayerCtrl.setMode(state.playerMode === "none" ? "attack" : "none"); },
     c: e => { if (!e.repeat) MapNavCtrl.toggleCenterScroll(); },
     n: e => {
@@ -23279,9 +23352,9 @@ function bindKeyboardInput() {
     if (e.key === "End") { e.preventDefault(); AnnotListUI.cycleWarpTarget(e.shiftKey ? -1 : 1); return; }
 
     const runInteractAction = (includeAreaWideJump, shopAndNpcOnly = false, actionIndex = 0) => {
-      const evCell = getActiveEventCell(state.selectedCell);
+      const evCell = PlayerCtrl.getActiveEventCell(state.selectedCell);
       const isPlayer = (state.playerMode !== "none");
-      return runCellInteraction(evCell, {
+      return MapNavCtrl.runCellInteraction(evCell, {
         npcCell: state.selectedCell,
         isPlayer,
         includeFront: isPlayer,
@@ -23296,7 +23369,7 @@ function bindKeyboardInput() {
     if ((e.key === " " || e.code === "Space") && !e.shiftKey) {
       if (tag === "BUTTON" || tag === "A") return;
       e.preventDefault();
-      const evCell = getActiveEventCell(state.selectedCell);
+      const evCell = PlayerCtrl.getActiveEventCell(state.selectedCell);
       const areaKey = evCell ? evCell.key : state.curKey;
       if (ScreenEntityPlacer.isFixedNpcMap(state.mapId, areaKey)) {
         if (!e.repeat) runInteractAction(false, true, 0);
