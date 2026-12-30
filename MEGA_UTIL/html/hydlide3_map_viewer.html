@@ -4870,7 +4870,7 @@ const GameMsgScenarios = {
     let curFloor = fixedFloors[mapId];
     if (curFloor === undefined) {
       const f = Number(state.floor) || 31;
-      curFloor = (f >= 31 && f <= 190) ? normalizeTowerFloor(getMapDef(0x0E), key, f) : (key === 0x01 ? 32 : 31);
+      curFloor = (f >= 31 && f <= 190) ? MapMeta.normalizeTowerFloor(MapMeta.getMapDef(0x0E), key, f) : (key === 0x01 ? 32 : 31);
     }
     let selFloor = curFloor;
     const stepFloor = delta => {
@@ -5702,47 +5702,104 @@ const MAP_DEFS = [
   { id: 0x21, name: "ガイザックの間", defaultFloor: 0, fixedDay: true, dungeon: true, startPos: { key: 0x00, x: 13, y: 20 }, variants: [{ id: "main", label: "ボス戦専用 (00)", ...seqGrid(1, 1) }] }
 ];
 
-function isFixedDayPaletteMap(mapId) {
-  return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].fixedDay);
-}
-
-function isDungeonMap(mapId) {
-  return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].dungeon);
-}
-
-function isTowerEvScreen(mapId, key) {
-  return (
-    (mapId === 0x08 && key === 0x04) ||
-    (mapId === 0x09 && key === 0x03) ||
-    (mapId === 0x0A && key === 0x01) ||
-    (mapId === 0x0B && key === 0x00) ||
-    (mapId === 0x0C && key === 0x02) ||
-    (mapId === 0x0E)
-  );
-}
-
-function hasTowerEvMap(mapId) {
-  return (mapId >= 0x08 && mapId <= 0x0C) || mapId === 0x0E;
-}
-
 const $ = id => document.getElementById(id);
 
-function isOddEvenTowerMap(def) {
-  return !!(def && def.maxFloor !== undefined);
-}
+const MapMeta = {
+  getMapDef(mapId = state.mapId) {
+    return MAP_DEFS[mapId];
+  },
 
-function normalizeTowerFloor(def, key, floor) {
-  if (!isOddEvenTowerMap(def)) return floor;
-  if (key === 0x01 && (floor % 2) === 1 && floor < def.maxFloor) return floor + 1;
-  if (key === 0x00 && (floor % 2) === 0 && floor > def.defaultFloor) return floor - 1;
-  return floor;
-}
+  getVariant(mapId = state.mapId, vIdx = state.variantIdx) {
+    const def = MapMeta.getMapDef(mapId);
+    return def.variants[Math.min(vIdx, def.variants.length - 1)];
+  },
+
+  getValidKeys(variant) {
+    return variant.cells.filter(k => k !== null);
+  },
+
+  getMapStartPosition(mapId, vIdx = 0, targetKey = null) {
+    const variant = MapMeta.getVariant(mapId, vIdx);
+    const valid = MapMeta.getValidKeys(variant);
+    let spec = MapMeta.getMapDef(mapId).startPos;
+    if (spec && variant.id && spec[variant.id]) {
+      spec = spec[variant.id];
+    } else if (spec && targetKey === 0x01 && spec.even) {
+      spec = spec.even;
+    }
+    if (spec && valid.includes(spec.key)) {
+      if (spec.x !== undefined && spec.y !== undefined) {
+        return {
+          key: spec.key,
+          col: Math.max(0, Math.min(21, spec.x - 3)),
+          row: Math.max(0, Math.min(21, spec.y - 3))
+        };
+      }
+      if (spec.findChip !== undefined && state.rom) {
+        const land = AnnotationResolver.resolveJumpLanding(
+          state.rom, state.profile, state.tilesetCache,
+          { mapId, key: spec.key, findChip: spec.findChip, findNth: spec.findNth || 1, dir: spec.dir || 0x02 }
+        );
+        if (land) return { key: land.key, col: land.col, row: land.row };
+      }
+      return { key: spec.key, col: 10, row: 10 };
+    }
+    const midKey = valid[Math.floor(valid.length / 2)] ?? valid[0];
+    return { key: midKey, col: 10, row: 10 };
+  },
+
+  isFixedDayPaletteMap(mapId) {
+    return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].fixedDay);
+  },
+
+  isDungeonMap(mapId) {
+    return !!(MAP_DEFS[mapId] && MAP_DEFS[mapId].dungeon);
+  },
+
+  isTowerEvScreen(mapId, key) {
+    return (
+      (mapId === 0x08 && key === 0x04) ||
+      (mapId === 0x09 && key === 0x03) ||
+      (mapId === 0x0A && key === 0x01) ||
+      (mapId === 0x0B && key === 0x00) ||
+      (mapId === 0x0C && key === 0x02) ||
+      (mapId === 0x0E)
+    );
+  },
+
+  hasTowerEvMap(mapId) {
+    return (mapId >= 0x08 && mapId <= 0x0C) || mapId === 0x0E;
+  },
+
+  isOddEvenTowerMap(def) {
+    return !!(def && def.maxFloor !== undefined);
+  },
+
+  normalizeTowerFloor(def, key, floor) {
+    if (!MapMeta.isOddEvenTowerMap(def)) return floor;
+    if (key === 0x01 && (floor % 2) === 1 && floor < def.maxFloor) return floor + 1;
+    if (key === 0x00 && (floor % 2) === 0 && floor > def.defaultFloor) return floor - 1;
+    return floor;
+  },
+
+  getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx, areaKey = state.curKey) {
+    const def = MAP_DEFS[mapId];
+    if (MapMeta.isOddEvenTowerMap(def)) {
+      const byKey = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.areaKey === areaKey);
+      if (byKey >= 0) return byKey;
+    }
+    const exact = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.variantIdx === variantIdx);
+    if (exact >= 0) return exact;
+    const fallback = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && (e.variantIdx === 0 || e.variantIdx === undefined));
+    return fallback >= 0 ? fallback : 0;
+  }
+};
 
 // マップ選択プルダウン＆前後切替(◀/▶, PageUp/PageDown)の対象リスト
 // デフォルト表示に含まれない別エリア・差し替えエリア、および奇偶階層マップを2項目として並べる
 const MAP_LIST_ENTRIES = [];
 MAP_DEFS.forEach(def => {
-  if (isOddEvenTowerMap(def)) {
+  if (MapMeta.isOddEvenTowerMap(def)) {
     MAP_LIST_ENTRIES.push({ mapId: def.id, areaKey: 0x00, label: `${hex2(def.id)}H: ${def.name} (奇数階)` });
     MAP_LIST_ENTRIES.push({ mapId: def.id, areaKey: 0x01, label: `${hex2(def.id)}H: ${def.name} (偶数階)` });
     return;
@@ -5760,18 +5817,6 @@ MAP_DEFS.forEach(def => {
     MAP_LIST_ENTRIES.push({ mapId: def.id, variantIdx: vIdx, label });
   });
 });
-
-function getMapListIndex(mapId = state.mapId, variantIdx = state.variantIdx, areaKey = state.curKey) {
-  const def = MAP_DEFS[mapId];
-  if (isOddEvenTowerMap(def)) {
-    const byKey = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.areaKey === areaKey);
-    if (byKey >= 0) return byKey;
-  }
-  const exact = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && e.variantIdx === variantIdx);
-  if (exact >= 0) return exact;
-  const fallback = MAP_LIST_ENTRIES.findIndex(e => e.mapId === mapId && (e.variantIdx === 0 || e.variantIdx === undefined));
-  return fallback >= 0 ? fallback : 0;
-}
 
 /* (RomDetector は共通コア HYD3_SPRITE_CORE へ統合済み) */
 
@@ -5907,7 +5952,7 @@ const TERRAIN_REWRITE_SPECS = Object.freeze([
   },
   {
     optKey: "towerEvOpen",
-    match: (mapId, key) => isTowerEvScreen(mapId, key),
+    match: (mapId, key) => MapMeta.isTowerEvScreen(mapId, key),
     triggerDisp: 0x76, minR: 2, maxHits: 1,
     mode: "entrance2x2", tiles: [0x4D, 0x4E, 0x57, 0x58],
     dynKind: "tower_ev_inside",
@@ -6213,7 +6258,7 @@ const CollisionUtil = {
     const isWallCell = (key, col, row) => {
       const baseScr = (screenMap && screenMap.get(key))
         || (geo.screenMap && geo.screenMap.get(key))
-        || loadScreenWithState(state.mapId, key);
+        || MapCache.loadScreen(state.mapId, key);
       const scr = BossCtrl.getEffectiveScreen(baseScr);
       return (scr.effAttr[row * 22 + col] & 0x20) !== 0;
     };
@@ -6296,7 +6341,7 @@ const ScreenEntityPlacer = {
   },
 
   canRerollMap(rom, profile, mapId, variant, timeKey, npcMode, ovEnemy, loadOpts, actionMode = "none") {
-    const keys = getValidKeys(variant);
+    const keys = MapMeta.getValidKeys(variant);
     if (ovEnemy) {
       for (const k of keys) {
         if (this.canSpawnEnemies(mapId, k)) {
@@ -6338,7 +6383,7 @@ const ScreenEntityPlacer = {
 
     for (const pl of worldGeo.placements) {
       if (!screenMap.has(pl.key)) {
-        const scr = loadScreenWithState(mapId, pl.key);
+        const scr = MapCache.loadScreen(mapId, pl.key);
         screenMap.set(pl.key, scr);
         npcInfoByKey.set(pl.key, EncounterResolver.getScreenNpcs(rom, profile, mapId, pl.key, timeKey, loadOpts));
       }
@@ -7617,7 +7662,7 @@ const GIMMICK_SPECS = [
   },
   {
     key: "towerEvOpen",
-    matchMap: hasTowerEvMap,
+    matchMap: MapMeta.hasTowerEvMap,
     focusTerrain: true,
     perArea: true,
     autoStep: true,
@@ -7863,7 +7908,7 @@ const GimmickCtrl = {
       (state.playerMode === "none" || state.playerAutoWarp)
     );
     if (allowMove) {
-      const valid = getValidKeys(getVariant());
+      const valid = MapMeta.getValidKeys(MapMeta.getVariant());
       if (valid.includes(spot.key)) {
         let col = 0, row = 0, found = false;
         if (spot.type === "npc_guard") {
@@ -7875,7 +7920,7 @@ const GimmickCtrl = {
             found = true;
           }
         } else {
-          const scr = loadScreenWithState(state.mapId, spot.key);
+          const scr = MapCache.loadScreen(state.mapId, spot.key);
           let cnt = 0;
           for (let i = 0; i < 484; i++) {
             if (scr.attr[i] === 0x40 && scr.disp[i] === spot.disp) {
@@ -7971,8 +8016,8 @@ const GimmickCtrl = {
     }
 
     const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(key))
-      || loadScreenWithState(state.mapId, key);
-    const annotData = getScreenAnnotationsCached(state.mapId, key, scr);
+      || MapCache.loadScreen(state.mapId, key);
+    const annotData = MapCache.getAnnotations(state.mapId, key, scr);
     const cellAnnots = annotData.byCell.get(row * 22 + col) || [];
     return cellAnnots.some(act.matchAnnot) ? finishActivate() : false;
   },
@@ -7980,7 +8025,7 @@ const GimmickCtrl = {
   _collectSpecAnchors(spec, mapId) {
     const out = [];
     const pushByDisp = (key, disp, nth = 1, areaKey = null) => {
-      const scr = loadScreenWithState(mapId, key);
+      const scr = MapCache.loadScreen(mapId, key);
       let cnt = 0;
       for (let i = 0; i < 484; i++) {
         if (scr.attr[i] === 0x40 && scr.disp[i] === disp) {
@@ -8206,54 +8251,54 @@ const MapCache = {
     this.uiSig.cellTarget = "";
     this.uiSig.mapInfoEnemy = "";
     RenderBuffers.reset();
+  },
+
+  loadScreen(mapId, key) {
+    const ck = `${mapId}:${key}:${GimmickCtrl.getFlagsKey()}`;
+    const cached = MapCache.screenData.get(ck);
+    if (cached) return cached;
+    if (MapCache.screenData.size >= 512) MapCache.screenData.clear();
+    const scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, mapId, key, GimmickCtrl.getLoadOpts(key));
+    MapCache.screenData.set(ck, scr);
+    return scr;
+  },
+
+  getScreenTileCanvas(mapId, key, scrOpt = null) {
+    const palTag = (state.profile.version === "MSX1") ? state.msx1PalMode : "msx2";
+    const ck = `${mapId}:${key}:${TilesetCache.getPaletteTimeKey()}:${palTag}:${GimmickCtrl.getFlagsKey()}`;
+    const cached = MapCache.screenTile.get(ck);
+    if (cached) return cached;
+    if (MapCache.screenTile.size >= 160) MapCache.screenTile.clear();
+    const scr = scrOpt || MapCache.loadScreen(mapId, key);
+    const gfxBank = state.tilesetCache.getGfxBank(mapId);
+    const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
+    const cvs = document.createElement("canvas");
+    cvs.width = 352;
+    cvs.height = 352;
+    const ctx = cvs.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    for (let r = 0; r < 22; r++) {
+      const dy = r * 16;
+      const rowOff = r * 22;
+      for (let c = 0; c < 22; c++) {
+        const chip = scr.effDisp[rowOff + c];
+        ctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, c * 16, dy, 16, 16);
+      }
+    }
+    MapCache.screenTile.set(ck, cvs);
+    return cvs;
+  },
+
+  getAnnotations(mapId, key, scr) {
+    const lot = state.profile ? state.profile.lot : "early";
+    const ck = `${mapId}:${key}:${lot}:${GimmickCtrl.getFlagsKey()}`;
+    if (MapCache.annot.has(ck)) return MapCache.annot.get(ck);
+    const s = scr || MapCache.loadScreen(mapId, key);
+    const data = AnnotationResolver.buildScreenAnnotations(mapId, key, s, { lot, ...GimmickCtrl.getLoadOpts(key) });
+    MapCache.annot.set(ck, data);
+    return data;
   }
 };
-
-function loadScreenWithState(mapId, key) {
-  const ck = `${mapId}:${key}:${GimmickCtrl.getFlagsKey()}`;
-  const cached = MapCache.screenData.get(ck);
-  if (cached) return cached;
-  if (MapCache.screenData.size >= 512) MapCache.screenData.clear();
-  const scr = MapDataLoader.loadScreen(state.rom, state.profile, state.tilesetCache, mapId, key, GimmickCtrl.getLoadOpts(key));
-  MapCache.screenData.set(ck, scr);
-  return scr;
-}
-
-function getScreenTileCanvas(mapId, key, scrOpt = null) {
-  const palTag = (state.profile.version === "MSX1") ? state.msx1PalMode : "msx2";
-  const ck = `${mapId}:${key}:${TilesetCache.getPaletteTimeKey()}:${palTag}:${GimmickCtrl.getFlagsKey()}`;
-  const cached = MapCache.screenTile.get(ck);
-  if (cached) return cached;
-  if (MapCache.screenTile.size >= 160) MapCache.screenTile.clear();
-  const scr = scrOpt || loadScreenWithState(mapId, key);
-  const gfxBank = state.tilesetCache.getGfxBank(mapId);
-  const atlas = state.tilesetCache.getAtlas(gfxBank, state.timeKey);
-  const cvs = document.createElement("canvas");
-  cvs.width = 352;
-  cvs.height = 352;
-  const ctx = cvs.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  for (let r = 0; r < 22; r++) {
-    const dy = r * 16;
-    const rowOff = r * 22;
-    for (let c = 0; c < 22; c++) {
-      const chip = scr.effDisp[rowOff + c];
-      ctx.drawImage(atlas, (chip % 32) * 16, Math.floor(chip / 32) * 16, 16, 16, c * 16, dy, 16, 16);
-    }
-  }
-  MapCache.screenTile.set(ck, cvs);
-  return cvs;
-}
-
-function getScreenAnnotationsCached(mapId, key, scr) {
-  const lot = state.profile ? state.profile.lot : "early";
-  const ck = `${mapId}:${key}:${lot}:${GimmickCtrl.getFlagsKey()}`;
-  if (MapCache.annot.has(ck)) return MapCache.annot.get(ck);
-  const s = scr || loadScreenWithState(mapId, key);
-  const data = AnnotationResolver.buildScreenAnnotations(mapId, key, s, { lot, ...GimmickCtrl.getLoadOpts(key) });
-  MapCache.annot.set(ck, data);
-  return data;
-}
 
 /* ============================================================================
  * 4.8 閉空間展開モジュール (UnfoldBuilder: 2.5D歩行区画＆2セル境界整合による非矩形展開)
@@ -8438,7 +8483,7 @@ const UnfoldBuilder = {
     const adj = new Map();
 
     for (const k of validKeys) {
-      const scr = (screenCache && screenCache.get(k)) || loadScreenWithState(mapId, k);
+      const scr = (screenCache && screenCache.get(k)) || MapCache.loadScreen(mapId, k);
       screens.set(k, scr);
       const wg = useSecret
         ? this.buildSecretWalkGrid(mapId, k, scr, opts)
@@ -8830,7 +8875,7 @@ const UnfoldBuilder = {
   },
 
   buildUnfoldedGeometry(mapId, variant, opts) {
-    const validKeys = getValidKeys(variant);
+    const validKeys = MapMeta.getValidKeys(variant);
     if (validKeys.length <= 1 || (variant.overlap || 0) !== 2 || variant.noUnfold) {
       return null;
     }
@@ -8978,49 +9023,6 @@ const state = {
   // 現在の描画ジオメトリキャッシュ
   renderGeo: null
 };
-
-function getMapDef(mapId = state.mapId) {
-  return MAP_DEFS[mapId];
-}
-
-function getVariant(mapId = state.mapId, vIdx = state.variantIdx) {
-  const def = getMapDef(mapId);
-  return def.variants[Math.min(vIdx, def.variants.length - 1)];
-}
-
-function getValidKeys(variant) {
-  return variant.cells.filter(k => k !== null);
-}
-
-function getMapStartPosition(mapId, vIdx = 0, targetKey = null) {
-  const variant = getVariant(mapId, vIdx);
-  const valid = getValidKeys(variant);
-  let spec = getMapDef(mapId).startPos;
-  if (spec && variant.id && spec[variant.id]) {
-    spec = spec[variant.id];
-  } else if (spec && targetKey === 0x01 && spec.even) {
-    spec = spec.even;
-  }
-  if (spec && valid.includes(spec.key)) {
-    if (spec.x !== undefined && spec.y !== undefined) {
-      return {
-        key: spec.key,
-        col: Math.max(0, Math.min(21, spec.x - 3)),
-        row: Math.max(0, Math.min(21, spec.y - 3))
-      };
-    }
-    if (spec.findChip !== undefined && state.rom) {
-      const land = AnnotationResolver.resolveJumpLanding(
-        state.rom, state.profile, state.tilesetCache,
-        { mapId, key: spec.key, findChip: spec.findChip, findNth: spec.findNth || 1, dir: spec.dir || 0x02 }
-      );
-      if (land) return { key: land.key, col: land.col, row: land.row };
-    }
-    return { key: spec.key, col: 10, row: 10 };
-  }
-  const midKey = valid[Math.floor(valid.length / 2)] ?? valid[0];
-  return { key: midKey, col: 10, row: 10 };
-}
 
 // ポインタ・ドラッグ・キーボード連続移動制御モジュール
 const InputCtrl = {
@@ -9190,12 +9192,12 @@ const MapGeo = {
 
   // --- レイアウト・モード・ループ判定 ---
   canUseLoopMap(mapId = state.mapId, vIdx = state.variantIdx) {
-    return !!getVariant(mapId, vIdx).loop;
+    return !!MapMeta.getVariant(mapId, vIdx).loop;
   },
 
   canUseUnfoldMap(mapId = state.mapId, vIdx = state.variantIdx) {
-    const v = getVariant(mapId, vIdx);
-    return getValidKeys(v).length > 1 && (v.overlap || 0) === 2 && !v.noUnfold;
+    const v = MapMeta.getVariant(mapId, vIdx);
+    return MapMeta.getValidKeys(v).length > 1 && (v.overlap || 0) === 2 && !v.noUnfold;
   },
 
   canUseRegionMask() {
@@ -9205,7 +9207,7 @@ const MapGeo = {
 
   shouldApplyRegionMask(mapId = state.mapId) {
     if (state.regionMaskMode === "all") return true;
-    if (state.regionMaskMode === "dungeon") return isDungeonMap(mapId);
+    if (state.regionMaskMode === "dungeon") return MapMeta.isDungeonMap(mapId);
     return false;
   },
 
@@ -9248,7 +9250,7 @@ const MapGeo = {
     return state.mapId === 0x16;
   },
 
-  getAreaGridPos(key, variant = getVariant()) {
+  getAreaGridPos(key, variant = MapMeta.getVariant()) {
     const idx = variant.cells.indexOf(key);
     if (idx < 0) return null;
     return {
@@ -9261,8 +9263,8 @@ const MapGeo = {
     if (!state.rom || !MapGeo.useInfiniteLoopBufferInCenter()) {
       return;
     }
-    const variant = getVariant();
-    const validKeys = getValidKeys(variant);
+    const variant = MapMeta.getVariant();
+    const validKeys = MapMeta.getValidKeys(variant);
     const keyIdx = validKeys.indexOf(targetKey);
     if (keyIdx < 0) return;
     state.loopOrigin = keyIdx;
@@ -9274,7 +9276,7 @@ const MapGeo = {
 
   // --- ジオメトリ構築・キャッシュ ---
   getUnfoldedGeometryCached(opts = {}) {
-    const v = getVariant();
+    const v = MapMeta.getVariant();
     const applyMask = (opts.applyRegionMask !== undefined)
       ? !!opts.applyRegionMask
       : MapGeo.shouldApplyRegionMask(state.mapId);
@@ -9286,7 +9288,7 @@ const MapGeo = {
   },
 
   getUnfoldedSizeCached() {
-    const v = getVariant();
+    const v = MapMeta.getVariant();
     const baseCk = `${state.mapId}:${v.id}:${GimmickCtrl.getFlagsKey()}:`;
     const cached = MapCache.unfold.get(baseCk + "0") || MapCache.unfold.get(baseCk + "1");
     const uGeo = (cached !== undefined) ? cached : MapGeo.getUnfoldedGeometryCached({ applyRegionMask: false });
@@ -9294,7 +9296,7 @@ const MapGeo = {
   },
 
   getWorldGeometryCached() {
-    const v = getVariant();
+    const v = MapMeta.getVariant();
     const ck = `${state.mapId}:${v.id}:${GimmickCtrl.getFlagsKey()}`;
     if (MapCache.worldGeo.has(ck)) return MapCache.worldGeo.get(ck);
     let geo = null;
@@ -9328,11 +9330,11 @@ const MapGeo = {
 
   // エリア（画面）単位での4辺接続テーブルをキャッシュ生成（セル単位の切り抜きマスクは一切作らない）
   getAreaConnectionTableCached() {
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     const ck = `area_conn:${state.mapId}:${variant.id}:${GimmickCtrl.getFlagsKey()}`;
     if (MapCache.unfold.has(ck)) return MapCache.unfold.get(ck);
 
-    const validKeys = getValidKeys(variant);
+    const validKeys = MapMeta.getValidKeys(variant);
     const { adj } = UnfoldBuilder.buildRegionAdjacency(state.mapId, variant, validKeys, {
       ...GimmickCtrl.getLoadOpts(),
       useSecret: true
@@ -9411,7 +9413,7 @@ const MapGeo = {
     if (state.viewMode === "single") {
       return { refW: 352, refH: 352 };
     }
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     const overlap = variant.overlap || 0;
     const gap = variant.gapCells || 0;
     const stride = 22 - overlap + gap;
@@ -9478,8 +9480,8 @@ const MapGeo = {
   },
 
   computeRenderGeometry() {
-    const def = getMapDef();
-    const variant = getVariant();
+    const def = MapMeta.getMapDef();
+    const variant = MapMeta.getVariant();
     if (state.viewMode === "single" && !state.centerScroll) {
       return {
         mode: "single",
@@ -9526,7 +9528,7 @@ const MapGeo = {
       const rows = halfY * 2 + 1;
       const midX = halfX;
       const midY = halfY;
-      const validKeys = getValidKeys(variant);
+      const validKeys = MapMeta.getValidKeys(variant);
       const totalCount = validKeys.length;
       const origin = ((state.loopOrigin % totalCount) + totalCount) % totalCount;
       const totalCols = (cols - 1) * stride + 22;
@@ -9591,7 +9593,7 @@ const MapGeo = {
       const baseRows = variant.rows;
       const overlap = variant.overlap || 0;
       const stride = 22 - overlap;
-      const validKeys = getValidKeys(variant);
+      const validKeys = MapMeta.getValidKeys(variant);
       const totalCount = validKeys.length;
       const origin = ((state.loopOrigin % totalCount) + totalCount) % totalCount;
       const originKey = validKeys[origin];
@@ -9998,10 +10000,10 @@ const MapGeo = {
       const pl = MapGeo.getAdjacentPlacementInUnfold(dx, dy);
       return pl ? pl.key : null;
     }
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     // ループ対応マップのずらしループ（画面単位・中央無限ループは常時有効、全体RAWはループON時有効）
     if (MapGeo.isLoopActive() || MapGeo.useInfiniteLoopBufferInCenter()) {
-      const validKeys = getValidKeys(variant);
+      const validKeys = MapMeta.getValidKeys(variant);
       const totalCount = validKeys.length;
       const pos = validKeys.indexOf(state.curKey);
       if (pos < 0) return null;
@@ -10037,17 +10039,17 @@ const MapGeo = {
     return null;
   },
 
-  findLoopBoundaryNeighbor(mapId, key, dx, dy, screenMap = null, variant = getVariant(), validKeySet = null) {
+  findLoopBoundaryNeighbor(mapId, key, dx, dy, screenMap = null, variant = MapMeta.getVariant(), validKeySet = null) {
     if ((dx === 0 && dy === 0) || (dx !== 0 && dy !== 0)) return null;
-    const validSet = validKeySet || new Set(getValidKeys(variant));
+    const validSet = validKeySet || new Set(MapMeta.getValidKeys(variant));
     const isPalace = (mapId === 0x00 && variant.id === "palace");
     const nk = UnfoldBuilder.stepKeyHw(mapId, key, variant.cols, validSet, dx, dy, isPalace);
     if (nk === null || nk === key) return null;
     const ov = variant.overlap || 0;
     if (ov === 0) return { key: nk, overlap: 0 };
     if (ov !== 2) return null;
-    const curScr = (screenMap && screenMap.get(key)) || loadScreenWithState(mapId, key);
-    const nextScr = (screenMap && screenMap.get(nk)) || loadScreenWithState(mapId, nk);
+    const curScr = (screenMap && screenMap.get(key)) || MapCache.loadScreen(mapId, key);
+    const nextScr = (screenMap && screenMap.get(nk)) || MapCache.loadScreen(mapId, nk);
     if (!curScr || !nextScr) return null;
     return UnfoldBuilder.matchesOverlap(curScr.raw, nextScr.raw, dx, dy) ? { key: nk, overlap: ov } : null;
   },
@@ -10057,9 +10059,9 @@ const MapGeo = {
     const gKey = `${state.mapId}:${state.variantIdx}:${GimmickCtrl.getFlagsKey()}`;
     if (geo._walkGraph && geo._walkGraphKey === gKey) return geo._walkGraph;
 
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     const { screens, regs, adj } = UnfoldBuilder.buildRegionAdjacency(
-      state.mapId, variant, getValidKeys(variant),
+      state.mapId, variant, MapMeta.getValidKeys(variant),
       { ...GimmickCtrl.getLoadOpts(), useSecret: true, screenMap: geo.screenMap }
     );
     const graph = { screens, regs, adj };
@@ -10110,16 +10112,16 @@ const MapGeo = {
     if (state.centerScroll) return null;
     if (!geo || geo.mode !== "unfold" || !curPl || state.mapId !== 0x16) return null;
     if (MapGeo.hasPhysicalPlacementInDir(geo, curPl, dx, dy)) return null;
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     if ((variant.overlap || 0) !== 2) return null;
 
-    const validSet = new Set(getValidKeys(variant));
+    const validSet = new Set(MapMeta.getValidKeys(variant));
     const isPalace = (state.mapId === 0x00 && variant.id === "palace");
     const targetKey = UnfoldBuilder.stepKeyHw(state.mapId, curPl.key, variant.cols, validSet, dx, dy, isPalace);
     if (targetKey === null) return null;
 
-    const curScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
-    const targetScr = (geo.screenMap && geo.screenMap.get(targetKey)) || loadScreenWithState(state.mapId, targetKey);
+    const curScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || MapCache.loadScreen(state.mapId, curPl.key);
+    const targetScr = (geo.screenMap && geo.screenMap.get(targetKey)) || MapCache.loadScreen(state.mapId, targetKey);
     if (!UnfoldBuilder.matchesOverlap(curScr.raw, targetScr.raw, dx, dy)) return null;
 
     const exitCol = (dx > 0) ? 20 : (dx < 0 ? 0 : baseCol);
@@ -10207,7 +10209,7 @@ const MapGeo = {
 
   resolveUnfoldDragBoundaryWarp(geo, curPl, rawGc, rawGr) {
     if (!geo || geo.mode !== "unfold" || !curPl) return null;
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     if ((variant.overlap || 0) !== 2) return null;
 
     const overL = curPl.cellX - rawGc;
@@ -10675,7 +10677,7 @@ const ViewportCtrl = {
       vp.style.width = Math.min(wrapW, winPx) + "px";
       vp.style.height = Math.min(wrapH, winPx) + "px";
     } else if (isInfBuf) {
-      const infLay = MapGeo.computeInfBufferLayout(getVariant());
+      const infLay = MapGeo.computeInfBufferLayout(MapMeta.getVariant());
       if (infLay.halfX > geo.midX || infLay.halfY > geo.midY) {
         MapRenderer.renderMap();
         return;
@@ -10731,7 +10733,7 @@ const ViewportCtrl = {
     ViewportCtrl.cancelScrollAnim();
     const wPx = nextGeo.totalCols * 16;
     const hPx = nextGeo.totalRows * 16;
-    const overlap = getVariant().overlap || 0;
+    const overlap = MapMeta.getVariant().overlap || 0;
     const shiftCells = 22 - overlap; // 2セル重複マップ:20、宇宙空間:22
     const shiftPx = shiftCells * 16;
 
@@ -10830,9 +10832,9 @@ const ViewportCtrl = {
     const stridePxX = geo.stride * 16 * scaleX;
     const stridePxY = geo.stride * 16 * scaleY;
 
-    const baseCols = geo.baseCols || getVariant().cols;
-    const variant = getVariant();
-    const totalCount = getValidKeys(variant).length;
+    const baseCols = geo.baseCols || MapMeta.getVariant().cols;
+    const variant = MapMeta.getVariant();
+    const totalCount = MapMeta.getValidKeys(variant).length;
     const delta = shiftX + shiftY * baseCols;
     state.loopOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
 
@@ -11414,8 +11416,8 @@ const ActorSimUtil = {
     if (!worldGeo || (worldGeo.overlap || 0) !== 2 || !MapGeo.canUseLoopMap(mapId, state.variantIdx)) {
       return map;
     }
-    const variant = getVariant(mapId, state.variantIdx);
-    const validKeySet = new Set(getValidKeys(variant));
+    const variant = MapMeta.getVariant(mapId, state.variantIdx);
+    const validKeySet = new Set(MapMeta.getValidKeys(variant));
     const keys = Array.from(screenMap.keys());
     const findNb = (k, dx, dy) => {
       const res = MapGeo.findLoopBoundaryNeighbor(mapId, k, dx, dy, screenMap, variant, validKeySet);
@@ -11975,7 +11977,7 @@ const WorldSim = {
 
   evacuateActorsFromRect(res, pl, col, row, hCells, ignoreUid) {
     if (!res || !pl) return false;
-    const scr = res.screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+    const scr = res.screenMap.get(pl.key) || MapCache.loadScreen(state.mapId, pl.key);
     const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
     const gx1 = gx0 + 1, gy1 = gy0 + hCells - 1;
     const victims = res.worldActors.filter(wa =>
@@ -12081,7 +12083,7 @@ const WorldSim = {
       if (cached._gimmickKey !== gk) {
         cached._gimmickKey = gk;
         for (const k of cached.screenMap.keys()) {
-          cached.screenMap.set(k, loadScreenWithState(state.mapId, k));
+          cached.screenMap.set(k, MapCache.loadScreen(state.mapId, k));
         }
         WorldSim.syncCastleVaultGuard(cached);
       }
@@ -13063,7 +13065,7 @@ const WorldSim = {
     const curZone = MapGeo.getCurrentZone(state.renderGeo);
     const isSingleCenter = MapGeo.isSingleCenterWindowMode();
     const visRect = (!isSingleCenter && state.renderGeo) ? MapRenderer.getViewportCanvasRect(state.renderGeo, 0) : null;
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     const stepCtx = {
       entities,
       worldGeo,
@@ -13079,7 +13081,7 @@ const WorldSim = {
       paintOcc,
       playerRects,
       variant,
-      validKeySet: new Set(getValidKeys(variant))
+      validKeySet: new Set(MapMeta.getValidKeys(variant))
     };
 
     const applyStep = (wa, idx, nextDir, stepRes) => {
@@ -13289,7 +13291,7 @@ const WorldSim = {
     const { screenMap, mainPlByKey, activeRects, playerWorldRects, playerRenderRect } = ctx;
     const worldPl = mainPlByKey.get(reqKey);
     if (!worldPl) return null;
-    const scr = screenMap.get(reqKey) || loadScreenWithState(state.mapId, reqKey);
+    const scr = screenMap.get(reqKey) || MapCache.loadScreen(state.mapId, reqKey);
     const reqPls = [];
     for (const r of zone.areaRects) {
       if (r.key === reqKey && !reqPls.includes(r.pl)) reqPls.push(r.pl);
@@ -13457,7 +13459,7 @@ const WorldSim = {
     const visMaxGx = Math.ceil(vis.x1 / 16);
     const visMinGy = Math.floor(vis.y0 / 16);
     const visMaxGy = Math.ceil(vis.y1 / 16);
-    const scr = screenMap.get(reqKey) || loadScreenWithState(state.mapId, reqKey);
+    const scr = screenMap.get(reqKey) || MapCache.loadScreen(state.mapId, reqKey);
 
     // 1. 画面内発生判定（表示窓内に収まる座標を乱数抽選し、出現資格を確認）
     const hitPl = reqPls[Math.floor(Math.random() * reqPls.length)];
@@ -13493,7 +13495,7 @@ const WorldSim = {
       if (!wp) return null;
       const lc = gx - pl.cellX;
       const lr = gy - pl.cellY;
-      const lscr = screenMap.get(h.key) || loadScreenWithState(state.mapId, h.key);
+      const lscr = screenMap.get(h.key) || MapCache.loadScreen(state.mapId, h.key);
       if (!WorldSim.canRespawnOnPl(lscr, pl, lc, lr, hCells, ignoreWall, wp.cellX + lc, wp.cellY + lr, activeRects, playerWorldRects, 0, gx, gy, playerRenderRect)) {
         return null;
       }
@@ -13632,7 +13634,7 @@ const WorldSim = {
           if (Math.random() >= 0.5) continue;
           const m = ActorSimUtil.pickRespawnMonster(enemyPool, { allowNoRespawn: !slot.noFixedRespawn });
           if (!m) continue;
-          const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
+          const scr = screenMap.get(slot.key) || MapCache.loadScreen(state.mapId, slot.key);
           const spot = WorldSim.findAnySpotOnPl(rep.pl, slot.pl, scr, m.isLarge ? 3 : 2, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect, 12, zone);
           if (!spot) continue;
           const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
@@ -13653,7 +13655,7 @@ const WorldSim = {
         const useZoneEdge = !!(zInfo && (zInfo.fullCover || Math.random() < zInfo.ratio));
         if (!slot.respawnNow && !useZoneEdge && Math.random() >= 0.5) continue;
         if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
-        const scr = screenMap.get(slot.key) || loadScreenWithState(state.mapId, slot.key);
+        const scr = screenMap.get(slot.key) || MapCache.loadScreen(state.mapId, slot.key);
         const spot = useZoneEdge
           ? WorldSim.findZoneInnerEdgeSpot(ctx, zone, 2, false, slot.key)
           : WorldSim.findEdgeSpotOnPl(rep.pl, slot.pl, scr, 2, false, activeRects, playerWorldRects, playerRenderRect, zone);
@@ -14158,7 +14160,7 @@ const SingleSim = {
     const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, mapId, key, timeKey, GimmickCtrl.getLoadOpts());
     if (!npcInfo.isFixedMap || npcInfo.isNightClosed) return;
 
-    const scr = loadScreenWithState(mapId, key);
+    const scr = MapCache.loadScreen(mapId, key);
     const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: false });
 
     for (const npc of npcInfo.fixed) {
@@ -14227,7 +14229,7 @@ const SingleSim = {
     this.slots = Array.from({ length: SINGLE_MODE_SPEC.maxSlots }, (_, i) => this._makeEmptySlot(i));
     this.overflow = [];
     this._spawnEmptyEnemySlots4EC3(mapId, key);
-    this._validateAndCommitSlots7360(loadScreenWithState(mapId, key));
+    this._validateAndCommitSlots7360(MapCache.loadScreen(mapId, key));
   },
 
   _carryEdgeActor(actor, moveDir) {
@@ -14270,7 +14272,7 @@ const SingleSim = {
   },
 
   _evacuateActorsFromRect(col, row, hCells, ignoreUid) {
-    const scr = loadScreenWithState(this.mapId, this.key);
+    const scr = MapCache.loadScreen(this.mapId, this.key);
     const active = this.getActiveActors();
     const victims = active.filter(a =>
       a.uid !== ignoreUid && !state.dyingActors.has(a.uid) &&
@@ -14343,8 +14345,8 @@ const SingleSim = {
 
   _inferAdjacentDir(prevKey, nextKey) {
     if (prevKey === null || prevKey === undefined || prevKey === nextKey) return null;
-    const variant = getVariant();
-    const validKeys = getValidKeys(variant);
+    const variant = MapMeta.getVariant();
+    const validKeys = MapMeta.getValidKeys(variant);
     const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     if (MapGeo.canUseLoopMap()) {
       const pos = validKeys.indexOf(prevKey);
@@ -14420,7 +14422,7 @@ const SingleSim = {
       return;
     }
 
-    const canKeepPrev = !!(moveDir && !isFreshMap && mapId !== 0x17 && (getVariant().overlap || 0) === 2);
+    const canKeepPrev = !!(moveDir && !isFreshMap && mapId !== 0x17 && (MapMeta.getVariant().overlap || 0) === 2);
     const isReturnToPrev = canKeepPrev && (this.prevKey === key) && !!this.prevSlots;
 
     if (!canKeepPrev) {
@@ -14448,7 +14450,7 @@ const SingleSim = {
       }
       this._carryOverflowActors(leavingOvf, mapId, key, moveDir);
       if (state.respawnMode !== "none") this._spawnEmptyEnemySlots4EC3(mapId, key);
-      this._validateAndCommitSlots7360(loadScreenWithState(mapId, key));
+      this._validateAndCommitSlots7360(MapCache.loadScreen(mapId, key));
     } else {
       // 新エリア進入 (4C4EH): 現画面退避 + 端引き継ぎ + 空き枠新規湧き + 7360H 検証
       const leavingSlots = this.slots;
@@ -14469,7 +14471,7 @@ const SingleSim = {
       }
       this._carryOverflowActors(leavingOvf, mapId, key, moveDir);
       this._spawnEmptyEnemySlots4EC3(mapId, key);
-      this._validateAndCommitSlots7360(loadScreenWithState(mapId, key));
+      this._validateAndCommitSlots7360(MapCache.loadScreen(mapId, key));
     }
     state.actorMoveVersion++;
   },
@@ -14743,7 +14745,7 @@ const SingleSim = {
   },
 
   _findNearestFreeSpotOnWorldPl(entities, pl, prefCol, prefRow, hCells, ignoreUid) {
-    const scr = entities.screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+    const scr = entities.screenMap.get(pl.key) || MapCache.loadScreen(state.mapId, pl.key);
     const otherRects = [];
     for (const wa of entities.worldActors) {
       if (wa.uid === ignoreUid || state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
@@ -14874,10 +14876,10 @@ const SingleSim = {
     const worldGeo = entities.worldGeo;
     const screenMap = entities.screenMap;
     const playerRects = ActorSimUtil.collectPlayerWorldRects(worldGeo);
-    const variant = getVariant();
-    const validKeySet = new Set(getValidKeys(variant));
+    const variant = MapMeta.getVariant();
+    const validKeySet = new Set(MapMeta.getValidKeys(variant));
     const checkSpot = (pl, col, row, a) => {
-      const scr = screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key);
+      const scr = screenMap.get(pl.key) || MapCache.loadScreen(state.mapId, pl.key);
       const fp = CollisionUtil.inspectFootprint(pl, scr, col, row, a.hCells);
       if (fp.oob || fp.outOfMask || fp.hasEvent40 || (!a.ignoreWall && fp.footWallCount > 0)) return false;
       const gx0 = pl.cellX + col, gy0 = pl.cellY + row;
@@ -15074,7 +15076,7 @@ const SingleSim = {
     if (!this.slots.some(s => s.pendingNightRestore)) return false;
 
     const nowTs = SimCtrl.getNow();
-    const scr = loadScreenWithState(this.mapId, this.key);
+    const scr = MapCache.loadScreen(this.mapId, this.key);
     const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: true, excludeDying: true });
     let restoredAny = false;
 
@@ -15144,7 +15146,7 @@ const SingleSim = {
     if (wasColdNight) {
       const npcInfo = EncounterResolver.getScreenNpcs(state.rom, state.profile, this.mapId, this.key, "day", GimmickCtrl.getLoadOpts());
       if (npcInfo.isFixedMap && !npcInfo.isNightClosed && state.npcMode !== "none") {
-        const scr = loadScreenWithState(this.mapId, this.key);
+        const scr = MapCache.loadScreen(this.mapId, this.key);
         const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: true, excludeDying: true });
 
         for (const fNpc of npcInfo.fixed) {
@@ -15265,7 +15267,7 @@ const SingleSim = {
 
   stepEnemyShots(nowTs) {
     if (!this.isActive() || state.enemyShots.length === 0) return false;
-    const scr = loadScreenWithState(this.mapId, this.key);
+    const scr = MapCache.loadScreen(this.mapId, this.key);
     const actors = this.getActiveActors();
     const px = state.selectedCell ? state.selectedCell.col : -99;
     const py = state.selectedCell ? state.selectedCell.row : -99;
@@ -15352,7 +15354,7 @@ const SingleSim = {
     const actors = this.getActiveActors();
     if (actors.length === 0) return false;
 
-    const scr = loadScreenWithState(this.mapId, this.key);
+    const scr = MapCache.loadScreen(this.mapId, this.key);
     const buf = this.buildFlagBuffer(scr, { includePlayer: state.playerCollision, includeActors: true });
     const hasPlayer = (state.playerMode !== "none" && state.selectedCell && state.selectedCell.key === this.key);
     const pgX = hasPlayer ? state.selectedCell.col : 0;
@@ -15428,7 +15430,7 @@ const SingleSim = {
     if (!this.isActive() || state.actionMode === "none" || state.respawnMode === "none") return false;
     if (!state.ovEnemy && state.npcMode === "none") return false;
 
-    const scr = loadScreenWithState(this.mapId, this.key);
+    const scr = MapCache.loadScreen(this.mapId, this.key);
     const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: true });
     let respawnedAny = false;
 
@@ -15575,7 +15577,7 @@ const MapRenderer = {
       if (ox + 22 * 16 <= vis.x0 || ox >= vis.x1 || oy + 22 * 16 <= vis.y0 || oy >= vis.y1) {
         continue;
       }
-      const scr = BossCtrl.getEffectiveScreen(screenMap.get(pl.key) || loadScreenWithState(state.mapId, pl.key));
+      const scr = BossCtrl.getEffectiveScreen(screenMap.get(pl.key) || MapCache.loadScreen(state.mapId, pl.key));
       const cm = pl.cellMask;
       const r0 = Math.max(0, Math.floor((vis.y0 - oy) / 16));
       const r1 = Math.min(21, Math.floor((vis.y1 - 1 - oy) / 16));
@@ -15625,14 +15627,14 @@ const MapRenderer = {
     const screenMap = new Map();
     for (const pl of nextGeo.placements) {
       if (!screenMap.has(pl.key)) {
-        const scr = (prevScreens && prevScreens.get(pl.key)) || loadScreenWithState(state.mapId, pl.key);
+        const scr = (prevScreens && prevScreens.get(pl.key)) || MapCache.loadScreen(state.mapId, pl.key);
         screenMap.set(pl.key, scr);
       }
     }
 
     const drawPlRect = (pl, c0, c1, r0, r1) => {
       const scr = screenMap.get(pl.key);
-      const tileCvs = getScreenTileCanvas(state.mapId, pl.key, scr);
+      const tileCvs = MapCache.getScreenTileCanvas(state.mapId, pl.key, scr);
       const sx = c0 * 16;
       const sy = r0 * 16;
       const sw = (c1 - c0 + 1) * 16;
@@ -15684,7 +15686,7 @@ const MapRenderer = {
     for (const pl of geo.placements) {
       let scr = screenMap.get(pl.key);
       if (!scr) {
-        scr = loadScreenWithState(state.mapId, pl.key);
+        scr = MapCache.loadScreen(state.mapId, pl.key);
         screenMap.set(pl.key, scr);
       }
       if (pl.hiddenByMask) continue;
@@ -15692,7 +15694,7 @@ const MapRenderer = {
       const oy = pl.cellY * 16;
       const cm = pl.cellMask;
       if (!cm) {
-        const tileCvs = getScreenTileCanvas(state.mapId, pl.key, scr);
+        const tileCvs = MapCache.getScreenTileCanvas(state.mapId, pl.key, scr);
         ctx.drawImage(tileCvs, ox, oy);
         continue;
       }
@@ -15848,7 +15850,7 @@ const MapRenderer = {
     for (const pl of geo.placements) {
       if (pl.hiddenByMask) continue;
       const scr = screenMap.get(pl.key);
-      const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
+      const annotData = MapCache.getAnnotations(state.mapId, pl.key, scr);
       const ox = pl.cellX * 16;
       const oy = pl.cellY * 16;
       const cm = pl.cellMask;
@@ -16001,7 +16003,7 @@ const MapRenderer = {
   getBgMaskMetaAtGlobal(geo, bgDecoded, gx, gy) {
     if (geo.mode === "single") {
       if (gx >= 0 && gx < 22 && gy >= 0 && gy < 22) {
-        const baseScr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
+        const baseScr = (geo.screenMap && geo.screenMap.get(state.curKey)) || MapCache.loadScreen(state.mapId, state.curKey);
         const scr = BossCtrl.getEffectiveScreen(baseScr);
         return bgDecoded.maskMeta[scr.effDisp[gy * 22 + gx]];
       }
@@ -16009,7 +16011,7 @@ const MapRenderer = {
     }
     const hit = MapGeo.resolveGlobalCell(geo, gx, gy);
     if (!hit) return { m: 0x00 };
-    const baseScr = (geo.screenMap && geo.screenMap.get(hit.key)) || loadScreenWithState(state.mapId, hit.key);
+    const baseScr = (geo.screenMap && geo.screenMap.get(hit.key)) || MapCache.loadScreen(state.mapId, hit.key);
     const scr = BossCtrl.getEffectiveScreen(baseScr);
     return bgDecoded.maskMeta[scr.effDisp[hit.row * 22 + hit.col]];
   },
@@ -16404,7 +16406,7 @@ const MapRenderer = {
     for (const pl of visiblePlacements) {
       if (pl.key !== 0x06) continue;
       const scr = screenMap.get(pl.key);
-      const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
+      const annotData = MapCache.getAnnotations(state.mapId, pl.key, scr);
       const cm = pl.cellMask;
       for (const cl of annotData.clusters) {
         if (cl.annot.badge !== "妖") continue;
@@ -16459,7 +16461,7 @@ const MapRenderer = {
     for (const pl of visiblePlacements) {
       if (pl.hiddenByMask) continue;
       const scr = screenMap.get(pl.key);
-      const annotData = getScreenAnnotationsCached(state.mapId, pl.key, scr);
+      const annotData = MapCache.getAnnotations(state.mapId, pl.key, scr);
       const ox = pl.cellX * 16;
       const oy = pl.cellY * 16;
       const cm = pl.cellMask;
@@ -16629,7 +16631,7 @@ const MapRenderer = {
       : "";
     const modeStr = state.viewMode === "single"
       ? `area${hex2(state.curKey)}${state.centerScroll ? "_center" : ""}`
-      : (state.viewMode === "unfold" ? `unfold_${getVariant().id}` : `full_${getVariant().id}${loopSuffix}`);
+      : (state.viewMode === "unfold" ? `unfold_${MapMeta.getVariant().id}` : `full_${MapMeta.getVariant().id}${loopSuffix}`);
     const outName = `hydlide3_${ver}_map${hex2(state.mapId)}_${modeStr}_${state.timeKey}.png`;
 
     let outCanvas = canvas;
@@ -16867,8 +16869,8 @@ const SidePanelUI = {
   },
 
   updateHeaderDim(geo) {
-    const def = getMapDef();
-    const variant = getVariant();
+    const def = MapMeta.getMapDef();
+    const variant = MapMeta.getVariant();
     const pos = MapGeo.getAreaGridPos(state.curKey, variant);
     const posTxt = pos ? ` (X=${pos.gx}, Y=${pos.gy})` : "";
     const keyName = variant.keyLabels && variant.keyLabels[state.curKey]
@@ -16923,7 +16925,7 @@ const SidePanelUI = {
     if (!target) return;
     const inspectCell = isPlayerInspect ? PlayerCtrl.getActiveEventCell(target) : target;
     let scr = state.renderGeo.screenMap && state.renderGeo.screenMap.get(inspectCell.key);
-    if (!scr) scr = loadScreenWithState(state.mapId, inspectCell.key);
+    if (!scr) scr = MapCache.loadScreen(state.mapId, inspectCell.key);
     scr = BossCtrl.getEffectiveScreen(scr);
 
     const idx = inspectCell.row * 22 + inspectCell.col;
@@ -16953,7 +16955,7 @@ const SidePanelUI = {
     $("ci_attrBadge").innerHTML = attrInfo.badgeHtml;
     setTxt("ci_convNote", attrInfo.convTxt);
 
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     const pos = MapGeo.getAreaGridPos(target.key, variant);
     const posTxt = pos ? ` [X=${pos.gx}, Y=${pos.gy}]` : "";
     const loopTxt = target.isLoop ? " [ループ側]" : "";
@@ -17082,7 +17084,7 @@ const SidePanelUI = {
     }
 
     const isPlayerBody = (!state.hoverCell && state.playerMode !== "none");
-    const annotData = getScreenAnnotationsCached(state.mapId, inspectCell.key, scr);
+    const annotData = MapCache.getAnnotations(state.mapId, inspectCell.key, scr);
     const idx = inspectCell.row * 22 + inspectCell.col;
     const annots = AnnotationResolver.sortByPriority(annotData.byCell.get(idx) || []);
     const hasCellAnnot = (annots.length > 0 || (scr.effAttr[idx] & 0x40) !== 0);
@@ -17268,12 +17270,12 @@ const SidePanelUI = {
 
   renderMapInfo() {
     if (!state.rom) return;
-    const def = getMapDef();
-    const variant = getVariant();
+    const def = MapMeta.getMapDef();
+    const variant = MapMeta.getVariant();
     const loc = MapDataLoader.getScreenLocation(state.rom, state.profile, state.mapId, state.curKey);
     const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
     const gfxInfo = state.tilesetCache.decodeBank(gfxBank);
-    const fixedDay = isFixedDayPaletteMap(state.mapId);
+    const fixedDay = MapMeta.isFixedDayPaletteMap(state.mapId);
     const timeNames = { dawn: "朝 (朝夕共通)", day: "昼", dusk: "夕 (朝夕共通)", night: "夜" };
 
     const setTxt = (id, t) => {
@@ -17287,11 +17289,11 @@ const SidePanelUI = {
     $("mi_floorTxt").textContent = `階数: ${state.floor}`;
     setTxt("mi_name", `${hex2(def.id)}H (${def.id}) ${def.name}` + (def.dark ? " [暗闇]" : ""));
     setTxt("mi_area", `${hex2(state.curKey)}H (${state.curKey})${posTxt}`);
-    const cnt = getValidKeys(variant).length;
+    const cnt = MapMeta.getValidKeys(variant).length;
     const isLoopOn = MapGeo.isFullLoopLayout();
     let originKeyHex = "";
     if (isLoopOn) {
-      const validKeys = getValidKeys(variant);
+      const validKeys = MapMeta.getValidKeys(variant);
       const orig = ((state.loopOrigin % validKeys.length) + validKeys.length) % validKeys.length;
       originKeyHex = hex2(validKeys[orig]);
     }
@@ -17386,7 +17388,7 @@ const SidePanelUI = {
         line.addEventListener("click", () => openSpawnCard(`mid:${e.mid}`));
         wrap.appendChild(line);
       }
-      if (state.mapId === 0x14 && getVariant().id === "boss") {
+      if (state.mapId === 0x14 && MapMeta.getVariant().id === "boss") {
         const bLine = document.createElement("div");
         bLine.className = "enemy-line";
         bLine.title = "クリックで「出現」タブの該当キャラへスクロール";
@@ -17552,8 +17554,8 @@ const AnnotListUI = {
 
   collectMapAnnotTargets(filterFn, pickAnnotFn, includeNpcEvents = false) {
     if (!state.rom) return [];
-    const variant = getVariant();
-    const validKeys = getValidKeys(variant);
+    const variant = MapMeta.getVariant();
+    const validKeys = MapMeta.getValidKeys(variant);
     const geo = (state.renderGeo && state.renderGeo.mode !== "single") ? state.renderGeo : null;
     const targets = [];
     const seen = new Set();
@@ -17569,8 +17571,8 @@ const AnnotListUI = {
     };
 
     for (const key of validKeys) {
-      const scr = (geo && geo.screenMap && geo.screenMap.get(key)) || loadScreenWithState(state.mapId, key);
-      const annotData = getScreenAnnotationsCached(state.mapId, key, scr);
+      const scr = (geo && geo.screenMap && geo.screenMap.get(key)) || MapCache.loadScreen(state.mapId, key);
+      const annotData = MapCache.getAnnotations(state.mapId, key, scr);
       const matchedClusters = annotData.clusters.filter(filterFn);
       const keyTargets = [];
 
@@ -17939,8 +17941,8 @@ const AnnotListUI = {
 
     for (const k of targetKeys) {
       const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(k))
-        || loadScreenWithState(state.mapId, k);
-      const annotData = getScreenAnnotationsCached(state.mapId, k, scr);
+        || MapCache.loadScreen(state.mapId, k);
+      const annotData = MapCache.getAnnotations(state.mapId, k, scr);
       const areaPrefix = isMapScope ? `A=${hex2(k)}H,` : "";
 
       const normalClusters = annotData.clusters.filter(c => c.annot.category !== "hole");
@@ -18260,7 +18262,7 @@ const AnnotListUI = {
   },
 
   hasRandomNpcEntryInMap(mid, timeKey) {
-    const keys = getValidKeys(getVariant());
+    const keys = MapMeta.getValidKeys(MapMeta.getVariant());
     for (const k of keys) {
       const info = EncounterResolver.getScreenNpcs(state.rom, state.profile, state.mapId, k, timeKey, GimmickCtrl.getLoadOpts());
       if (info.random.some(r => r.mid === mid)) return true;
@@ -18301,7 +18303,7 @@ const AnnotListUI = {
     if (matches.length === 0) {
       if (displayChanged) MapNavCtrl.syncAndRender();
       const allWithDefeated = AnnotListUI.findSpawnActorMatches(entry.mid, true);
-      const hasSpawnArea = getValidKeys(getVariant()).some(k => ScreenEntityPlacer.canSpawnEnemies(state.mapId, k));
+      const hasSpawnArea = MapMeta.getValidKeys(MapMeta.getVariant()).some(k => ScreenEntityPlacer.canSpawnEnemies(state.mapId, k));
       let msg;
       if (allWithDefeated.length > 0) {
         msg = `${entry.jp} はすべて消去済みです（Rキー / ↻ で復活できます）`;
@@ -18423,7 +18425,7 @@ const AnnotListUI = {
     MapCache.uiSig.annotRender = renderSig;
     MapCache.uiSig.annotScope = scopeSig;
 
-    const targetKeys = isMapScope ? getValidKeys(getVariant()) : [state.curKey];
+    const targetKeys = isMapScope ? MapMeta.getValidKeys(MapMeta.getVariant()) : [state.curKey];
     const scopeLbl = isMapScope ? `マップ ${hex2(state.mapId)}H` : `エリア ${hex2(state.curKey)}H`;
 
     const { annotItems, npcItems, hasAnyNpcMap, nightClosedCount } = AnnotListUI.collectAnnotListItems(targetKeys, isMapScope, npcTimeKey);
@@ -18478,8 +18480,8 @@ const MapNavCtrl = {
     const isPlayer = !!opts.isPlayer;
     const npcCell = opts.npcCell || evCell;
     const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(evCell.key))
-      || loadScreenWithState(state.mapId, evCell.key);
-    const annotData = getScreenAnnotationsCached(state.mapId, evCell.key, scr);
+      || MapCache.loadScreen(state.mapId, evCell.key);
+    const annotData = MapCache.getAnnotations(state.mapId, evCell.key, scr);
     const idx = evCell.row * 22 + evCell.col;
     const sortedAnnots = AnnotationResolver.sortByPriority(annotData.byCell.get(idx) || []);
 
@@ -18546,7 +18548,7 @@ const MapNavCtrl = {
     probe.style.cssText = "position:fixed; left:-9999px; top:-9999px; visibility:hidden; pointer-events:none; min-width:210px;";
     for (const def of MAP_DEFS) {
       for (const variant of def.variants) {
-        for (const k of getValidKeys(variant)) {
+        for (const k of MapMeta.getValidKeys(variant)) {
           const o = document.createElement("option");
           o.textContent = MapNavCtrl.formatKeyOptionLabel(k, variant);
           probe.appendChild(o);
@@ -18561,10 +18563,10 @@ const MapNavCtrl = {
   },
 
   rebuildKeySelect() {
-    const variant = getVariant();
+    const variant = MapMeta.getVariant();
     const sel = $("selKey");
     sel.innerHTML = "";
-    const valid = getValidKeys(variant);
+    const valid = MapMeta.getValidKeys(variant);
     for (const k of valid) {
       const o = document.createElement("option");
       o.value = k;
@@ -18578,7 +18580,7 @@ const MapNavCtrl = {
   },
 
   syncMapSelectUI() {
-    const idx = getMapListIndex();
+    const idx = MapMeta.getMapListIndex();
     const canStep = MAP_LIST_ENTRIES.length > 1;
     $("selMap").value = String(idx);
     $("btnMapPrev").disabled = !canStep;
@@ -18611,7 +18613,7 @@ const MapNavCtrl = {
   },
 
   setMapVariant(idx) {
-    const def = getMapDef();
+    const def = MapMeta.getMapDef();
     if (!def || def.variants.length <= 1) return false;
     const nextIdx = ((idx % def.variants.length) + def.variants.length) % def.variants.length;
     if (state.variantIdx === nextIdx) return false;
@@ -18623,11 +18625,11 @@ const MapNavCtrl = {
     if (def.id === 0x00) {
       if (nextIdx === 1 && prevKey === 0x3E) state.curKey = 0x3F;
       else if (nextIdx === 0 && prevKey === 0x3F) state.curKey = 0x3E;
-    } else if (isOddEvenTowerMap(def)) {
+    } else if (MapMeta.isOddEvenTowerMap(def)) {
       if (nextIdx === 1) state.curKey = 0x00;
       else if (nextIdx === 2) state.curKey = 0x01;
     }
-    const valid = getValidKeys(getVariant());
+    const valid = MapMeta.getValidKeys(MapMeta.getVariant());
     const areaChanged = !(def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) &&
       (!valid.includes(state.curKey) || !state.selectedCell || !valid.includes(state.selectedCell.key));
     if (def.id === 0x00 && state.selectedCell && state.selectedCell.key === prevKey) {
@@ -18635,13 +18637,13 @@ const MapNavCtrl = {
       delete state.selectedCell.gx;
       delete state.selectedCell.gy;
     } else if (areaChanged) {
-      const stPos = getMapStartPosition(def.id, state.variantIdx);
+      const stPos = MapMeta.getMapStartPosition(def.id, state.variantIdx);
       state.curKey = stPos.key;
       state.selectedCell = { key: stPos.key, col: stPos.col, row: stPos.row };
     }
-    if (isOddEvenTowerMap(def)) {
+    if (MapMeta.isOddEvenTowerMap(def)) {
       const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
-      state.floor = normalizeTowerFloor(def, curK, state.floor);
+      state.floor = MapMeta.normalizeTowerFloor(def, curK, state.floor);
     }
     ViewportCtrl.cancelScrollAnim();
     ViewportCtrl.cancelGlide();
@@ -18676,9 +18678,9 @@ const MapNavCtrl = {
   },
 
   cycleMapVariant(dir = 1) {
-    const def = getMapDef();
+    const def = MapMeta.getMapDef();
     if (!def || def.variants.length <= 1 || def.id === 0x00) return false;
-    if (isOddEvenTowerMap(def)) {
+    if (MapMeta.isOddEvenTowerMap(def)) {
       if (state.variantIdx !== 0) return MapNavCtrl.setMapVariant(0);
       const k = state.selectedCell ? state.selectedCell.key : state.curKey;
       return MapNavCtrl.setMapVariant(k === 0x01 ? 2 : 1);
@@ -18703,7 +18705,7 @@ const MapNavCtrl = {
   },
 
   rebuildSpecialBar() {
-    const def = getMapDef();
+    const def = MapMeta.getMapDef();
     const bar = $("specialBar");
     const box = $("specialControls");
     box.innerHTML = "";
@@ -18733,7 +18735,7 @@ const MapNavCtrl = {
     if (hasVariants) {
       const seg = document.createElement("div");
       seg.className = "seg";
-      if (isOddEvenTowerMap(def)) {
+      if (MapMeta.isOddEvenTowerMap(def)) {
         const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
         const isSingle = (state.variantIdx !== 0);
         const bBoth = document.createElement("button");
@@ -18831,10 +18833,10 @@ const MapNavCtrl = {
   },
 
   syncSpecialBarActive() {
-    const def = getMapDef();
-    if (isOddEvenTowerMap(def)) {
+    const def = MapMeta.getMapDef();
+    if (MapMeta.isOddEvenTowerMap(def)) {
       const curK = state.selectedCell ? state.selectedCell.key : state.curKey;
-      state.floor = normalizeTowerFloor(def, curK, state.floor);
+      state.floor = MapMeta.normalizeTowerFloor(def, curK, state.floor);
       const isSingle = (state.variantIdx !== 0);
       const bBoth = document.querySelector('#specialControls button[data-tower-mode="both"]');
       const bSingle = document.querySelector('#specialControls button[data-tower-mode="single"]');
@@ -18944,8 +18946,8 @@ const MapNavCtrl = {
     }
 
     if (isFullLoopMove) {
-      const variant = getVariant();
-      const totalCount = getValidKeys(variant).length;
+      const variant = MapMeta.getVariant();
+      const totalCount = MapMeta.getValidKeys(variant).length;
       const delta = (dx !== 0) ? dx : (dy * variant.cols);
       state.loopOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
     }
@@ -19009,7 +19011,7 @@ const MapNavCtrl = {
       // 画面単位表示で端を超えた場合は隣接エリアへシームレス移動
       const nextKey = MapGeo.getAdjacentKey(dx, dy);
       if (nextKey === null) return;
-      const overlap = getVariant().overlap || 0;
+      const overlap = MapMeta.getVariant().overlap || 0;
       let newCol = baseSel.col;
       let newRow = baseSel.row;
       if (nc < 0) newCol = 21 - overlap;
@@ -19046,8 +19048,8 @@ const MapNavCtrl = {
     if (!hit) {
       // 全体RAWのループON時（中央無限スクロール時は常に中央枠に居続けるため1画面スクロールは使わない）
       if (geo.mode === "full" && geo.isLoopMode && !MapGeo.useInfiniteLoopBufferInCenter()) {
-        const variant = getVariant();
-        const totalCount = getValidKeys(variant).length;
+        const variant = MapMeta.getVariant();
+        const totalCount = MapMeta.getValidKeys(variant).length;
         const delta = (dx !== 0) ? dx : (dy * variant.cols);
         const prevGeo = geo;
         state.loopOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
@@ -19157,15 +19159,15 @@ const MapNavCtrl = {
     const isKeepPos = !!(jump.keepPosIfSameArea !== undefined && state.selectedCell && state.selectedCell.key === jump.keepPosIfSameArea);
     const land = AnnotationResolver.resolveJumpLanding(state.rom, state.profile, state.tilesetCache, jump, state.selectedCell);
     if (!land) return;
-    const def = getMapDef(land.mapId);
+    const def = MapMeta.getMapDef(land.mapId);
     let nextVariantIdx = land.variantIdx;
     let nextFloor = land.floor;
-    if (isOddEvenTowerMap(def) && land.mapId === state.mapId) {
+    if (MapMeta.isOddEvenTowerMap(def) && land.mapId === state.mapId) {
       if (nextVariantIdx === undefined && state.variantIdx !== 0) {
         nextVariantIdx = (land.key === 0x01) ? 2 : 1;
       }
       if (nextFloor === undefined && state.curKey !== land.key) {
-        nextFloor = normalizeTowerFloor(def, land.key, state.floor);
+        nextFloor = MapMeta.normalizeTowerFloor(def, land.key, state.floor);
       }
     }
     if (jump.dir && !isKeepPos) state.playerDir = jump.dir;
@@ -19185,7 +19187,7 @@ const MapNavCtrl = {
       SidePanelUI.renderCellInfo();
     }
     if (!isKeepPos && (state.viewMode !== "single" || MapGeo.isSingleCenterWindowMode())) ViewportCtrl.scrollToSelectedScreen();
-    const destDef = getMapDef(land.mapId);
+    const destDef = MapMeta.getMapDef(land.mapId);
     if (jump.toastSysId !== undefined && state.msgCatalog) {
       UiToast.show(state.msgCatalog.getSysText(jump.toastSysId), "sys-warn", TIMER.toastEventMs);
     }
@@ -19204,7 +19206,7 @@ const MapNavCtrl = {
       floor: prev.floor
     });
     if (state.viewMode !== "single" || MapGeo.isSingleCenterWindowMode()) ViewportCtrl.scrollToSelectedScreen();
-    const prevDef = getMapDef(prev.mapId);
+    const prevDef = MapMeta.getMapDef(prev.mapId);
     setStatus(`ジャンプ元へ戻りました: ${hex2(prev.mapId)}H ${prevDef.name} / エリア ${hex2(prev.key)}H`, "ok");
   },
 
@@ -19263,10 +19265,10 @@ const MapNavCtrl = {
 
   goCurrentMapStart() {
     if (!state.rom) return;
-    const stPos = getMapStartPosition(state.mapId, state.variantIdx);
+    const stPos = MapMeta.getMapStartPosition(state.mapId, state.variantIdx);
     if (!stPos) return;
     MapNavCtrl.focusCellOnMap(stPos.key, stPos.col, stPos.row, null, { clearOverlapEnemies: true });
-    const def = getMapDef();
+    const def = MapMeta.getMapDef();
     setStatus(`現在マップの初期位置へ移動しました: ${hex2(def.id)}H ${def.name} / エリア ${hex2(stPos.key)}H (X=${stPos.col + 3}, Y=${stPos.row + 3})`, "ok");
   },
 
@@ -19331,15 +19333,15 @@ const MapNavCtrl = {
       isSameMap && MapNavCtrl.shouldKeepGroundPalaceScroll(nextMapId) &&
       opts.keepScrollPos !== false && opts.variantIdx !== undefined
     );
-    const def = getMapDef();
+    const def = MapMeta.getMapDef();
     const prevVariantIdx = state.variantIdx;
     state.variantIdx = opts.variantIdx ?? 0;
     if (!keepScrollPos) state.loopOrigin = 0;
-    const valid = getValidKeys(getVariant());
-    const stPos = getMapStartPosition(state.mapId, state.variantIdx, opts.key ?? null);
+    const valid = MapMeta.getValidKeys(MapMeta.getVariant());
+    const stPos = MapMeta.getMapStartPosition(state.mapId, state.variantIdx, opts.key ?? null);
     state.curKey = (opts.key !== undefined && valid.includes(opts.key)) ? opts.key : stPos.key;
     const baseFloor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
-    state.floor = (opts.floor === undefined) ? normalizeTowerFloor(def, state.curKey, baseFloor) : baseFloor;
+    state.floor = (opts.floor === undefined) ? MapMeta.normalizeTowerFloor(def, state.curKey, baseFloor) : baseFloor;
     MapGeo.centerLoopOriginOnKey(state.curKey);
     state.selectedCell = {
       key: state.curKey,
@@ -19662,6 +19664,32 @@ const MapNavCtrl = {
     if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
   },
 
+  setMsx1PalMode(nextMode) {
+    state.msx1PalMode = nextMode;
+    if (state.tilesetCache) state.tilesetCache.setMsx1PaletteMode(state.msx1PalMode);
+    MapNavCtrl.syncAndRender();
+  },
+
+  setRegionMaskMode(nextMode) {
+    state.regionMaskMode = nextMode;
+    MapNavCtrl.syncAndRender();
+  },
+
+  setSightMode(nextMode) {
+    state.sightMode = nextMode;
+    MapNavCtrl.syncControls();
+    if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
+  },
+
+  clearChipHighlights() {
+    if (state.pinnedChips.size === 0 && state.dragHighlightChip === null) return false;
+    state.pinnedChips.clear();
+    state.dragHighlightChip = null;
+    if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
+    SidePanelUI.renderPaletteAndTileset();
+    return true;
+  },
+
   toggleOverlaySpec(spec) {
     if (!spec) return;
     state[spec.prop] = !state[spec.prop];
@@ -19697,7 +19725,7 @@ const MapNavCtrl = {
       WorldSim.isWorldNightLeavingActive() ||
       state.defeatedActors.size > 0 || state.dyingActors.size > 0 ||
       ScreenEntityPlacer.canRerollMap(
-        state.rom, state.profile, state.mapId, getVariant(),
+        state.rom, state.profile, state.mapId, MapMeta.getVariant(),
         SimCtrl.getEffectiveNpcTimeKey(), state.npcMode, state.ovEnemy, GimmickCtrl.getLoadOpts(), state.actionMode
       )
     ));
@@ -20038,7 +20066,7 @@ const PlayerCtrl = {
     const dispR = (col + 1 < 22) ? scr.effDisp[fIdx + 1] : dispL;
     if (this._isPartialFallHole(mapId, key, dispL, dispR)) return false;
 
-    const annotData = getScreenAnnotationsCached(mapId, key, scr);
+    const annotData = MapCache.getAnnotations(mapId, key, scr);
     const list = annotData.byCell.get(fIdx) || [];
     if (list.length === 0) {
       if (((mapId === 0x11 && key !== 0x00 && dispL !== 0x4D) || (mapId === 0x13 && dispL !== 0x6E)) && dispR === 0x1E) {
@@ -20067,7 +20095,7 @@ const PlayerCtrl = {
 
     if (geo.mode === "single") {
       if (nc >= 0 && nc <= 20 && nr >= 0 && nr <= 20) {
-        const baseScr = (geo.screenMap && geo.screenMap.get(state.curKey)) || loadScreenWithState(state.mapId, state.curKey);
+        const baseScr = (geo.screenMap && geo.screenMap.get(state.curKey)) || MapCache.loadScreen(state.mapId, state.curKey);
         return { kind: "same", pl: curPl, key: state.curKey, scr: BossCtrl.getEffectiveScreen(baseScr), col: nc, row: nr };
       }
       const nextKey = MapGeo.getAdjacentKey(dx, dy);
@@ -20078,14 +20106,14 @@ const PlayerCtrl = {
       else if (nc > 20) newCol = 0;
       if (nr < 0) newRow = 20;
       else if (nr > 20) newRow = 0;
-      const nextScr = loadScreenWithState(state.mapId, nextKey);
+      const nextScr = MapCache.loadScreen(state.mapId, nextKey);
       return { kind: "single_scroll", nextKey, scr: nextScr, col: newCol, row: newRow, dx, dy };
     }
 
     // ゲームマップ / 全体RAW
     // 非表示エリア(hiddenByMask)へは当たり判定OFF・壁抜け時を含め進入不可（現在エリア内の壁すり抜け・接続済み隣接エリア移動は可）
     if (nc >= 0 && nc <= 20 && nr >= 0 && nr <= 20) {
-      const baseScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key);
+      const baseScr = (geo.screenMap && geo.screenMap.get(curPl.key)) || MapCache.loadScreen(state.mapId, curPl.key);
       const scr = BossCtrl.getEffectiveScreen(baseScr);
       const cm = curPl.cellMask;
       if (!cm || (cm[(nr + 1) * 22 + nc] || cm[(nr + 1) * 22 + nc + 1])) {
@@ -20110,7 +20138,7 @@ const PlayerCtrl = {
     if (nextPl) {
       const lc = gc - nextPl.cellX;
       const lr = gr - nextPl.cellY;
-      const nextScr = (geo.screenMap && geo.screenMap.get(nextPl.key)) || loadScreenWithState(state.mapId, nextPl.key);
+      const nextScr = (geo.screenMap && geo.screenMap.get(nextPl.key)) || MapCache.loadScreen(state.mapId, nextPl.key);
       return { kind: "cross_pl", pl: nextPl, key: nextPl.key, scr: nextScr, col: lc, row: lr };
     }
 
@@ -20125,7 +20153,7 @@ const PlayerCtrl = {
         else if (dx < 0) lc = 20;
         if (dy > 0) lr = 0;
         else if (dy < 0) lr = 20;
-        const nextScr = (geo.screenMap && geo.screenMap.get(adjPl.key)) || loadScreenWithState(state.mapId, adjPl.key);
+        const nextScr = (geo.screenMap && geo.screenMap.get(adjPl.key)) || MapCache.loadScreen(state.mapId, adjPl.key);
         return { kind: "cross_pl", pl: adjPl, key: adjPl.key, scr: nextScr, col: lc, row: lr };
       }
     }
@@ -20139,11 +20167,11 @@ const PlayerCtrl = {
 
     // 全体RAWのループON時（中央無限スクロール時は1画面スクロールを使わない）
     if (geo.mode === "full" && geo.isLoopMode && !MapGeo.useInfiniteLoopBufferInCenter()) {
-      const variant = getVariant();
-      const totalCount = getValidKeys(variant).length;
+      const variant = MapMeta.getVariant();
+      const totalCount = MapMeta.getValidKeys(variant).length;
       const delta = (dx !== 0) ? dx : (dy * variant.cols);
       const nextOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
-      const validKeys = getValidKeys(variant);
+      const validKeys = MapMeta.getValidKeys(variant);
       const seq = curPl.gy * geo.cols + curPl.gx;
       const nextKey = validKeys[(nextOrigin + seq) % totalCount];
       const ov = variant.overlap || 0;
@@ -20153,7 +20181,7 @@ const PlayerCtrl = {
       else if (dx > 0) newCol = (ov === 2) ? 1 : 0;
       if (dy < 0) newRow = (ov === 2) ? 19 : 20;
       else if (dy > 0) newRow = (ov === 2) ? 1 : 0;
-      const nextScr = loadScreenWithState(state.mapId, nextKey);
+      const nextScr = MapCache.loadScreen(state.mapId, nextKey);
       return { kind: "full_loop_scroll", nextOrigin, nextKey, scr: nextScr, col: newCol, row: newRow, gx: curPl.gx, gy: curPl.gy, dx, dy };
     }
 
@@ -20175,7 +20203,7 @@ const PlayerCtrl = {
     const curPl = MapGeo.findActivePlacement(geo, baseSel);
     if (!curPl) return false;
 
-    const curScr = BossCtrl.getEffectiveScreen((geo.screenMap && geo.screenMap.get(curPl.key)) || loadScreenWithState(state.mapId, curPl.key));
+    const curScr = BossCtrl.getEffectiveScreen((geo.screenMap && geo.screenMap.get(curPl.key)) || MapCache.loadScreen(state.mapId, curPl.key));
     const curOv = useCollision
       ? this.getOverlapState(geo, curPl, curPl.key, curScr, baseCol, baseRow)
       : null;
@@ -20704,7 +20732,7 @@ const BossCtrl = {
   flashUntil: 0,
 
   getKind(mapId = state.mapId, vIdx = state.variantIdx) {
-    if (mapId === 0x14 && getVariant(mapId, vIdx).id === "boss") return "dragon";
+    if (mapId === 0x14 && MapMeta.getVariant(mapId, vIdx).id === "boss") return "dragon";
     if (mapId === 0x21) return "gaizack";
     return null;
   },
@@ -20799,7 +20827,7 @@ const BossCtrl = {
     if (!forceReset && this.data && this.data.sig === sig) return this.data;
 
     const key = (kind === "dragon") ? 0x0C : 0x00;
-    const scr = loadScreenWithState(state.mapId, key);
+    const scr = MapCache.loadScreen(state.mapId, key);
     const d = {
       sig,
       kind,
@@ -21102,7 +21130,7 @@ const BossCtrl = {
   },
 
   _rebuildDragonBoard(d, eraseAll = false) {
-    const baseScr = loadScreenWithState(state.mapId, d.key);
+    const baseScr = MapCache.loadScreen(state.mapId, d.key);
     d.disp.set(baseScr.effDisp);
     d.attr.set(baseScr.effAttr);
     d.hitBits.fill(0);
@@ -21332,7 +21360,7 @@ const SimCtrl = {
   },
 
   clearEnemiesOnGravePush() {
-    const scr = loadScreenWithState(0x00, 0x12);
+    const scr = MapCache.loadScreen(0x00, 0x12);
     for (let i = 0; i < 484; i++) {
       if (scr.attr[i] !== 0x40 || scr.disp[i] !== 0x49) continue;
       const c = i % 22, r = Math.floor(i / 22);
@@ -21406,7 +21434,7 @@ const SimCtrl = {
     }
     const hasSingleEmpty = SingleSim.isActive() && SingleSim.slots.some(s => !s.active && s.kind !== "empty");
     const can = hasSingleEmpty || SimCtrl.hasPendingSingleNpcTimeChange() || WorldSim.isWorldNightLeavingActive() || state.defeatedActors.size > 0 || state.dyingActors.size > 0 || ScreenEntityPlacer.canRerollMap(
-      state.rom, state.profile, state.mapId, getVariant(),
+      state.rom, state.profile, state.mapId, MapMeta.getVariant(),
       SimCtrl.getEffectiveNpcTimeKey(), state.npcMode, state.ovEnemy, GimmickCtrl.getLoadOpts(), state.actionMode
     );
     if (!can) return;
@@ -21702,7 +21730,7 @@ const OVERLAY_SPECS = Object.freeze([
 ]);
 
 /* ============================================================================
- * 8. テーマ・ステータス・PNG出力・ROM読込
+ * 8. テーマ・ステータス・ROM読込
  * ============================================================================ */
 
 function applyTheme(t) {
@@ -21762,6 +21790,38 @@ function setStatus(text, type = "") {
   el.className = "msg" + (type ? (" " + type) : "");
 }
 
+function buildRomCatalogs(bytes, profile) {
+  state.rom = bytes;
+  state.profile = profile;
+  state.tilesetCache = new TilesetCache(bytes, profile, state.msx1PalMode);
+  state.msgCatalog = MessageRomResolver.buildCatalog(bytes, profile);
+  state.gameData = GameDataRomResolver.buildCatalog(bytes, profile, state.msgCatalog);
+  EncounterResolver.setContext({
+    msgCatalog: state.msgCatalog,
+    npcEventMapBase: state.gameData.npcEventMapBase,
+    specialEvents: MAP_GAME_META.npcSpecialEvents,
+    npcShortTags: MAP_GAME_META.npcShortTags,
+    noSpawnMaps: MAP_GAME_META.noSpawnMaps,
+    mapSectionLabels: MAP_GAME_META.mapSectionLabels
+  });
+  state.spriteCache = new SpriteCache(bytes, profile);
+  const { monsters, spriteUsage } = EncounterResolver.buildSpriteUsageReverseMap(bytes, profile);
+  state.spriteCatalog = SpriteRomResolver.buildCatalog(bytes, profile, {
+    monsters,
+    spriteUsage,
+    weaponNames: state.gameData.itemNamesJp.slice(0, HYD3_GFX_DB.weaponCount),
+    weaponSpecs: state.gameData.weapons,
+    bossBullets: MAP_GAME_META.bossBullets
+  });
+  const selPWpn = $("selPlayerWeapon");
+  if (selPWpn && state.gameData) {
+    for (let i = 1; i <= 14; i++) {
+      const opt = selPWpn.querySelector(`option[value="${i}"]`);
+      if (opt) opt.textContent = `${i}: ${state.gameData.getItemName(i - 1)}`;
+    }
+  }
+}
+
 function openRomFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
@@ -21794,35 +21854,7 @@ function openRomFile(file) {
         state.playerRapidNextAt = 0;
       }
       MapCache.clear("all", { keepPersist: wasLoaded });
-      state.rom = bytes;
-      state.profile = profile;
-      state.tilesetCache = new TilesetCache(bytes, profile, state.msx1PalMode);
-      state.msgCatalog = MessageRomResolver.buildCatalog(bytes, profile);
-      state.gameData = GameDataRomResolver.buildCatalog(bytes, profile, state.msgCatalog);
-      EncounterResolver.setContext({
-        msgCatalog: state.msgCatalog,
-        npcEventMapBase: state.gameData.npcEventMapBase,
-        specialEvents: MAP_GAME_META.npcSpecialEvents,
-        npcShortTags: MAP_GAME_META.npcShortTags,
-        noSpawnMaps: MAP_GAME_META.noSpawnMaps,
-        mapSectionLabels: MAP_GAME_META.mapSectionLabels
-      });
-      state.spriteCache = new SpriteCache(bytes, profile);
-      const { monsters, spriteUsage } = EncounterResolver.buildSpriteUsageReverseMap(bytes, profile);
-      state.spriteCatalog = SpriteRomResolver.buildCatalog(bytes, profile, {
-        monsters,
-        spriteUsage,
-        weaponNames: state.gameData.itemNamesJp.slice(0, HYD3_GFX_DB.weaponCount),
-        weaponSpecs: state.gameData.weapons,
-        bossBullets: MAP_GAME_META.bossBullets
-      });
-      const selPWpn = $("selPlayerWeapon");
-      if (selPWpn && state.gameData) {
-        for (let i = 1; i <= 14; i++) {
-          const opt = selPWpn.querySelector(`option[value="${i}"]`);
-          if (opt) opt.textContent = `${i}: ${state.gameData.getItemName(i - 1)}`;
-        }
-      }
+      buildRomCatalogs(bytes, profile);
       state.tilesetCols = 0;
       state.pinnedChips.clear();
       state.dragHighlightChip = null;
@@ -21913,7 +21945,7 @@ function initUI() {
   bindToolbarControls();
   bindPlayerBarControls();
   bindMsgWindowControls();
-  bindMapCanvasDragInput();
+  MapDragCtrl.bind();
   bindMapMiddleScrollInput();
   bindMapRightPanInput();
   bindMapWheelZoomInput();
@@ -21939,8 +21971,8 @@ function bindToolbarControls() {
     MapNavCtrl.selectMapListIndex(Number(e.target.value));
     e.target.blur();
   });
-  $("btnMapPrev").addEventListener("click", () => MapNavCtrl.selectMapListIndex(getMapListIndex() - 1));
-  $("btnMapNext").addEventListener("click", () => MapNavCtrl.selectMapListIndex(getMapListIndex() + 1));
+  $("btnMapPrev").addEventListener("click", () => MapNavCtrl.selectMapListIndex(MapMeta.getMapListIndex() - 1));
+  $("btnMapNext").addEventListener("click", () => MapNavCtrl.selectMapListIndex(MapMeta.getMapListIndex() + 1));
 
   $("btnModeSingle").addEventListener("click", () => MapNavCtrl.switchToSingleMode());
   $("btnModeFull").addEventListener("click", () => MapNavCtrl.switchToMultiMode("full"));
@@ -22020,20 +22052,15 @@ function bindToolbarControls() {
     ViewportCtrl.scheduleScrollRedraw();
   });
   $("selMsx1Pal").addEventListener("change", e => {
-    state.msx1PalMode = e.target.value;
-    if (state.tilesetCache) state.tilesetCache.setMsx1PaletteMode(state.msx1PalMode);
-    MapNavCtrl.syncAndRender();
+    MapNavCtrl.setMsx1PalMode(e.target.value);
     e.target.blur();
   });
   $("selRegionMask").addEventListener("change", e => {
-    state.regionMaskMode = e.target.value;
-    MapNavCtrl.syncAndRender();
+    MapNavCtrl.setRegionMaskMode(e.target.value);
     e.target.blur();
   });
   $("selSight").addEventListener("change", e => {
-    state.sightMode = Number(e.target.value);
-    MapNavCtrl.syncControls();
-    if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
+    MapNavCtrl.setSightMode(Number(e.target.value));
     e.target.blur();
   });
   $("btnSightHideSpr").addEventListener("click", e => {
@@ -22356,7 +22383,7 @@ const MapDragCtrl = {
         SimCtrl.sync();
       }
       const scr = (state.renderGeo && state.renderGeo.screenMap && state.renderGeo.screenMap.get(targetCell.key))
-        || loadScreenWithState(state.mapId, targetCell.key);
+        || MapCache.loadScreen(state.mapId, targetCell.key);
       const ov = PlayerCtrl.getOverlapState(state.renderGeo, nextPl, targetCell.key, scr, targetCell.col, targetCell.row);
       if (ov.actors.length > 0) {
         const a = ov.actors[0].actor;
@@ -22512,7 +22539,7 @@ const MapDragCtrl = {
     if (!shouldWarp && rawHit) {
       const hitPl = MapGeo.findPlacementForCell(geo, rawHit);
       if (hitPl && hitPl !== curPl && hitPl.key !== warpRes.key) {
-        const hScr = (geo.screenMap && geo.screenMap.get(rawHit.key)) || loadScreenWithState(state.mapId, rawHit.key);
+        const hScr = (geo.screenMap && geo.screenMap.get(rawHit.key)) || MapCache.loadScreen(state.mapId, rawHit.key);
         if ((hScr.effAttr[rawHit.row * 22 + rawHit.col] & 0x20) !== 0) shouldWarp = true;
       }
     }
@@ -22724,10 +22751,6 @@ const MapDragCtrl = {
     mapCanvas.addEventListener("dblclick", e => this.onDblClick(e));
   }
 };
-
-function bindMapCanvasDragInput() {
-  MapDragCtrl.bind();
-}
 
 // 中ボタン（スクロールボタン）操作：短押しで表示モード切替 / ドラッグ・長押しで速度指定スクロール
 function bindMapMiddleScrollInput() {
@@ -23141,12 +23164,7 @@ function bindTilesetInput() {
 
 // 強調解除・注釈NPCパネル・リサイズ配線
 function bindAnnotAndResizeControls() {
-  $("btnClearHl").addEventListener("click", () => {
-    state.pinnedChips.clear();
-    state.dragHighlightChip = null;
-    if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
-    SidePanelUI.renderPaletteAndTileset();
-  });
+  $("btnClearHl").addEventListener("click", () => MapNavCtrl.clearChipHighlights());
   $("btnEventPrev").addEventListener("click", e => {
     e.currentTarget.blur();
     AnnotListUI.cycleEventTarget(-1);
@@ -23226,18 +23244,13 @@ function bindKeyboardInput() {
       }
       const order = ["tms9918", "v9938", "pal_repro"];
       const step = e.shiftKey ? -1 : 1;
-      state.msx1PalMode = order[(order.indexOf(state.msx1PalMode) + step + order.length) % order.length];
-      if (state.tilesetCache) state.tilesetCache.setMsx1PaletteMode(state.msx1PalMode);
-      MapNavCtrl.syncAndRender();
+      MapNavCtrl.setMsx1PalMode(order[(order.indexOf(state.msx1PalMode) + step + order.length) % order.length]);
       const palLbl = (MSX1_PALETTE_PROFILES[state.msx1PalMode] && MSX1_PALETTE_PROFILES[state.msx1PalMode].label) || state.msx1PalMode;
       setStatus(`MSX1パレットを切り替えました: ${palLbl}`, "ok");
     },
     f: e => { if (!e.repeat) MapNavCtrl.setCanvasZoom(state.zoom === "fit" ? "fit-w" : "fit"); },
     v: e => {
-      if (e.repeat) return;
-      state.sightMode = (state.sightMode + (e.shiftKey ? -1 : 1) + 4) % 4;
-      MapNavCtrl.syncControls();
-      if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
+      if (!e.repeat) MapNavCtrl.setSightMode((state.sightMode + (e.shiftKey ? -1 : 1) + 4) % 4);
     },
     h: e => { if (!e.repeat) MapNavCtrl.toggleSightHideSprites(); },
     q: e => {
@@ -23248,8 +23261,7 @@ function bindKeyboardInput() {
       }
       const order = ["none", "dungeon", "all"];
       const step = e.shiftKey ? -1 : 1;
-      state.regionMaskMode = order[(order.indexOf(state.regionMaskMode) + step + order.length) % order.length];
-      MapNavCtrl.syncAndRender();
+      MapNavCtrl.setRegionMaskMode(order[(order.indexOf(state.regionMaskMode) + step + order.length) % order.length]);
     },
     x: e => {
       if (state.playerMode === "none") return false;
@@ -23287,6 +23299,21 @@ function bindKeyboardInput() {
     }
   };
 
+  const runInteractAction = (includeAreaWideJump, shopAndNpcOnly = false, actionIndex = 0) => {
+    const evCell = PlayerCtrl.getActiveEventCell(state.selectedCell);
+    const isPlayer = (state.playerMode !== "none");
+    return MapNavCtrl.runCellInteraction(evCell, {
+      npcCell: state.selectedCell,
+      isPlayer,
+      includeFront: isPlayer,
+      allowAdjacentNpc: isPlayer,
+      includeAreaWideJump,
+      shopAndNpcOnly,
+      actionIndex,
+      boundaryBeforeMsg: true
+    });
+  };
+
   document.addEventListener("keydown", e => {
     if (!state.rom) return;
     if (GameMsgWindow.isOpen()) {
@@ -23317,12 +23344,12 @@ function bindKeyboardInput() {
 
     if ((e.key === "PageUp" && !e.shiftKey) || e.key === "," || e.key === "<") {
       e.preventDefault();
-      MapNavCtrl.selectMapListIndex(getMapListIndex() - 1);
+      MapNavCtrl.selectMapListIndex(MapMeta.getMapListIndex() - 1);
       return;
     }
     if ((e.key === "PageDown" && !e.shiftKey) || e.key === "." || e.key === ">") {
       e.preventDefault();
-      MapNavCtrl.selectMapListIndex(getMapListIndex() + 1);
+      MapNavCtrl.selectMapListIndex(MapMeta.getMapListIndex() + 1);
       return;
     }
     const ovSpec = !e.shiftKey ? OVERLAY_SPECS.find(o => o.key === e.key) : null;
@@ -23339,32 +23366,11 @@ function bindKeyboardInput() {
     }
 
     if (e.key === "Escape") {
-      if (state.pinnedChips.size > 0 || state.dragHighlightChip !== null) {
-        e.preventDefault();
-        state.pinnedChips.clear();
-        state.dragHighlightChip = null;
-        if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
-        SidePanelUI.renderPaletteAndTileset();
-      }
+      if (MapNavCtrl.clearChipHighlights()) e.preventDefault();
       return;
     }
     if (e.key === "Home" && !e.shiftKey) { e.preventDefault(); MapNavCtrl.goCurrentMapStart(); return; }
     if (e.key === "End") { e.preventDefault(); AnnotListUI.cycleWarpTarget(e.shiftKey ? -1 : 1); return; }
-
-    const runInteractAction = (includeAreaWideJump, shopAndNpcOnly = false, actionIndex = 0) => {
-      const evCell = PlayerCtrl.getActiveEventCell(state.selectedCell);
-      const isPlayer = (state.playerMode !== "none");
-      return MapNavCtrl.runCellInteraction(evCell, {
-        npcCell: state.selectedCell,
-        isPlayer,
-        includeFront: isPlayer,
-        allowAdjacentNpc: isPlayer,
-        includeAreaWideJump,
-        shopAndNpcOnly,
-        actionIndex,
-        boundaryBeforeMsg: true
-      });
-    };
 
     if ((e.key === " " || e.code === "Space") && !e.shiftKey) {
       if (tag === "BUTTON" || tag === "A") return;
