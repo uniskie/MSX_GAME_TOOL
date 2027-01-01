@@ -1351,7 +1351,7 @@
         </div>
 
         <div class="ctrl-grp">
-          <span class="ctrl-lbl" title="暗い洞窟（14H–16H）の実機可視範囲テーブルを、選択セルをプレイヤー位置としてプレビューします（V / Shift+V キー）">可視範囲</span>
+          <span class="ctrl-lbl" title="暗い洞窟（14H–16H）の実機可視範囲（MSX1: セル単位 / MSX2: 円形マスク）を、選択セルをプレイヤー位置としてプレビューします（V / Shift+V キー）">可視範囲</span>
           <select id="selSight" title="可視範囲を切り替え（V / Shift+V キー）">
             <option value="0">なし (全表示)</option>
             <option value="1">1: スーパーオイル</option>
@@ -6116,6 +6116,12 @@ const MapDataLoader = {
     return { mapId, key, loc, raw, disp, attr, effDisp, effAttr, dynKind };
   },
 
+  MSX2_SIGHT_CIRCLE_TABLES: Object.freeze({
+    1: { coordOff: 0x06C1, maskOff: 0x0501, count: 28 },
+    2: { coordOff: 0x06F9, maskOff: 0x05E1, count: 20 },
+    3: { coordOff: 0x0721, maskOff: 0x0681, count: 8 }
+  }),
+
   // 暗い洞窟の可視範囲テーブルをプレイヤー左上基準の相対スパン配列として取得
   getSightSpans(rom, profile, sightMode) {
     if (!sightMode || !profile.sightTables[sightMode]) return null;
@@ -6126,31 +6132,25 @@ const MapDataLoader = {
       if (b === 0xFF) continue;
       const leftOffset = b;
       const width = rom[p++];
-      spans.push({ dy: 6 - D, dxStart: leftOffset - 4, width });
+      spans.push({ dy: 6 - D, gridY: 10 - D, gridX: leftOffset, dxStart: leftOffset - 4, width });
     }
     return spans;
   },
 
-  // 暗い洞窟の可視範囲 (22×22 セルに対する 0/1 マスク)
-  buildSightMask(rom, profile, sightMode, playerX, playerY) {
-    if (!sightMode || !profile.sightTables[sightMode]) return null;
-    const mask = new Uint8Array(484);
-    let p = profile.sightTables[sightMode];
-    for (let D = 10; D >= 1; D--) {
-      const b = rom[p++];
-      if (b === 0xFF) continue;
-      const leftOffset = b;
-      const width = rom[p++];
-      const row = playerY - D + 3;
-      const colStart = (playerX + leftOffset - 7) & 0xFF;
-      if (row >= 0 && row < 22) {
-        for (let k = 0; k < width; k++) {
-          const col = (colStart + k) & 0xFF;
-          if (col >= 0 && col < 22) mask[row * 22 + col] = 1;
-        }
-      }
+  // MSX2版 暗い洞窟の円形スポット用 8×8 マスク表（バンク8 8501H–8730H）を取得
+  getSightCircleMasks(rom, profile, sightMode) {
+    if (!sightMode || !profile || profile.version !== "MSX2") return null;
+    const spec = this.MSX2_SIGHT_CIRCLE_TABLES[sightMode];
+    if (!spec) return null;
+    const base = profile.bank8Offset;
+    const map = new Map();
+    for (let i = 0; i < spec.count; i++) {
+      const dy = rom[base + spec.coordOff + i * 2];
+      const dx = rom[base + spec.coordOff + i * 2 + 1];
+      const mOff = base + spec.maskOff + i * 8;
+      map.set((dy << 4) | dx, rom.subarray(mOff, mOff + 8));
     }
-    return mask;
+    return map;
   }
 };
 
@@ -10793,7 +10793,7 @@ const ViewportCtrl = {
     ViewportCtrl.updateCellCursors();
   },
 
-  startMapScroll(prevGeo, nextGeo, dx, dy) {
+  startMapScroll(prevGeo, nextGeo, dx, dy, opts = {}) {
     ViewportCtrl.cancelScrollAnim();
     const wPx = nextGeo.totalCols * 16;
     const hPx = nextGeo.totalRows * 16;
@@ -10853,6 +10853,31 @@ const ViewportCtrl = {
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
 
+    const prevCell = opts.prevCell || state.selectedCell;
+    const prevPl = prevCell ? (MapGeo.findPlacementForCell(prevGeo, prevCell) || prevGeo.placements[0]) : null;
+    const nextPl = state.selectedCell ? (MapGeo.findPlacementForCell(nextGeo, state.selectedCell) || nextGeo.placements[0]) : null;
+    const prevGx = (prevCell && prevPl) ? (prevPl.cellX + prevCell.col) : null;
+    const prevGy = (prevCell && prevPl) ? (prevPl.cellY + prevCell.row) : null;
+    const nextGx = (state.selectedCell && nextPl) ? (nextPl.cellX + state.selectedCell.col) : null;
+    const nextGy = (state.selectedCell && nextPl) ? (nextPl.cellY + state.selectedCell.row) : null;
+    const fullVis = { x0: 0, y0: 0, x1: wPx, y1: hPx };
+    let scrollPlayerCvs = null;
+    let scrollPlayerEnt = null;
+    if (state.playerMode !== "none" && state.spriteCatalog && state.spriteCache) {
+      scrollPlayerEnt = state.spriteCatalog.getPlayer(state.playerEquipCfg);
+      if (scrollPlayerEnt) {
+        const gfxBank = state.tilesetCache.getGfxBank(state.mapId);
+        const sprPal = state.tilesetCache.getSpritePalette(gfxBank, state.timeKey);
+        const sprPalKey = state.tilesetCache.getSpritePalKey(gfxBank, state.timeKey);
+        const pFrame = SpritePoseResolver.resolveFrameIndex(scrollPlayerEnt, {
+          dirBit: state.playerDir,
+          poseAttack: false,
+          walkStep: state.playerWalkStep & 1
+        });
+        scrollPlayerCvs = state.spriteCache.getCanvas(scrollPlayerEnt, pFrame, sprPal, sprPalKey);
+      }
+    }
+
     const scale = MapGeo.getCanvasMetrics().scaleX;
     const duration = Math.max(TIMER.mapScrollMinMs, Math.round(TIMER.mapScrollBaseMs * Math.min(1, scale))); // 1x未満の縮小表示時は縮小率に応じて高速化
     const t0 = performance.now();
@@ -10861,6 +10886,14 @@ const ViewportCtrl = {
       const ratio = Math.min(1, Math.max(0, now - t0) / duration);
       const step = Math.max(1, Math.min(shiftCells, Math.floor(ratio * shiftCells) + 1));
       const px = step * 16;
+
+      if (step >= shiftCells || ratio >= 1) {
+        ViewportCtrl.scrollAnim = null;
+        MapRenderer.renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo, skipZoom: true });
+        ViewportCtrl.ensureSelectedCellVisible({ dx, dy, instant: true });
+        InputCtrl.syncHoverWithPointer();
+        return;
+      }
 
       if (dx === 1) {
         ctx.drawImage(prevBuf, px, 0, wPx - px, hPx, 0, 0, wPx - px, hPx);
@@ -10876,12 +10909,18 @@ const ViewportCtrl = {
         ctx.drawImage(prevBuf, 0, 0, wPx, hPx - px, 0, px, wPx, hPx - px);
       }
 
-      if (step >= shiftCells || ratio >= 1) {
-        ViewportCtrl.scrollAnim = null;
-        MapRenderer.renderMap({ reuseBaseCanvas: true, reuseGeo: nextGeo, skipZoom: true });
-        ViewportCtrl.ensureSelectedCellVisible({ dx, dy, instant: true });
-        InputCtrl.syncHoverWithPointer();
-        return;
+      if (prevGx !== null && nextGx !== null) {
+        const curGx = Math.round(prevGx + (nextGx - prevGx) * (step / shiftCells));
+        const curGy = Math.round(prevGy + (nextGy - prevGy) * (step / shiftCells));
+        if (state.sightMode > 0) {
+          MapRenderer.drawSightOverlay(ctx, nextGeo, fullVis, { pgX: curGx, pgY: curGy });
+        }
+        if (scrollPlayerCvs && scrollPlayerEnt) {
+          ctx.drawImage(
+            scrollPlayerCvs, 0, 0, scrollPlayerEnt.w, scrollPlayerEnt.h,
+            curGx * 16, curGy * 16, scrollPlayerEnt.w * 2, scrollPlayerEnt.h * 2
+          );
+        }
       }
       ViewportCtrl.scrollAnim = { rafId: requestAnimationFrame(tick) };
     };
@@ -16097,22 +16136,24 @@ const MapRenderer = {
     };
   },
 
-  drawSightOverlay(ctx, geo, vis) {
-    if (state.sightMode <= 0 || !state.selectedCell) return;
-    const targetPl = MapGeo.findPlacementForCell(geo, state.selectedCell) || geo.placements[0];
-    if (!targetPl) return;
-    const spans = (geo.mode !== "single")
-      ? MapDataLoader.getSightSpans(state.rom, state.profile, state.sightMode)
-      : null;
-    const mask = (geo.mode === "single")
-      ? MapDataLoader.buildSightMask(state.rom, state.profile, state.sightMode, state.selectedCell.col + 3, state.selectedCell.row + 3)
-      : null;
-    if (!mask && !spans) return;
+  drawSightOverlay(ctx, geo, vis, overridePos = null) {
+    if (state.sightMode <= 0) return;
+    let pgX, pgY;
+    if (overridePos) {
+      pgX = overridePos.pgX;
+      pgY = overridePos.pgY;
+    } else {
+      if (!state.selectedCell) return;
+      const targetPl = MapGeo.findPlacementForCell(geo, state.selectedCell) || geo.placements[0];
+      if (!targetPl) return;
+      pgX = targetPl.cellX + state.selectedCell.col;
+      pgY = targetPl.cellY + state.selectedCell.row;
+    }
+    const spans = MapDataLoader.getSightSpans(state.rom, state.profile, state.sightMode);
+    if (!spans) return;
+    const circleMasks = MapDataLoader.getSightCircleMasks(state.rom, state.profile, state.sightMode);
 
-    const ox = targetPl.cellX * 16;
-    const oy = targetPl.cellY * 16;
     const vx0 = vis.x0, vy0 = vis.y0, vx1 = vis.x1, vy1 = vis.y1;
-
     ctx.save();
     ctx.beginPath();
     ctx.rect(vx0, vy0, vx1 - vx0, vy1 - vy0);
@@ -16127,28 +16168,52 @@ const MapRenderer = {
       }
     };
 
-    if (geo.mode === "single" && mask) {
-      for (let r = 0; r < 22; r++) {
-        let c = 0;
-        while (c < 22) {
-          if (!mask[r * 22 + c]) { c++; continue; }
-          const cStart = c;
-          while (c < 22 && mask[r * 22 + c]) c++;
-          addHoleRect(ox + cStart * 16, oy + r * 16, ox + c * 16, oy + (r + 1) * 16);
+    for (const sp of spans) {
+      const gr = pgY + sp.dy;
+      if (gr < 0 || gr >= geo.totalRows) continue;
+      const gc0 = Math.max(0, pgX + sp.dxStart);
+      const gc1 = Math.min(geo.totalCols, pgX + sp.dxStart + sp.width);
+      if (gc1 <= gc0) continue;
+
+      if (!circleMasks) {
+        addHoleRect(gc0 * 16, gr * 16, gc1 * 16, (gr + 1) * 16);
+        continue;
+      }
+
+      let runStart = -1;
+      const flushRun = endGc => {
+        if (runStart >= 0) {
+          addHoleRect(runStart * 16, gr * 16, endGc * 16, (gr + 1) * 16);
+          runStart = -1;
+        }
+      };
+      for (let gc = gc0; gc < gc1; gc++) {
+        const gxLocal = sp.gridX + (gc - (pgX + sp.dxStart));
+        const mBytes = circleMasks.get((sp.gridY << 4) | gxLocal);
+        if (!mBytes) {
+          if (runStart < 0) runStart = gc;
+          continue;
+        }
+        flushRun(gc);
+        const cellX = gc * 16;
+        const cellY = gr * 16;
+        for (let sy = 0; sy < 8; sy++) {
+          const b = mBytes[sy];
+          if (b === 0) continue;
+          if (b === 0xFF) {
+            addHoleRect(cellX, cellY + sy * 2, cellX + 16, cellY + sy * 2 + 2);
+            continue;
+          }
+          let sx = 0;
+          while (sx < 8) {
+            if (((b >> (7 - sx)) & 1) === 0) { sx++; continue; }
+            const sx0 = sx;
+            while (sx < 8 && (((b >> (7 - sx)) & 1) !== 0)) sx++;
+            addHoleRect(cellX + sx0 * 2, cellY + sy * 2, cellX + sx * 2, cellY + sy * 2 + 2);
+          }
         }
       }
-    } else if (spans) {
-      const pgX = targetPl.cellX + state.selectedCell.col;
-      const pgY = targetPl.cellY + state.selectedCell.row;
-      for (const sp of spans) {
-        const gr = pgY + sp.dy;
-        if (gr < 0 || gr >= geo.totalRows) continue;
-        const gc0 = Math.max(0, pgX + sp.dxStart);
-        const gc1 = Math.min(geo.totalCols, pgX + sp.dxStart + sp.width);
-        if (gc1 > gc0) {
-          addHoleRect(gc0 * 16, gr * 16, gc1 * 16, (gr + 1) * 16);
-        }
-      }
+      flushRun(gc1);
     }
 
     ctx.fillStyle = "rgba(0,0,0,0.88)";
@@ -16157,7 +16222,7 @@ const MapRenderer = {
     ctx.strokeStyle = "#30d0ff";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([3, 2]);
-    ctx.strokeRect(ox + state.selectedCell.col * 16 + 0.75, oy + state.selectedCell.row * 16 + 0.75, 30.5, 30.5);
+    ctx.strokeRect(pgX * 16 + 0.75, pgY * 16 + 0.75, 30.5, 30.5);
     ctx.restore();
   },
 
@@ -18925,9 +18990,9 @@ const MapNavCtrl = {
     AnnotListUI.renderAreaAnnotationList();
   },
 
-  commitMapScrollOrRender(prevGeo, dx, dy, nextGeo = null) {
+  commitMapScrollOrRender(prevGeo, dx, dy, nextGeo = null, prevCell = null) {
     if (state.useScroll) {
-      ViewportCtrl.startMapScroll(prevGeo, nextGeo || MapGeo.computeRenderGeometry(), dx, dy);
+      ViewportCtrl.startMapScroll(prevGeo, nextGeo || MapGeo.computeRenderGeometry(), dx, dy, { prevCell });
     } else {
       MapNavCtrl.syncAndRender({ moveDir: { dx, dy } });
       ViewportCtrl.ensureSelectedCellVisible();
@@ -19005,18 +19070,19 @@ const MapNavCtrl = {
       state.loopOrigin = ((state.loopOrigin + delta) % totalCount + totalCount) % totalCount;
     }
 
+    const prevSel = state.selectedCell ? { ...state.selectedCell } : null;
     state.curKey = nextKey;
     state.hoverCell = null;
     state.playerShots = [];
     state.selectedCell = {
       key: nextKey,
-      col: state.selectedCell ? state.selectedCell.col : 10,
-      row: state.selectedCell ? state.selectedCell.row : 10
+      col: prevSel ? prevSel.col : 10,
+      row: prevSel ? prevSel.row : 10
     };
 
     if ((state.viewMode === "single" || isFullLoopMove) && state.useScroll) {
       const nextGeo = MapGeo.computeRenderGeometry();
-      ViewportCtrl.startMapScroll(prevGeo, nextGeo, dx, dy);
+      ViewportCtrl.startMapScroll(prevGeo, nextGeo, dx, dy, { prevCell: prevSel });
       return true;
     }
 
@@ -19076,7 +19142,7 @@ const MapNavCtrl = {
       state.curKey = nextKey;
       state.hoverCell = null;
       state.selectedCell = { key: nextKey, col: newCol, row: newRow, gx: 0, gy: 0, isLoop: false };
-      MapNavCtrl.commitMapScrollOrRender(prevGeo, dx, dy);
+      MapNavCtrl.commitMapScrollOrRender(prevGeo, dx, dy, null, baseSel);
       return;
     }
 
@@ -19128,7 +19194,7 @@ const MapNavCtrl = {
           gy: nextPl.gy,
           isLoop: nextPl.isLoop
         };
-        MapNavCtrl.commitMapScrollOrRender(prevGeo, dx, dy, nextGeo);
+        MapNavCtrl.commitMapScrollOrRender(prevGeo, dx, dy, nextGeo, baseSel);
       }
       return;
     }
@@ -20373,15 +20439,17 @@ const PlayerCtrl = {
 
     if (res.kind === "single_scroll") {
       const prevGeo = geo;
+      const prevCell = { ...baseSel, col: baseCol, row: baseRow };
       state.curKey = res.nextKey;
       state.playerShots = [];
       state.selectedCell = { key: res.nextKey, col: res.col, row: res.row, gx: 0, gy: 0, isLoop: false };
-      MapNavCtrl.commitMapScrollOrRender(prevGeo, res.dx, res.dy);
+      MapNavCtrl.commitMapScrollOrRender(prevGeo, res.dx, res.dy, null, prevCell);
       return true;
     }
 
     if (res.kind === "full_loop_scroll") {
       const prevGeo = geo;
+      const prevCell = { ...baseSel, col: baseCol, row: baseRow };
       state.loopOrigin = res.nextOrigin;
       state.curKey = res.nextKey;
       state.playerShots = [];
@@ -20395,7 +20463,7 @@ const PlayerCtrl = {
         gy: nextPl ? nextPl.gy : res.gy,
         isLoop: nextPl ? !!nextPl.isLoop : false
       };
-      MapNavCtrl.commitMapScrollOrRender(prevGeo, res.dx, res.dy, nextGeo);
+      MapNavCtrl.commitMapScrollOrRender(prevGeo, res.dx, res.dy, nextGeo, prevCell);
       return true;
     }
     const prevKey = state.curKey;
