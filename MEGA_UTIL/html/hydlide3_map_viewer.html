@@ -11659,13 +11659,25 @@ const ActorSimUtil = {
     }
   },
 
-  defeat(actor) {
-    if (!actor || (actor.entityKind !== "enemy" && actor.entityKind !== "npc_random" && actor.entityKind !== "npc_fixed")) return false;
-    if (state.defeatedActors.has(actor.uid) || state.dyingActors.has(actor.uid)) return false;
+  isHitInvuln(uid) {
+    return state.dyingActors.has(uid);
+  },
+
+  onPlayerHit(actor, opts = {}) {
+    if (!actor || (actor.entityKind !== "enemy" && actor.entityKind !== "npc_random" && actor.entityKind !== "npc_fixed")) {
+      return { hit: false, blocked: false };
+    }
+    if (state.defeatedActors.has(actor.uid)) return { hit: false, blocked: false };
+    if (this.isHitInvuln(actor.uid)) return { hit: false, blocked: true };
+
+    const willDefeat = (opts.defeat !== false);
     actor.atkState = 0;
     this.clearEnemyMeleeEffect(actor.uid);
-    state.dyingActors.set(actor.uid, { ticksLeft: TIMER.enemyDieFlashTicks });
+    state.dyingActors.set(actor.uid, { ticksLeft: TIMER.enemyDieFlashTicks, defeatOnEnd: willDefeat });
+    const tag = `actor:${actor.uid}`;
+    state.hitEffects = state.hitEffects.filter(he => he.targetTag !== tag);
     state.hitEffects.push({
+      targetTag: tag,
       gx: actor.gx,
       gy: actor.isLarge ? (actor.gy + 1) : actor.gy,
       homeKey: actor.homeKey,
@@ -11676,11 +11688,17 @@ const ActorSimUtil = {
       ageTicks: 0,
       maxTicks: TIMER.hitFxTicks
     });
-    const btnRr = $("btnRerollSpawn");
-    if (btnRr && btnRr.disabled) btnRr.disabled = false;
-    const kindLbl = (actor.entityKind === "enemy") ? "敵" : (actor.entityKind === "npc_fixed" ? "固定NPC" : "ランダムNPC");
-    UiToast.show(`消去: ${actor.jp} (${kindLbl})`, "event", TIMER.toastDefeatMs);
-    return true;
+    if (willDefeat) {
+      const btnRr = $("btnRerollSpawn");
+      if (btnRr && btnRr.disabled) btnRr.disabled = false;
+      const kindLbl = (actor.entityKind === "enemy") ? "敵" : (actor.entityKind === "npc_fixed" ? "固定NPC" : "ランダムNPC");
+      UiToast.show(`消去: ${actor.jp} (${kindLbl})`, "event", TIMER.toastDefeatMs);
+    }
+    return { hit: true, blocked: false };
+  },
+
+  defeat(actor) {
+    return this.onPlayerHit(actor, { defeat: true }).hit;
   },
 
   // 実機バンク14 6B72H (6B7AH / 6BBEH / 6BFDH / 6C40H): 16方向敵弾コード (00H〜13H) を算出
@@ -13847,7 +13865,7 @@ const WorldSim = {
   },
 
   clearEnemiesOverlapping(key, rects) {
-    if (!state.rom || !state.ovEnemy || !rects || rects.length === 0) return false;
+    if (!state.rom || (!state.ovEnemy && state.npcMode !== "all") || !rects || rects.length === 0) return false;
     const entities = WorldSim.getWorldEntitiesCached();
     const keyPls = entities.mainPlsByKey && entities.mainPlsByKey.get(key);
     if (!keyPls || keyPls.length === 0) return false;
@@ -13862,8 +13880,10 @@ const WorldSim = {
     }
     let changed = false;
     for (const wa of entities.worldActors) {
-      if (wa.entityKind !== "enemy" || state.defeatedActors.has(wa.uid)) continue;
-      if (!ActorSimUtil.overlapsAnyRect(wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1, worldRects)) continue;
+      if ((wa.entityKind !== "enemy" && wa.entityKind !== "npc_random") || state.defeatedActors.has(wa.uid)) continue;
+      const actorRects = [];
+      WorldSim.pushActorMirrorRects(entities, actorRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
+      if (!actorRects.some(ar => ActorSimUtil.overlapsAnyRect(ar.x0, ar.y0, ar.x1, ar.y1, worldRects))) continue;
       state.dyingActors.delete(wa.uid);
       state.defeatedActors.add(wa.uid);
       ActorSimUtil.clearActorRuntimeState(wa);
@@ -13871,6 +13891,7 @@ const WorldSim = {
       if (sl) {
         sl.active = false;
         sl.waitTicks = SINGLE_MODE_SPEC.waitMin + Math.floor(Math.random() * SINGLE_MODE_SPEC.waitSpan);
+        if (wa.entityKind === "enemy") WorldSim.rebalanceEnemySlotOnVacancy(entities, sl);
       }
       changed = true;
     }
@@ -15564,7 +15585,7 @@ const SingleSim = {
     const boxRects = rects.map(r => ({ x0: r.c0, y0: r.r0, x1: r.c1, y1: r.r1 }));
     let changed = false;
     for (const sl of this.slots) {
-      if (!sl.active || !sl.actor || sl.actor.entityKind !== "enemy") continue;
+      if (!sl.active || !sl.actor || (sl.actor.entityKind !== "enemy" && sl.actor.entityKind !== "npc_random")) continue;
       const a = sl.actor;
       if (!ActorSimUtil.overlapsAnyRect(a.col, a.row, a.col + 1, a.row + a.hCells - 1, boxRects)) continue;
       state.dyingActors.delete(a.uid);
@@ -15576,7 +15597,7 @@ const SingleSim = {
     if (this.overflow.length > 0) {
       const nextOvf = [];
       for (const a of this.overflow) {
-        if (a.entityKind === "enemy" && ActorSimUtil.overlapsAnyRect(a.col, a.row, a.col + 1, a.row + a.hCells - 1, boxRects)) {
+        if ((a.entityKind === "enemy" || a.entityKind === "npc_random") && ActorSimUtil.overlapsAnyRect(a.col, a.row, a.col + 1, a.row + a.hCells - 1, boxRects)) {
           state.dyingActors.delete(a.uid);
           changed = true;
           continue;
@@ -18701,6 +18722,10 @@ const MapNavCtrl = {
     }
     MapCache.clear("entities", { keepPersist: true });
     MapNavCtrl.syncAndRender();
+    if (SimCtrl.clearEnemiesAtPlayerCell()) {
+      MapRenderer.renderDynamicLayer({ full: false });
+      SidePanelUI.renderCellInfo();
+    }
     if (!MapNavCtrl.shouldKeepGroundPalaceScroll(def.id)) ViewportCtrl.scrollToSelectedScreen(true);
     return true;
   },
@@ -19373,10 +19398,13 @@ const MapNavCtrl = {
     const baseFloor = (opts.floor !== undefined) ? opts.floor : def.defaultFloor;
     state.floor = (opts.floor === undefined) ? MapMeta.normalizeTowerFloor(def, state.curKey, baseFloor) : baseFloor;
     MapGeo.centerLoopOriginOnKey(state.curKey);
+    const rawCol = (opts.col !== undefined) ? opts.col : stPos.col;
+    const rawRow = (opts.row !== undefined) ? opts.row : stPos.row;
+    const clampPlayer = (state.playerMode !== "none");
     state.selectedCell = {
       key: state.curKey,
-      col: (opts.col !== undefined) ? opts.col : stPos.col,
-      row: (opts.row !== undefined) ? opts.row : stPos.row
+      col: clampPlayer ? Math.max(0, Math.min(20, rawCol)) : rawCol,
+      row: clampPlayer ? Math.max(0, Math.min(20, rawRow)) : rawRow
     };
     if (isSameMap) {
       ViewportCtrl.cancelScrollAnim();
@@ -19402,6 +19430,10 @@ const MapNavCtrl = {
     MapNavCtrl.syncMapSelectUI();
 
     MapNavCtrl.syncAndRender();
+    if (SimCtrl.clearEnemiesAtPlayerCell()) {
+      MapRenderer.renderDynamicLayer({ full: false });
+      SidePanelUI.renderCellInfo();
+    }
     if (!keepScrollPos) ViewportCtrl.scrollToSelectedScreen(true);
     InputCtrl.syncHoverWithPointer();
   },
@@ -19921,7 +19953,7 @@ const PlayerCtrl = {
       const gx = refPl.cellX + col;
       const gy = refPl.cellY + row;
       for (const wa of worldActors) {
-        if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid) || seenUid.has(wa.uid)) continue;
+        if (state.defeatedActors.has(wa.uid) || seenUid.has(wa.uid)) continue;
         const area = CollisionUtil.rectOverlapArea(gx, gy, gx + 1, gy + 1, wa.gx, wa.gy, wa.gx + 1, wa.gy + wa.hCells - 1);
         if (area > 0) {
           seenUid.add(wa.uid);
@@ -19948,7 +19980,7 @@ const PlayerCtrl = {
         const globalActors = WorldSim.getGeoGlobalActors(geo);
         const seenUid = new Set();
         for (const a of globalActors) {
-          if (state.dyingActors.has(a.uid) || seenUid.has(a.uid)) continue;
+          if (seenUid.has(a.uid)) continue;
           const area = CollisionUtil.rectOverlapArea(gx, gy, gx + 1, gy + 1, a.gx, a.gy, a.gx + 1, a.gy + a.hCells - 1);
           if (area > 0) {
             seenUid.add(a.uid);
@@ -20243,7 +20275,6 @@ const PlayerCtrl = {
       if (state.playerDir !== inDir) {
         state.playerDir = inDir;
         this.syncBarControls();
-        if (this.isAttackingNow()) this.applyMeleeHit();
         MapRenderer.renderDynamicLayer({ full: false });
         SimCtrl.sync();
       }
@@ -20440,7 +20471,7 @@ const PlayerCtrl = {
       for (const a of globalActors) {
         if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
         if (tx >= a.gx && tx <= a.gx + 1 && ty >= a.gy && ty <= a.gy + a.hCells - 1) {
-          if (ActorSimUtil.defeat(a)) hitAny = true;
+          if (ActorSimUtil.onPlayerHit(a, { defeat: true }).hit) hitAny = true;
         }
       }
     }
@@ -20453,11 +20484,12 @@ const PlayerCtrl = {
     }
     if (state.npcMode === "none" && !state.ovEnemy) return false;
     const globalActors = WorldSim.getGeoGlobalActors(geo);
-    // 実機バンク13 4458H/4495H/44A4H 準拠: 弾の座標 (sgx, sgy) の1セルのみで敵占有ビットを判定（先着1体）
+    // 実機バンク13 4458H/4495H/44A4H 準拠: 弾の座標 (sgx, sgy) の1セルのみで敵占有ビットを判定（先着1体・点滅無敵中は弾のみ消滅）
     for (const a of globalActors) {
       if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
       if (sgx >= a.gx && sgx <= a.gx + 1 && sgy >= a.gy && sgy <= a.gy + a.hCells - 1) {
-        return ActorSimUtil.defeat(a);
+        const res = ActorSimUtil.onPlayerHit(a, { defeat: true });
+        return res.hit || res.blocked;
       }
     }
     return false;
@@ -20719,6 +20751,7 @@ const PlayerCtrl = {
     if (!isNone && state.selectedCell) {
       state.selectedCell.col = Math.max(0, Math.min(20, state.selectedCell.col));
       state.selectedCell.row = Math.max(0, Math.min(20, state.selectedCell.row));
+      if (wasNone) SimCtrl.clearEnemiesAtPlayerCell();
     }
     MapNavCtrl.syncControls();
     if (wasNone !== isNone && SidePanelUI.syncViewportHeight()) {
@@ -20876,6 +20909,7 @@ const BossCtrl = {
       heads.sort((a, b) => a.col - b.col);
       d.heads = heads;
       d.headHp = (state.bossState === "defeated") ? [0, 0, 0] : [this.MAX_HP, this.MAX_HP, this.MAX_HP];
+      d.headInvuln = [0, 0, 0];
       d.dc57 = 0; d.dc58 = 0; d.dc59 = 0; d.dc5a = 0; d.dc5b = 0;
       d.backup = [];
       if (state.bossState === "defeated") {
@@ -20900,6 +20934,7 @@ const BossCtrl = {
         { col: c64 + 6,  row: r64 + 2 }, { col: c64 + 6,  row: r64 + 4 }
       ] : [];
       d.hp = (state.bossState === "defeated") ? 0 : this.MAX_HP;
+      d.hitInvuln = 0;
       d.dc85 = 0; d.dc86 = 0; d.dc87 = 2; d.dc88 = 0; d.dc89 = 0; d.dc8a = 0;
       d.shots = [];
       if (state.bossState === "defeated") {
@@ -20944,6 +20979,24 @@ const BossCtrl = {
 
   clearShots() {
     if (this.data && this.data.shots) this.data.shots = [];
+  },
+
+  hasInvuln() {
+    const d = this.data;
+    if (!d || state.bossState !== "battle") return false;
+    return (d.kind === "dragon") ? d.headInvuln.some(v => v > 0) : (d.hitInvuln > 0);
+  },
+
+  tickInvuln() {
+    const d = this.data;
+    if (!d || state.bossState !== "battle") return;
+    if (d.kind === "dragon") {
+      for (let i = 0; i < d.headInvuln.length; i++) {
+        if (d.headInvuln[i] > 0) d.headInvuln[i]--;
+      }
+    } else if (d.hitInvuln > 0) {
+      d.hitInvuln--;
+    }
   },
 
   _stepDragon(d) {
@@ -21196,7 +21249,9 @@ const BossCtrl = {
         if (px >= d.heads[i].col) { idx = i; break; }
       }
     }
-    if (idx < 0 || d.headHp[idx] <= 0) return false;
+    if (idx < 0 || d.headHp[idx] <= 0) return { hit: false, blocked: false };
+    if (d.headInvuln[idx] > 0) return { hit: false, blocked: true };
+    d.headInvuln[idx] = TIMER.enemyDieFlashTicks;
     d.headHp[idx] = Math.max(0, d.headHp[idx] - 1);
     if (d.headHp.every(hp => hp <= 0)) {
       this.triggerDefeat(d, "マッドドラゴン");
@@ -21206,10 +21261,12 @@ const BossCtrl = {
     } else {
       UiToast.show(`マッドドラゴン 首#${idx + 1} に命中 (残 ${d.headHp[idx]}/${this.MAX_HP})`, "event", TIMER.toastShortMs);
     }
-    return true;
+    return { hit: true, blocked: false, tag: `boss:dragon:${idx}` };
   },
 
   _hitGaizack(d) {
+    if (d.hitInvuln > 0) return { hit: false, blocked: true };
+    d.hitInvuln = TIMER.enemyDieFlashTicks;
     d.dc89 = 10;
     this._writeGaizack2x2(d, d.coords[6], this.GAIZACK_PAT_HIT);
     const pFootEv = (state.selectedCell && state.selectedCell.key === d.key)
@@ -21217,7 +21274,7 @@ const BossCtrl = {
       : false;
     if (!pFootEv) {
       UiToast.show("ガイザック：コア開放時に踏み込んで上向き攻撃でダメージ！", "event", TIMER.toastDefaultMs);
-      return true;
+      return { hit: true, blocked: false, tag: "boss:gaizack" };
     }
     d.hp = Math.max(0, d.hp - 1);
     if (d.hp <= 0) {
@@ -21225,7 +21282,7 @@ const BossCtrl = {
     } else {
       UiToast.show(`ガイザックに命中 (残 ${d.hp}/${this.MAX_HP})`, "event", TIMER.toastShortMs);
     }
-    return true;
+    return { hit: true, blocked: false, tag: "boss:gaizack" };
   },
 
   tryPlayerHit(geo, gx, gy, opts = {}) {
@@ -21243,8 +21300,9 @@ const BossCtrl = {
     if (opts.isMelee && opts.atkId === d.lastHitAtkId) return false;
     if (opts.isMelee) d.lastHitAtkId = opts.atkId;
 
-    const ok = (d.kind === "dragon") ? this._hitDragon(d, col, opts) : this._hitGaizack(d);
-    if (!ok) return false;
+    const res = (d.kind === "dragon") ? this._hitDragon(d, col, opts) : this._hitGaizack(d);
+    if (res.blocked) return !opts.isMelee;
+    if (!res.hit) return false;
 
     let fxCol = col;
     let fxRow = row;
@@ -21262,7 +21320,9 @@ const BossCtrl = {
     }
     const fxGx = pl.cellX + fxCol;
     const fxGy = pl.cellY + fxRow;
+    state.hitEffects = state.hitEffects.filter(he => he.targetTag !== res.tag);
     state.hitEffects.push({
+      targetTag: res.tag,
       gx: fxGx, gy: fxGy, homeKey: d.key, homeCol: fxCol, homeRow: fxRow, actorRow: fxRow, actorHCells: 2,
       ageTicks: 0, maxTicks: TIMER.hitFxTicks
     });
@@ -21416,9 +21476,9 @@ const SimCtrl = {
       return;
     }
     if (state.dyingActors.size > 0) {
-      for (const uid of Array.from(state.dyingActors.keys())) {
+      for (const [uid, info] of Array.from(state.dyingActors.entries())) {
         state.dyingActors.delete(uid);
-        SingleSim.onActorDisappeared(uid);
+        if (info.defeatOnEnd !== false) SingleSim.onActorDisappeared(uid);
       }
     }
     if (SingleSim.nightLeaving) {
@@ -21526,6 +21586,7 @@ const SimCtrl = {
     return !!(state.rom && (
       state.actionMode !== "none" ||
       BossCtrl.flashVsyncs > 0 ||
+      BossCtrl.hasInvuln() ||
       state.playerShots.length > 0 ||
       state.enemyShots.length > 0 ||
       state.enemyMeleeEffects.length > 0 ||
@@ -21588,25 +21649,28 @@ const SimCtrl = {
       dirty = true;
     }
     if (state.playerHitInvulnTicks > 0) state.playerHitInvulnTicks--;
+    BossCtrl.tickInvuln();
     if (state.dyingActors.size > 0) {
       const entities = isSingle ? null : WorldSim.getWorldEntitiesCached();
       for (const [uid, info] of state.dyingActors.entries()) {
         info.ticksLeft--;
         if (info.ticksLeft <= 0) {
           state.dyingActors.delete(uid);
-          if (isSingle) {
-            SingleSim.onActorDisappeared(uid);
-          } else {
-            state.defeatedActors.add(uid);
-            state.defeatedVersion++;
-            const sl = entities.slotsByUid && entities.slotsByUid.get(uid);
-            if (sl) {
-              sl.active = false;
-              sl.waitTicks = 8 + Math.floor(Math.random() * 8);
-              WorldSim.rebalanceEnemySlotOnVacancy(entities, sl);
+          if (info.defeatOnEnd !== false) {
+            if (isSingle) {
+              SingleSim.onActorDisappeared(uid);
+            } else {
+              state.defeatedActors.add(uid);
+              state.defeatedVersion++;
+              const sl = entities.slotsByUid && entities.slotsByUid.get(uid);
+              if (sl) {
+                sl.active = false;
+                sl.waitTicks = 8 + Math.floor(Math.random() * 8);
+                WorldSim.rebalanceEnemySlotOnVacancy(entities, sl);
+              }
             }
+            disappearedActors = true;
           }
-          disappearedActors = true;
           dirty = true;
         }
       }
@@ -21654,8 +21718,6 @@ const SimCtrl = {
       state.playerAtkQueued = false;
       state.playerRapidWaitTicks = TIMER.playerRapidIntervalTicks;
       PlayerCtrl.triggerAttack();
-      dirty = true;
-    } else if (PlayerCtrl.isAttackingNow() && PlayerCtrl.applyMeleeHit()) {
       dirty = true;
     }
 
@@ -22053,6 +22115,10 @@ function bindToolbarControls() {
       row: state.selectedCell ? state.selectedCell.row : 10
     };
     MapNavCtrl.syncAndRender();
+    if (SimCtrl.clearEnemiesAtPlayerCell()) {
+      MapRenderer.renderDynamicLayer({ full: false });
+      SidePanelUI.renderCellInfo();
+    }
     ViewportCtrl.scrollToSelectedScreen();
     e.target.blur();
   });
