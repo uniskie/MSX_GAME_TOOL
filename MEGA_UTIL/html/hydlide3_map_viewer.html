@@ -4059,7 +4059,7 @@ const GameMsgWindow = {
   open(scene) {
     if (!state.rom || !state.msgCatalog || !scene) return;
     InputCtrl.resetKeyNav();
-    PlayerCtrl.releaseAttackHold();
+    PlayerCtrl.releaseAttackHold(true);
     this.scene = scene;
     this.pageIdx = Math.max(0, Math.min((scene.pages?.length || 1) - 1, scene.initialPage || 0));
     this.selIdx = 0;
@@ -5482,44 +5482,37 @@ const GameMsgScenarios = {
 };
 
 const TIMER_SPEC = Object.freeze({
-  baseTickMs: 60,     // 基準1ゲームループ時間 (ms: 変更すると全進行タイマーが比例)
-  precisionMs: 5,     // タイマー丸め精度 (ms: 1で1ms単位、16で60Hz枠相当)
-  speedScale: 1.0     // ゲーム進行の追加速度倍率 (小さいほど高速)
+  vsyncHz: 60,        // 基本VSYNC周波数 (Hz: 実機 H_TIMI 60Hz = 16.667ms)
+  gameSpeed: 3,       // ゲームスピード (実機 D003H 相当 0..15 / 初期値3: 1ゲームループ = 4 VSYNC ≒ 66.7ms)
+  speedScale: 1.0     // 全体の追加速度倍率 (小さいほど高速)
 });
 
-function calcGameTimerMs(baseMs, minMs = TIMER_SPEC.precisionMs) {
-  const ratio = (TIMER_SPEC.baseTickMs / 60) * TIMER_SPEC.speedScale;
-  const step = Math.max(1, TIMER_SPEC.precisionMs);
-  return Math.max(minMs, Math.round((baseMs * ratio) / step) * step);
-}
-
 const TIMER = Object.freeze({
-  // --- ゲーム進行・アニメーション周期（ベースティック連動） ---
-  actorStepMs:           calcGameTimerMs(60),   // 敵・NPC移動 / 攻撃判定 / 敵弾移動
-  bossStepMs:            calcGameTimerMs(80),   // ボス戦アクション進行（ドラゴン首伸縮・ガイザック模様/弾）
-  bossFlashMs:           360,                   // ボス撃破時の画面点滅時間
-  bossFlashToggleMs:     60,                    // ボス撃破点滅の切替間隔 (ms)
-  playerMoveStepMs:      calcGameTimerMs(120),  // カーソル・自機通常移動（実機2ループ=速度1の敵と等速）
-  playerShotStepMs:      calcGameTimerMs(65),   // 自機飛び道具移動
-  idleAnimMs:            calcGameTimerMs(240),  // 妖精・足踏みアニメ
-  loopResumeResetMs:     1000,                  // 非アクティブ復帰時の経過時刻リセット閾値
+  // --- 最下層 VSYNC 統一タイマー（ゲームスピード非依存） ---
+  vsyncMs:                 (1000 / TIMER_SPEC.vsyncHz) * TIMER_SPEC.speedScale,
+  gameTickVsyncs:          Math.max(1, (TIMER_SPEC.gameSpeed | 0) + 1), // 実機 D003H+1 VSYNC = 1ゲームループ
+  maxVsyncsPerFrame:       8,                   // フレーム落ち・復帰時の1フレーム最大消化VSYNC数
+  idleAnimVsyncs:          15,                  // 妖精羽ばたき周期 (15 VSYNC = 250ms)
+  bossFlashStepVsyncs:     4,                   // ボス撃破フラッシュ切替間隔 (4 VSYNC ≒ 67ms)
+  bossFlashVsyncs:         24,                  // ボス撃破フラッシュ持続 (24 VSYNC = 400ms)
 
-  // --- 戦闘・ヒット・リポップ演出（ベースティック連動） ---
-  playerHitBlinkMs:      calcGameTimerMs(180),  // 自機被弾時の赤表示時間 (実機 DABEH=3: 3ループ)
-  playerHitInvulnMs:     calcGameTimerMs(170),  // 自機被弾の再被弾防止・通常 (実機 DABEH=3: 3ループ)
-  playerHitBossInvulnMs: calcGameTimerMs(230),  // 自機被弾の再被弾防止・ボス継続 (実機 DABEH=3: 3ボスループ)
-  playerAtkHoldMs:       calcGameTimerMs(220),  // 自機攻撃ポーズ持続（通常）
-  playerAtkRapidHoldMs:  calcGameTimerMs(140),  // 自機攻撃ポーズ持続（連射中）
-  playerRapidIntervalMs: calcGameTimerMs(220),  // 自機連射間隔
-  enemyAtkPoseMaxMs:     calcGameTimerMs(180),  // 敵攻撃ポーズ維持の上限保険
-  enemyDieFlashMs:       calcGameTimerMs(180),  // 敵・NPC消去時の赤表示時間 (実機 +0EH 下位2bit=3: 3ループ)
-  enemyOutOfAreaDespawnMs: calcGameTimerMs(8000), // 発生エリア外へ出た敵の自動消滅時間
-  nightNpcDespawnMs:     calcGameTimerMs(180000), // 20時帰宅時に囲い等で出られない固定NPCの消滅タイマー(約3分)
-  spawnBlinkMs:          calcGameTimerMs(500),  // リポップ出現時の点滅持続時間
-  spawnBlinkMultiMs:     calcGameTimerMs(500),  // リポップ出現時の点滅持続時間
-  spawnBlinkToggleMs:    90,                    // リポップ点滅の切替間隔 (ms)
-  hitFxStepMs:           calcGameTimerMs(60),   // ヒットエフェクト点滅1コマ (実機1ループ: ON→OFF→ON)
-  hitFxDurationMs:       calcGameTimerMs(180),  // ヒットエフェクト持続時間 (実機3ループ)
+  // --- メインループ（ゲームスピード D003H 同期の整数ティック） ---
+  playerMoveIntervalTicks: 2,                   // 自機通常歩行周期 (実機 D015H: 2ループ = 速度1の敵と等速)
+  playerAtkHoldTicks:      4,                   // 自機攻撃ポーズ持続・通常 (4ループ)
+  playerAtkRapidHoldTicks: 2,                   // 自機攻撃ポーズ持続・連射中 (2ループ)
+  playerRapidIntervalTicks: 4,                  // 自機連射周期 (4ループ)
+  playerHitBlinkTicks:     3,                   // 自機被弾・罠点滅表示 (実機 DABEH=3: 3ループ)
+  playerHitInvulnTicks:    3,                   // 自機再被弾防止 (実機 DABEH=3: 3ループ)
+  enemyDieFlashTicks:      3,                   // 敵・NPC消去時の赤表示 (実機 +0EH=3: 3ループ)
+  hitFxTicks:              3,                   // ヒットエフェクト持続 (実機 +0EH/DABEH=3: 3ループ ON→OFF→ON)
+  spawnBlinkTicks:         8,                   // リポップ出現時の点滅持続 (8ループ)
+  spawnBlinkToggleTicks:   2,                   // リポップ点滅の切替間隔 (2ループ)
+  enemyOutOfAreaDespawnTicks: 120,              // 発生エリア外へ出た敵の自動消滅時間 (約8秒 = 120ループ)
+  nightNpcDespawnTicks:    2700,                // 20時帰宅時に囲い等で出られない固定NPCの消滅タイマー (約3分 = 2700ループ)
+
+  // --- UIカーソル移動・復帰ガード ---
+  playerMoveStepMs:        120,                 // 自機非表示時のカーソル連続移動間隔 (ms)
+  loopResumeResetMs:       1000,                // 非アクティブ復帰時の経過時刻リセット閾値
 
   // --- スクロール・イージング（UI固定ms） ---
   rafDtMinMs:            4,     // フレーム経過時間(dt)下限ガード
@@ -8222,7 +8215,7 @@ const MapCache = {
       this.entity.clear();
       if (!opts.keepPersist) this.clearEntityPersist();
       this.singleForceWarp = false;
-      state.spawnBlinkMaxUntil = 0;
+      state.spawnBlinkMaxTicks = 0;
       this.uiSig.annotRender = "";
       return;
     }
@@ -8235,7 +8228,7 @@ const MapCache = {
     }
     if (!opts.keepPersist) this.worldNightLeaving = null;
     this.singleForceWarp = false;
-    state.spawnBlinkMaxUntil = 0;
+    state.spawnBlinkMaxTicks = 0;
     this.annot.clear();
     this.unfold.clear();
     this.worldGeo.clear();
@@ -8978,15 +8971,17 @@ const state = {
   playerWeaponNum: 6,     // 0=なし, 1..14（初期値: 6=炎の剣）
   playerDir: 0x02,        // 01H:上, 02H:下, 04H:左, 08H:右
   playerWalkStep: 0,
+  playerMoveWaitTicks: 0,
   playerCollision: true,
   playerAutoWarp: true,
   playerRapid: true,
-  playerRapidNextAt: 0,
+  playerRapidWaitTicks: 0,
   playerAtkHeld: false,
-  playerAtkUntil: 0,
-  playerBlinkUntil: 0,
+  playerAtkQueued: false,
+  playerAtkTicks: 0,
+  playerBlinkTicks: 0,
   playerBlinkColor: "",
-  playerHitInvulnUntil: 0,
+  playerHitInvulnTicks: 0,
   playerShots: [],
   enemyShots: [],
   enemyMeleeEffects: [],
@@ -8997,7 +8992,7 @@ const state = {
   hitEffects: [],
   actionMode: "none", // "none" | "move" | "attack"
   respawnMode: "all", // "none" | "all"
-  spawnBlinkMaxUntil: 0,
+  spawnBlinkMaxTicks: 0,
   animPhase: 0,
   gimmicks: GimmickCtrl.createInitialState(),
   bossState: "idle", // "idle"(未アクション) | "battle"(戦闘中) | "defeated"(撃破後)
@@ -9030,7 +9025,7 @@ const InputCtrl = {
   DIR_BIT_TO_KEY: { 1: "ArrowUp", 2: "ArrowDown", 4: "ArrowLeft", 8: "ArrowRight" },
   dragging: false,
   pointer: null,
-  keyNav: { dirs: [], areaMod: false, forceNoClip: false, rafId: null, nextAt: 0, wasScrollAnim: false },
+  keyNav: { dirs: [], queuedDir: null, areaMod: false, forceNoClip: false, rafId: null, nextAt: 0, warpCoolTicks: 0, wasScrollAnim: false },
 
   isDragging() { return this.dragging; },
   setDragging(v) { this.dragging = !!v; },
@@ -9065,10 +9060,30 @@ const InputCtrl = {
     }
   },
 
+  isPlayerWalkTickMode() {
+    return state.playerMode !== "none" && !this.keyNav.areaMod && !this.keyNav.forceNoClip;
+  },
+
+  hasPlayerWalkInput() {
+    return this.isPlayerWalkTickMode() && (this.keyNav.dirs.length > 0 || !!this.keyNav.queuedDir);
+  },
+
   syncKeyModifiers(e) {
     const isPlayer = (state.playerMode !== "none");
+    const wasTickWalk = this.isPlayerWalkTickMode();
     this.keyNav.areaMod = isPlayer ? !!e.ctrlKey : !!(e.ctrlKey || e.shiftKey);
     this.keyNav.forceNoClip = isPlayer && !!e.shiftKey && !e.ctrlKey;
+    const isTickWalk = this.isPlayerWalkTickMode();
+    if (wasTickWalk !== isTickWalk && this.keyNav.dirs.length > 0) {
+      if (isTickWalk) {
+        this.stopKeyNavLoop();
+        SimCtrl.sync();
+      } else {
+        this.keyNav.queuedDir = null;
+        this.keyNav.nextAt = performance.now();
+        this.startKeyNavLoop();
+      }
+    }
   },
 
   stopKeyNavLoop() {
@@ -9081,17 +9096,49 @@ const InputCtrl = {
   resetKeyNav() {
     const kn = this.keyNav;
     kn.dirs.length = 0;
+    kn.queuedDir = null;
     kn.areaMod = false;
     kn.forceNoClip = false;
     kn.nextAt = 0;
+    kn.warpCoolTicks = 0;
     kn.wasScrollAnim = false;
+    state.playerMoveWaitTicks = 0;
     this.stopKeyNavLoop();
   },
 
   applyWarpCooldown(ms = TIMER.boundaryWarpCoolMs) {
-    if (this.keyNav.dirs.length > 0) {
+    if (this.keyNav.dirs.length > 0 || this.keyNav.queuedDir) {
       this.keyNav.nextAt = Math.max(this.keyNav.nextAt, performance.now() + ms);
+      const tickMs = TIMER.vsyncMs * TIMER.gameTickVsyncs;
+      const coolTicks = Math.max(1, Math.round(ms / tickMs));
+      this.keyNav.warpCoolTicks = Math.max(this.keyNav.warpCoolTicks, coolTicks);
     }
+  },
+
+  stepPlayerWalkTick() {
+    const kn = this.keyNav;
+    if (kn.warpCoolTicks > 0) kn.warpCoolTicks--;
+    if (state.playerMoveWaitTicks > 0) state.playerMoveWaitTicks--;
+    if (!state.rom || !this.isPlayerWalkTickMode()) return false;
+    if (kn.dirs.length === 0 && !kn.queuedDir) return false;
+    if (ViewportCtrl.isAnimating()) {
+      kn.wasScrollAnim = true;
+      return false;
+    }
+    if (kn.wasScrollAnim) {
+      kn.wasScrollAnim = false;
+      return false;
+    }
+    if (kn.warpCoolTicks > 0 || state.playerMoveWaitTicks > 0) return false;
+
+    const mainKey = (kn.dirs.length > 0) ? kn.dirs[kn.dirs.length - 1] : kn.queuedDir;
+    const altKey = (kn.dirs.length >= 2) ? kn.dirs[kn.dirs.length - 2] : null;
+    kn.queuedDir = null;
+    const d = this.KEY_DIR_MAP[mainKey];
+    if (!d) return false;
+    const alt = altKey ? this.KEY_DIR_MAP[altKey] : null;
+    state.playerMoveWaitTicks = TIMER.playerMoveIntervalTicks;
+    return PlayerCtrl.moveStep(d[0], d[1], alt, { forceNoClip: false });
   },
 
   stepKeyNav(isRepeat) {
@@ -9116,7 +9163,7 @@ const InputCtrl = {
   tickKeyNav(now) {
     const kn = this.keyNav;
     kn.rafId = null;
-    if (!state.rom || kn.dirs.length === 0) return;
+    if (!state.rom || kn.dirs.length === 0 || this.isPlayerWalkTickMode()) return;
     if (ViewportCtrl.isAnimating()) {
       kn.wasScrollAnim = true;
       kn.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
@@ -9130,15 +9177,17 @@ const InputCtrl = {
     }
     if (now >= kn.nextAt) {
       this.stepKeyNav(true);
-      if (kn.dirs.length === 0) return;
+      if (kn.dirs.length === 0 || this.isPlayerWalkTickMode()) return;
       if (ViewportCtrl.isAnimating()) kn.wasScrollAnim = true;
       else kn.nextAt = Math.max(kn.nextAt, performance.now() + this.getKeyNavInterval(false));
     }
-    if (kn.dirs.length > 0) kn.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
+    if (kn.dirs.length > 0 && !this.isPlayerWalkTickMode()) {
+      kn.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
+    }
   },
 
   startKeyNavLoop() {
-    if (this.keyNav.rafId === null && this.keyNav.dirs.length > 0) {
+    if (this.keyNav.rafId === null && this.keyNav.dirs.length > 0 && !this.isPlayerWalkTickMode()) {
       this.keyNav.rafId = requestAnimationFrame(t => this.tickKeyNav(t));
     }
   },
@@ -9148,6 +9197,16 @@ const InputCtrl = {
     const kn = this.keyNav;
     if (e.repeat || kn.dirs.includes(e.key)) return;
     kn.dirs.push(e.key);
+    if (this.isPlayerWalkTickMode()) {
+      kn.queuedDir = e.key;
+      if (!SimCtrl.isRunning() && !ViewportCtrl.isAnimating()) {
+        state.playerMoveWaitTicks = 0;
+        SimCtrl.runImmediateTick();
+      } else {
+        SimCtrl.sync();
+      }
+      return;
+    }
     if (!ViewportCtrl.isAnimating()) {
       this.stepKeyNav(false);
       if (kn.dirs.length === 0) return;
@@ -9177,6 +9236,11 @@ const InputCtrl = {
     kn.forceNoClip = !!opts.forceNoClip;
     if (!kn.dirs.includes(key)) kn.dirs.push(key);
     kn.wasScrollAnim = ViewportCtrl.isAnimating();
+    if (this.isPlayerWalkTickMode()) {
+      state.playerMoveWaitTicks = Math.max(state.playerMoveWaitTicks, 3);
+      SimCtrl.sync();
+      return;
+    }
     kn.nextAt = performance.now() + TIMER.keyRepeatInitCellMs;
     this.startKeyNavLoop();
   },
@@ -11168,7 +11232,7 @@ const ActorSimUtil = {
       initCanMove: opts.initCanMove !== undefined ? !!opts.initCanMove : canMove,
       initStayInScreen: opts.initStayInScreen !== undefined ? !!opts.initStayInScreen : stayInScreen,
       nightTriggered: !!opts.nightTriggered,
-      nightStuckMs: opts.nightStuckMs ?? 0,
+      nightStuckTicks: opts.nightStuckTicks ?? 0,
       origInitHomePl: initPl,
       origInitCol: opts.origInitCol ?? initCol,
       origInitRow: opts.origInitRow ?? initRow,
@@ -11191,13 +11255,12 @@ const ActorSimUtil = {
       attackMask: base.aux ?? 0xFF,
       straightBase: base.animParam || 0,
       atkState: opts.atkState ?? 0,
-      atkPoseUntil: opts.atkPoseUntil ?? 0,
       tickCounter: opts.tickCounter ?? 0,
       initStraightLeft,
       straightLeft: opts.straightLeft ?? initStraightLeft,
       enteringDir: opts.enteringDir ?? 0,
-      spawnBlinkUntil: opts.spawnBlinkUntil ?? 0,
-      outOfAreaMs: opts.outOfAreaMs ?? 0,
+      spawnBlinkTicks: opts.spawnBlinkTicks ?? 0,
+      outOfAreaTicks: opts.outOfAreaTicks ?? 0,
       uid: opts.uid
     };
   },
@@ -11234,23 +11297,20 @@ const ActorSimUtil = {
     actor.canMove = !actor.stationary;
     actor.stayInScreen = (actor.flg & 0x20) !== 0;
     actor.nightTriggered = true;
-    actor.nightStuckMs = actor.nightStuckMs || 0;
+    actor.nightStuckTicks = actor.nightStuckTicks || 0;
     return true;
   },
 
   clearActorRuntimeState(actor) {
     if (!actor) return;
     actor.atkState = 0;
-    actor.atkPoseUntil = 0;
     actor.enteringDir = 0;
-    actor.outOfAreaMs = 0;
-    actor.nightStuckMs = 0;
+    actor.outOfAreaTicks = 0;
+    actor.nightStuckTicks = 0;
   },
 
-  registerSpawnBlink(untilTs, minTs = 0) {
-    if (untilTs > minTs && untilTs > state.spawnBlinkMaxUntil) {
-      state.spawnBlinkMaxUntil = untilTs;
-    }
+  registerSpawnBlink(ticks) {
+    if (ticks > state.spawnBlinkMaxTicks) state.spawnBlinkMaxTicks = ticks;
   },
 
   overlapsAnyRect(x0, y0, x1, y1, rects, minDist = 0) {
@@ -11265,14 +11325,14 @@ const ActorSimUtil = {
     return false;
   },
 
-  applyNpcNightToDaySlot(sl, actor, isFixed, blinkMs, opts = {}) {
+  applyNpcNightToDaySlot(sl, actor, isFixed, blinkTicks, opts = {}) {
     const isGone = !!opts.isGone;
     const isMoved = !!opts.isMoved;
     if (isFixed) {
       if (!sl.nightDismissed && (!actor || !actor.nightTriggered)) return false;
       if (!sl.nightDismissed && sl.active && actor && !isGone && !isMoved) {
         this.resetFlagsToInit(actor);
-        actor.nightStuckMs = 0;
+        actor.nightStuckTicks = 0;
         sl.nightDismissed = false;
         return true;
       }
@@ -11280,13 +11340,13 @@ const ActorSimUtil = {
       sl.active = false;
       sl.nightDismissed = false;
       if (opts.onDeactivateFixed) opts.onDeactivateFixed(sl);
-      sl.pendingNightRestore = { isFixed: true, blinkMs };
+      sl.pendingNightRestore = { isFixed: true, blinkTicks };
       return true;
     }
     if (sl.active && actor && !sl.nightDismissed && !isGone) {
       if (actor.nightTriggered) {
         this.resetFlagsToInit(actor);
-        actor.nightStuckMs = 0;
+        actor.nightStuckTicks = 0;
         actor.enteringDir = 0;
         return true;
       }
@@ -11295,7 +11355,7 @@ const ActorSimUtil = {
     if (!sl.nightDismissed) return false;
     if (actor) actor.nightTriggered = false;
     sl.nightDismissed = false;
-    sl.pendingNightRestore = { isFixed: false, blinkMs };
+    sl.pendingNightRestore = { isFixed: false, blinkTicks };
     return true;
   },
 
@@ -11314,7 +11374,6 @@ const ActorSimUtil = {
     if (actor.atkState === 1) {
       // 実機 6307H -> 66FBH (DA7BH=0) -> 6750H -> 674DH (JP 6312H): ポーズ・近接効果解除後、+01H 加算・移動へ
       actor.atkState = 0;
-      actor.atkPoseUntil = 0;
       this.clearEnemyMeleeEffect(actor.uid);
       changed = true;
     } else {
@@ -11362,9 +11421,9 @@ const ActorSimUtil = {
       mid: a.mid, entityKind: a.entityKind,
       dir: a.dir, walkStep: a.walkStep || 0,
       straightLeft: a.straightLeft || 0, tickCounter: a.tickCounter || 0,
-      atkState: a.atkState || 0, atkPoseUntil: a.atkPoseUntil || 0,
-      enteringDir: a.enteringDir || 0, spawnBlinkUntil: a.spawnBlinkUntil || 0,
-      outOfAreaMs: a.outOfAreaMs || 0,
+      atkState: a.atkState || 0,
+      enteringDir: a.enteringDir || 0, spawnBlinkTicks: a.spawnBlinkTicks || 0,
+      outOfAreaTicks: a.outOfAreaTicks || 0,
       initCol: a.initCol, initRow: a.initRow, initDir: a.initDir,
       origInitCol: a.origInitCol ?? a.initCol,
       origInitRow: a.origInitRow ?? a.initRow,
@@ -11375,7 +11434,7 @@ const ActorSimUtil = {
       animOnStop: !!a.animOnStop, stayInScreen: !!a.stayInScreen,
       initFlg: a.initFlg, initStationary: !!a.initStationary,
       initCanMove: !!a.initCanMove, initStayInScreen: !!a.initStayInScreen,
-      nightTriggered: !!a.nightTriggered, nightStuckMs: a.nightStuckMs || 0,
+      nightTriggered: !!a.nightTriggered, nightStuckTicks: a.nightStuckTicks || 0,
       k: a.k, posId: a.posId, eventId: a.eventId,
       special: a.special || null, note: a.note || ""
     };
@@ -11397,10 +11456,11 @@ const ActorSimUtil = {
       origInitRow: saved.origInitRow ?? saved.initRow,
       origInitDir: saved.origInitDir ?? saved.initDir,
       initWalkStep: saved.initWalkStep || 0, initStraightLeft: saved.initStraightLeft || 0,
-      atkState: saved.atkState, atkPoseUntil: saved.atkPoseUntil,
+      atkState: saved.atkState,
       tickCounter: saved.tickCounter, straightLeft: saved.straightLeft,
-      enteringDir: saved.enteringDir, spawnBlinkUntil: saved.spawnBlinkUntil,
-      outOfAreaMs: saved.outOfAreaMs || 0,
+      enteringDir: saved.enteringDir, spawnBlinkTicks: saved.spawnBlinkTicks || 0,
+      outOfAreaTicks: saved.outOfAreaTicks || 0,
+      nightStuckTicks: saved.nightStuckTicks || 0,
       ...extraOpts,
       extra: {
         hostile: saved.hostile, ignoreWall: saved.ignoreWall, noMask: saved.noMask,
@@ -11602,14 +11662,9 @@ const ActorSimUtil = {
   defeat(actor) {
     if (!actor || (actor.entityKind !== "enemy" && actor.entityKind !== "npc_random" && actor.entityKind !== "npc_fixed")) return false;
     if (state.defeatedActors.has(actor.uid) || state.dyingActors.has(actor.uid)) return false;
-    const now = performance.now();
     actor.atkState = 0;
-    actor.atkPoseUntil = 0;
     this.clearEnemyMeleeEffect(actor.uid);
-    state.dyingActors.set(actor.uid, {
-      startedAt: now,
-      disappearAt: now + TIMER.enemyDieFlashMs
-    });
+    state.dyingActors.set(actor.uid, { ticksLeft: TIMER.enemyDieFlashTicks });
     state.hitEffects.push({
       gx: actor.gx,
       gy: actor.isLarge ? (actor.gy + 1) : actor.gy,
@@ -11618,9 +11673,8 @@ const ActorSimUtil = {
       homeRow: actor.homeRow + (actor.isLarge ? 1 : 0),
       actorRow: actor.homeRow,
       actorHCells: actor.hCells,
-      startedAt: now,
-      until: now + TIMER.hitFxDurationMs,
-      lastPhase: 0
+      ageTicks: 0,
+      maxTicks: TIMER.hitFxTicks
     });
     const btnRr = $("btnRerollSpawn");
     if (btnRr && btnRr.disabled) btnRr.disabled = false;
@@ -11659,7 +11713,7 @@ const ActorSimUtil = {
     return (pgY >= by) ? 0x0F : 0x07;
   },
 
-  resolveEnemyAttack(actor, ctx, nowTs) {
+  resolveEnemyAttack(actor, ctx) {
     const reach = actor.reach || 0;
     const { pgX, pgY, ax, ay } = ctx;
     const aimBit = ((actor.flg & 0x02) !== 0);
@@ -11692,7 +11746,6 @@ const ActorSimUtil = {
 
       const dirBit = this.DIR_IDX_TO_BIT[dirIdx];
       if (aimBit) actor.dir = dirBit;
-      actor.atkPoseUntil = nowTs + TIMER.enemyAtkPoseMaxMs;
       if (firstOccStep >= 1 && actor.bulletId !== null && actor.bulletId !== undefined) {
         const effTbl = actor.isLarge ? HYD3_GFX_DB.attackOffsets.enemyLargeMelee : HYD3_GFX_DB.attackOffsets.melee;
         const [eox, eoy] = effTbl[dirBit] || [0, 2];
@@ -11708,11 +11761,10 @@ const ActorSimUtil = {
           relX: ctx.baseCol + eox,
           relY: ctx.baseRow + eoy,
           bulletId: actor.bulletId,
-          dir: dirBit,
-          until: 0
+          dir: dirBit
         });
       }
-      PlayerCtrl.onHitByEnemy(actor, "近接攻撃", nowTs);
+      PlayerCtrl.onHitByEnemy(actor, "近接攻撃");
       return true;
     }
 
@@ -11731,7 +11783,6 @@ const ActorSimUtil = {
 
     const dirBit = this.DIR_IDX_TO_BIT[dirIdx];
     if (shouldTurnAndAim) actor.dir = dirBit;
-    actor.atkPoseUntil = nowTs + TIMER.enemyAtkPoseMaxMs;
     state.enemyShots.push({
       ownerUid: actor.uid,
       ownerKey: ctx.ownerKey,
@@ -11747,7 +11798,7 @@ const ActorSimUtil = {
     return true;
   },
 
-  stepEnemyShots(env, nowTs) {
+  stepEnemyShots(env) {
     if (!state.rom || state.enemyShots.length === 0) return false;
     if (!env.canRun()) {
       state.enemyShots = [];
@@ -11756,7 +11807,7 @@ const ActorSimUtil = {
     const nextShots = [];
     for (const s of state.enemyShots) {
       if (env.hitsPlayer(s.gx, s.gy)) {
-        PlayerCtrl.onHitByEnemy(s, "遠距離攻撃", nowTs);
+        PlayerCtrl.onHitByEnemy(s, "遠距離攻撃");
         continue;
       }
       s.remain--;
@@ -11790,7 +11841,7 @@ const ActorSimUtil = {
 
       if (env.isWall(nx, ny + 1)) continue;
       if (env.hitsPlayer(nx, ny)) {
-        PlayerCtrl.onHitByEnemy(s, "遠距離攻撃", nowTs);
+        PlayerCtrl.onHitByEnemy(s, "遠距離攻撃");
         continue;
       }
       if (env.isEnemyOcc(nx, ny, s.ownerUid)) continue;
@@ -11897,14 +11948,14 @@ const WorldSim = {
 
   applyRestoredActorState(wa, sw, initPl) {
     wa.dir = sw.dir; wa.walkStep = sw.walkStep; wa.straightLeft = sw.straightLeft;
-    wa.tickCounter = sw.tickCounter; wa.atkState = sw.atkState; wa.atkPoseUntil = sw.atkPoseUntil;
-    wa.enteringDir = sw.enteringDir; wa.spawnBlinkUntil = sw.spawnBlinkUntil;
-    wa.outOfAreaMs = sw.outOfAreaMs || 0;
+    wa.tickCounter = sw.tickCounter; wa.atkState = sw.atkState;
+    wa.enteringDir = sw.enteringDir; wa.spawnBlinkTicks = sw.spawnBlinkTicks || 0;
+    wa.outOfAreaTicks = sw.outOfAreaTicks || 0;
     wa.flg = sw.flg ?? wa.flg; wa.stationary = !!sw.stationary;
     wa.canMove = !!sw.canMove; wa.stayInScreen = !!sw.stayInScreen;
     wa.initFlg = sw.initFlg ?? wa.initFlg; wa.initStationary = sw.initStationary ?? wa.initStationary;
     wa.initCanMove = sw.initCanMove ?? wa.initCanMove; wa.initStayInScreen = sw.initStayInScreen ?? wa.initStayInScreen;
-    wa.nightTriggered = !!sw.nightTriggered; wa.nightStuckMs = sw.nightStuckMs || 0;
+    wa.nightTriggered = !!sw.nightTriggered; wa.nightStuckTicks = sw.nightStuckTicks || 0;
     wa.initHomePl = initPl; wa.initCol = sw.initCol; wa.initRow = sw.initRow;
     wa.initGx = initPl.cellX + sw.initCol; wa.initGy = initPl.cellY + sw.initRow;
     wa.initDir = sw.initDir; wa.initWalkStep = sw.initWalkStep; wa.initStraightLeft = sw.initStraightLeft;
@@ -11948,7 +11999,7 @@ const WorldSim = {
     slB.key = tmpKey;
     slB.pl = tmpPl;
     if (slA.active && slA.wa) {
-      slA.wa.outOfAreaMs = 0;
+      slA.wa.outOfAreaTicks = 0;
       slA.wa.initHomePl = slA.pl;
       slA.wa.initCol = slA.wa.homeCol;
       slA.wa.initRow = slA.wa.homeRow;
@@ -11956,7 +12007,7 @@ const WorldSim = {
       slA.wa.initGy = slA.wa.gy;
     }
     if (slB.active && slB.wa) {
-      slB.wa.outOfAreaMs = 0;
+      slB.wa.outOfAreaTicks = 0;
       slB.wa.initHomePl = slB.pl;
       slB.wa.initCol = slB.wa.homeCol;
       slB.wa.initRow = slB.wa.homeRow;
@@ -12158,7 +12209,6 @@ const WorldSim = {
     const curSig = WorldSim.getEntityPersistSig();
     if (MapCache.entityPersist.sig !== curSig || MapCache.entityPersist.slots.size === 0) return;
     const slotsMap = MapCache.entityPersist.slots;
-    const nowTs = performance.now();
     const findMainPl = key => {
       let list = entities.mainPlsByKey && entities.mainPlsByKey.get(key);
       if ((!list || list.length === 0) && state.mapId === 0x00) {
@@ -12200,7 +12250,7 @@ const WorldSim = {
       }
       sl.active = saved.active;
       sl.nightDismissed = !!saved.nightDismissed;
-      ActorSimUtil.registerSpawnBlink(sl.wa.spawnBlinkUntil, nowTs);
+      ActorSimUtil.registerSpawnBlink(sl.wa.spawnBlinkTicks);
     }
 
     for (const [uid, saved] of slotsMap.entries()) {
@@ -12219,7 +12269,7 @@ const WorldSim = {
       else if (saved.kind === "npc_random") entities.npcRandomSlots.push(sl);
       else entities.npcFixedSlots.push(sl);
       entities.slotsByUid.set(uid, sl);
-      ActorSimUtil.registerSpawnBlink(wa.spawnBlinkUntil, nowTs);
+      ActorSimUtil.registerSpawnBlink(wa.spawnBlinkTicks);
     }
   },
 
@@ -12486,7 +12536,6 @@ const WorldSim = {
       ent.npcRandomSlots.some(s => s.pendingNightRestore);
     if (!hasPending) return false;
 
-    const nowTs = SimCtrl.getNow();
     const activeRects = [];
     for (const wa of ent.worldActors) {
       if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
@@ -12510,7 +12559,7 @@ const WorldSim = {
       const initPl = wa.initHomePl || sl.pl;
       if (!initPl || !canPlaceSpot(initPl, wa.initCol, wa.initRow)) continue;
       sl.pendingNightRestore = null;
-      WorldSim.commitRespawnFixedNpc(sl, req.blinkMs, nowTs);
+      WorldSim.commitRespawnFixedNpc(sl, req.blinkTicks);
       WorldSim.pushActorMirrorRects(ent, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
       restoredAny = true;
     }
@@ -12527,7 +12576,7 @@ const WorldSim = {
       if (!initPl || !canPlaceSpot(initPl, tc, tr)) continue;
       sl.pendingNightRestore = null;
       sl.pl = initPl;
-      const spawned = WorldSim.commitRespawnNpc(sl, tc, tr, tDir, req.blinkMs, nowTs, {
+      const spawned = WorldSim.commitRespawnNpc(sl, tc, tr, tDir, req.blinkTicks, {
         straightSteps: wa.initStraightLeft || 0
       });
       if (spawned) {
@@ -12541,14 +12590,14 @@ const WorldSim = {
 
   restoreWorldEntitiesFromNightToDay(ent) {
     if (!ent) return false;
-    const blinkMs = MapGeo.isSingleCenterWindowMode() ? TIMER.spawnBlinkMs : TIMER.spawnBlinkMultiMs;
+    const blinkTicks = TIMER.spawnBlinkTicks;
     let changed = false;
 
-    // 1. 固定NPC: 位置が変わっていた(移動・消滅)場合、元位置へ0.5秒点滅復帰（重なりチェック付き）
+    // 1. 固定NPC: 位置が変わっていた(移動・消滅)場合、元位置へ点滅復帰（重なりチェック付き）
     for (const sl of ent.npcFixedSlots) {
       const wa = sl.wa;
       if (!wa) continue;
-      if (ActorSimUtil.applyNpcNightToDaySlot(sl, wa, true, blinkMs, {
+      if (ActorSimUtil.applyNpcNightToDaySlot(sl, wa, true, blinkTicks, {
         isGone: state.defeatedActors.has(sl.uid),
         isMoved: wa.homeKey !== sl.key || wa.homeCol !== wa.initCol || wa.homeRow !== wa.initRow,
         onDeactivateFixed: () => {
@@ -12560,11 +12609,11 @@ const WorldSim = {
       }
     }
 
-    // 2. ランダムNPC: 残存個体は現在位置で復帰、消えていた個体は初期配置へ0.5秒点滅出現（重なりチェック付き）
+    // 2. ランダムNPC: 残存個体は現在位置で復帰、消えていた個体は初期配置へ点滅出現（重なりチェック付き）
     for (const sl of ent.npcRandomSlots) {
       const wa = sl.wa;
       if (!wa) continue;
-      if (ActorSimUtil.applyNpcNightToDaySlot(sl, wa, false, blinkMs, {
+      if (ActorSimUtil.applyNpcNightToDaySlot(sl, wa, false, blinkTicks, {
         isGone: state.defeatedActors.has(sl.uid)
       })) {
         changed = true;
@@ -12601,7 +12650,7 @@ const WorldSim = {
       }
     }
     const ent = WorldSim.getWorldEntitiesCached();
-    const blinkMs = MapGeo.isSingleCenterWindowMode() ? TIMER.spawnBlinkMs : TIMER.spawnBlinkMultiMs;
+    const blinkTicks = TIMER.spawnBlinkTicks;
     let changed = false;
 
     for (const sl of ent.npcFixedSlots) {
@@ -12610,7 +12659,7 @@ const WorldSim = {
       sl.nightDismissed = false;
       sl.respawnNow = false;
       state.defeatedActors.add(sl.uid);
-      sl.pendingNightRestore = { isFixed: true, blinkMs };
+      sl.pendingNightRestore = { isFixed: true, blinkTicks };
       changed = true;
     }
     for (const sl of ent.npcRandomSlots) {
@@ -12618,7 +12667,7 @@ const WorldSim = {
       sl.nightDismissed = false;
       sl.respawnNow = false;
       state.defeatedActors.add(sl.uid);
-      sl.pendingNightRestore = { isFixed: false, blinkMs };
+      sl.pendingNightRestore = { isFixed: false, blinkTicks };
       changed = true;
     }
 
@@ -12736,8 +12785,7 @@ const WorldSim = {
         wa.dir = wa.initDir;
         wa.walkStep = wa.initWalkStep;
         wa.atkState = 0;
-        wa.atkPoseUntil = 0;
-        wa.outOfAreaMs = 0;
+        wa.outOfAreaTicks = 0;
         wa.straightLeft = wa.initStraightLeft || 0;
         changed = true;
       }
@@ -12745,7 +12793,7 @@ const WorldSim = {
     if (changed) state.actorMoveVersion++;
   },
 
-  tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs, loopPlsByKey = null) {
+  tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, loopPlsByKey = null) {
     if (state.playerMode === "none" || state.actionMode !== "attack" || !state.selectedCell) return false;
     if ((wa.flg & 0x80) === 0 || wa.isGood) return false;
     const reach = wa.reach || 0;
@@ -12773,10 +12821,10 @@ const WorldSim = {
       baseCol: wa.homeCol,
       baseRow: wa.homeRow,
       singleMode: false
-    }, nowTs);
+    });
   },
 
-  stepEnemyShots(nowTs) {
+  stepEnemyShots() {
     if (!state.rom || state.enemyShots.length === 0) return false;
     const { worldGeo, worldActors, screenMap } = WorldSim.getWorldEntitiesCached();
     const pPlWorld = state.selectedCell ? MapGeo.findPlacementForCell(worldGeo, state.selectedCell) : null;
@@ -12820,7 +12868,7 @@ const WorldSim = {
         wa.uid !== ownerUid && !state.defeatedActors.has(wa.uid) && !state.dyingActors.has(wa.uid) &&
         gx >= wa.gx && gx <= wa.gx + 1 && gy >= wa.gy && gy <= wa.gy + wa.hCells - 1
       )
-    }, nowTs);
+    });
   },
 
   buildWorldActorOccGrid(entities) {
@@ -13042,7 +13090,7 @@ const WorldSim = {
     return true;
   },
 
-  stepWorldActors(nowTs = performance.now()) {
+  stepWorldActors() {
     if (!state.rom || state.actionMode === "none") return false;
     if (state.npcMode === "none" && !state.ovEnemy) return false;
     const entities = WorldSim.getWorldEntitiesCached();
@@ -13129,10 +13177,6 @@ const WorldSim = {
     for (let i = 0; i < worldActors.length; i++) {
       const wa = worldActors[i];
       if (state.defeatedActors.has(wa.uid) || state.dyingActors.has(wa.uid)) continue;
-      if (wa.spawnBlinkUntil) {
-        if (wa.spawnBlinkUntil > nowTs) continue;
-        wa.spawnBlinkUntil = 0;
-      }
 
       // 0. 発生エリア外かつ視界外（画面単位+中央ONは窓外、全体表示はビューポート外）の敵を一定時間後に自然消滅させ元エリアへ戻す
       if (wa.entityKind === "enemy" && slotsByUid) {
@@ -13141,10 +13185,10 @@ const WorldSim = {
           const inCurrent = curZone ? WorldSim.isActorInZone(wa, curZone) : (wa.homeKey === state.curKey);
           const inVis = isSingleCenter ? inCurrent : (visRect ? WorldSim.isActorVisibleInViewportRect(state.renderGeo, wa, visRect) : true);
           if (state.respawnMode === "none" || wa.homeKey === sl.key || inCurrent || inVis) {
-            if (wa.outOfAreaMs) wa.outOfAreaMs = 0;
+            if (wa.outOfAreaTicks) wa.outOfAreaTicks = 0;
           } else {
-            wa.outOfAreaMs = (wa.outOfAreaMs || 0) + TIMER.actorStepMs;
-            if (wa.outOfAreaMs >= TIMER.enemyOutOfAreaDespawnMs) {
+            wa.outOfAreaTicks = (wa.outOfAreaTicks || 0) + 1;
+            if (wa.outOfAreaTicks >= TIMER.enemyOutOfAreaDespawnTicks) {
               paintOcc(wa, -1, i);
               ActorSimUtil.clearActorRuntimeState(wa);
               enemyCountByKey.set(wa.homeKey, Math.max(0, (enemyCountByKey.get(wa.homeKey) || 1) - 1));
@@ -13163,8 +13207,8 @@ const WorldSim = {
       // 0.5 全体表示の 20時帰宅中 NPC: 発生エリア外へ出ている場合、および囲い等でエリア外へ出られない場合のタイマー消滅
       if (!MapGeo.isSingleCenterWindowMode() && wa.isNpc && wa.nightTriggered && !wa.stationary) {
         const sl = slotsByUid && slotsByUid.get(wa.uid);
-        wa.nightStuckMs = (wa.nightStuckMs || 0) + TIMER.actorStepMs;
-        if ((sl && wa.homeKey !== sl.key) || wa.nightStuckMs >= TIMER.nightNpcDespawnMs) {
+        wa.nightStuckTicks = (wa.nightStuckTicks || 0) + 1;
+        if ((sl && wa.homeKey !== sl.key) || wa.nightStuckTicks >= TIMER.nightNpcDespawnTicks) {
           paintOcc(wa, -1, i);
           ActorSimUtil.clearActorRuntimeState(wa);
           if (sl) { sl.active = false; sl.nightDismissed = true; }
@@ -13176,7 +13220,7 @@ const WorldSim = {
       }
 
       if (ActorSimUtil.stepOneActorTick(wa, {
-        tryAttack: () => WorldSim.tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, nowTs, loopPlsByKey),
+        tryAttack: () => WorldSim.tryEnemyAttackAtTick(wa, worldGeo, screenMap, occGrid, loopPlsByKey),
         stepEntering: () => WorldSim.stepEnteringActor(wa, i, stepCtx),
         getChaseTarget: () => {
           const isChase = !wa.isNpc && !wa.isGood && ((wa.flg & 0x80) !== 0);
@@ -13321,7 +13365,7 @@ const WorldSim = {
     ], (sp, v) => tryAtGlobal(sp.isH ? v : sp.fixed, sp.isH ? sp.fixed : v, sp.dir));
   },
 
-  commitRespawnEnemy(entities, slot, m, col, row, dir, blinkMs, nowTs, opts = {}) {
+  commitRespawnEnemy(entities, slot, m, col, row, dir, blinkTicks, opts = {}) {
     const pl = slot.pl;
     const hCells = m.isLarge ? 3 : 2;
     const canMove = !(m.flg & 0x04);
@@ -13332,11 +13376,10 @@ const WorldSim = {
       walkStep: (opts.walkStep !== undefined) ? opts.walkStep : Math.floor(Math.random() * 2),
       canMove,
       atkState: (opts.atkState !== undefined) ? opts.atkState : 0,
-      atkPoseUntil: (opts.atkPoseUntil !== undefined) ? opts.atkPoseUntil : 0,
       tickCounter: (opts.tickCounter !== undefined) ? opts.tickCounter : ((5 - slot.slotIdx) & 0xFF),
       straightLeft: (opts.straightSteps !== undefined) ? opts.straightSteps : (m.straightSteps || 0),
       enteringDir: opts.enteringDir || 0,
-      spawnBlinkUntil: blinkMs > 0 ? (nowTs + blinkMs) : 0,
+      spawnBlinkTicks: blinkTicks > 0 ? blinkTicks : 0,
       uid: slot.uid,
       extra: {
         slot: slot.slotIdx,
@@ -13358,11 +13401,11 @@ const WorldSim = {
     state.defeatedActors.delete(slot.uid);
     state.defeatedVersion++;
     state.actorMoveVersion++;
-    ActorSimUtil.registerSpawnBlink(slot.wa.spawnBlinkUntil, nowTs);
+    ActorSimUtil.registerSpawnBlink(slot.wa.spawnBlinkTicks);
     return slot.wa;
   },
 
-  commitRespawnNpc(slot, col, row, dir, blinkMs, nowTs, opts = {}) {
+  commitRespawnNpc(slot, col, row, dir, blinkTicks, opts = {}) {
     const wa = slot.wa;
     if (!wa) return null;
     const pl = slot.pl;
@@ -13379,11 +13422,10 @@ const WorldSim = {
     wa.initDir = dir;
     wa.initWalkStep = walkStep;
     wa.atkState = 0;
-    wa.atkPoseUntil = 0;
     wa.straightLeft = (opts.straightSteps !== undefined) ? opts.straightSteps : (wa.initStraightLeft || 0);
     ActorSimUtil.resetFlagsToInit(wa);
     wa.enteringDir = opts.enteringDir || 0;
-    wa.spawnBlinkUntil = blinkMs > 0 ? (nowTs + blinkMs) : 0;
+    wa.spawnBlinkTicks = blinkTicks > 0 ? blinkTicks : 0;
     slot.active = true;
     slot.nightDismissed = false;
     slot.pendingNightRestore = null;
@@ -13392,7 +13434,7 @@ const WorldSim = {
     state.defeatedActors.delete(slot.uid);
     state.defeatedVersion++;
     state.actorMoveVersion++;
-    ActorSimUtil.registerSpawnBlink(wa.spawnBlinkUntil, nowTs);
+    ActorSimUtil.registerSpawnBlink(wa.spawnBlinkTicks);
     return wa;
   },
 
@@ -13415,7 +13457,7 @@ const WorldSim = {
     return true;
   },
 
-  commitRespawnFixedNpc(slot, blinkMs, nowTs) {
+  commitRespawnFixedNpc(slot, blinkTicks) {
     const wa = slot && slot.wa;
     if (!wa) return null;
     const initPl = wa.initHomePl || slot.pl;
@@ -13424,12 +13466,11 @@ const WorldSim = {
     wa.dir = wa.initDir;
     wa.walkStep = wa.initWalkStep || 0;
     wa.atkState = 0;
-    wa.atkPoseUntil = 0;
     wa.straightLeft = wa.initStraightLeft || 0;
     ActorSimUtil.resetFlagsToInit(wa);
-    wa.nightStuckMs = 0;
+    wa.nightStuckTicks = 0;
     wa.enteringDir = 0;
-    wa.spawnBlinkUntil = blinkMs > 0 ? (nowTs + blinkMs) : 0;
+    wa.spawnBlinkTicks = blinkTicks > 0 ? blinkTicks : 0;
     slot.active = true;
     slot.nightDismissed = false;
     slot.pendingNightRestore = null;
@@ -13438,7 +13479,7 @@ const WorldSim = {
     state.defeatedActors.delete(slot.uid);
     state.defeatedVersion++;
     state.actorMoveVersion++;
-    ActorSimUtil.registerSpawnBlink(wa.spawnBlinkUntil, nowTs);
+    ActorSimUtil.registerSpawnBlink(wa.spawnBlinkTicks);
     return wa;
   },
 
@@ -13553,7 +13594,7 @@ const WorldSim = {
     return null;
   },
 
-  stepRespawnsMultiArea(ctx, nowTs) {
+  stepRespawnsMultiArea(ctx) {
     const {
       geo, entities, screenMap, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots,
       allowEnemy, allowNpc, allowFixedNpc, activeRects, playerWorldRects, selfRenderPl, playerRenderRect, zone
@@ -13625,7 +13666,7 @@ const WorldSim = {
           if (!m) continue;
           const spot = WorldSim.findZoneInnerEdgeSpot(ctx, zone, m.isLarge ? 3 : 2, m.ignoreWall, slot.key);
           if (!spot) continue;
-          const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
+          const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkTicks);
           WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
           areaEnemyCountByKey.set(slot.key, (areaEnemyCountByKey.get(slot.key) || 0) + 1);
           zoneEnemyCount++;
@@ -13637,7 +13678,7 @@ const WorldSim = {
           const scr = screenMap.get(slot.key) || MapCache.loadScreen(state.mapId, slot.key);
           const spot = WorldSim.findAnySpotOnPl(rep.pl, slot.pl, scr, m.isLarge ? 3 : 2, m.ignoreWall, activeRects, playerWorldRects, playerRenderRect, 12, zone);
           if (!spot) continue;
-          const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
+          const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, TIMER.spawnBlinkTicks);
           WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
           areaEnemyCountByKey.set(slot.key, (areaEnemyCountByKey.get(slot.key) || 0) + 1);
           respawnedAny = true;
@@ -13660,7 +13701,7 @@ const WorldSim = {
           ? WorldSim.findZoneInnerEdgeSpot(ctx, zone, 2, false, slot.key)
           : WorldSim.findEdgeSpotOnPl(rep.pl, slot.pl, scr, 2, false, activeRects, playerWorldRects, playerRenderRect, zone);
         if (!spot) continue;
-        const wa = WorldSim.commitRespawnNpc(slot, spot.col, spot.row, spot.dir, TIMER.spawnBlinkMultiMs, nowTs);
+        const wa = WorldSim.commitRespawnNpc(slot, spot.col, spot.row, spot.dir, TIMER.spawnBlinkTicks);
         if (wa) {
           WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
           respawnedAny = true;
@@ -13677,7 +13718,7 @@ const WorldSim = {
         if (!slot.respawnNow && !zoneKeyInfo.has(slot.key) && Math.random() >= 0.5) continue;
         if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
         if (!WorldSim.canRespawnFixedNpcAt(slot, rep.pl, activeRects, playerWorldRects, playerRenderRect)) continue;
-        const wa = WorldSim.commitRespawnFixedNpc(slot, TIMER.spawnBlinkMultiMs, nowTs);
+        const wa = WorldSim.commitRespawnFixedNpc(slot, TIMER.spawnBlinkTicks);
         if (wa) {
           WorldSim.pushActorMirrorRects(entities, activeRects, wa.homePl, wa.homeCol, wa.homeRow, wa.hCells);
           respawnedAny = true;
@@ -13687,7 +13728,7 @@ const WorldSim = {
     return respawnedAny;
   },
 
-  stepRespawnsSingleCenter(ctx, nowTs) {
+  stepRespawnsSingleCenter(ctx) {
     const {
       geo, entities, enemyPool, enemySlots, npcRandomSlots, npcFixedSlots,
       allowEnemy, allowNpc, allowFixedNpc, activeRects, playerWorldRects, playerRenderRect, zone
@@ -13709,7 +13750,7 @@ const WorldSim = {
         if (!m) continue;
         const spot = pickWinOutsideSpot(m.isLarge ? 3 : 2, m.ignoreWall, slot.key, false);
         if (!spot) continue;
-        const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, 0, nowTs, {
+        const wa = WorldSim.commitRespawnEnemy(entities, slot, m, spot.col, spot.row, spot.dir, 0, {
           enteringDir: spot.enteringDir,
           straightSteps: spot.straightSteps
         });
@@ -13726,7 +13767,7 @@ const WorldSim = {
         if (!ActorSimUtil.shouldNpcRespawn(slot.wa, slot)) continue;
         const spot = pickWinOutsideSpot(2, false, slot.key, true);
         if (!spot) continue;
-        const wa = WorldSim.commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, nowTs, {
+        const wa = WorldSim.commitRespawnNpc(slot, spot.col, spot.row, spot.dir, 0, {
           enteringDir: spot.enteringDir,
           straightSteps: spot.straightSteps
         });
@@ -13745,7 +13786,7 @@ const WorldSim = {
         const zRect = zone.areaRects.find(r => r.key === slot.key);
         const renderPl = zRect ? zRect.pl : null;
         if (!WorldSim.canRespawnFixedNpcAt(slot, renderPl, activeRects, playerWorldRects, playerRenderRect)) continue;
-        const wa = WorldSim.commitRespawnFixedNpc(slot, TIMER.spawnBlinkMs, nowTs);
+        const wa = WorldSim.commitRespawnFixedNpc(slot, TIMER.spawnBlinkTicks);
         if (wa) {
           activeRects.push({ x0: wa.gx, y0: wa.gy, x1: wa.gx + 1, y1: wa.gy + 1 });
           respawnedAny = true;
@@ -13796,13 +13837,13 @@ const WorldSim = {
     };
   },
 
-  stepRespawns(nowTs = performance.now()) {
+  stepRespawns() {
     const ctx = WorldSim.buildRespawnContext();
     if (!ctx) return false;
 
-    if (MapGeo.isSingleCenterWindowMode()) return WorldSim.stepRespawnsSingleCenter(ctx, nowTs);
+    if (MapGeo.isSingleCenterWindowMode()) return WorldSim.stepRespawnsSingleCenter(ctx);
 
-    return WorldSim.stepRespawnsMultiArea(ctx, nowTs);
+    return WorldSim.stepRespawnsMultiArea(ctx);
   },
 
   clearEnemiesOverlapping(key, rects) {
@@ -14549,15 +14590,15 @@ const SingleSim = {
         origInitDir: wa.origInitDir ?? wa.initDir,
         initWalkStep: wa.initWalkStep || 0, initStraightLeft: wa.initStraightLeft || 0,
         straightLeft: wa.straightLeft || 0, tickCounter: wa.tickCounter || 0,
-        atkState: wa.atkState || 0, atkPoseUntil: wa.atkPoseUntil || 0,
-        enteringDir: wa.enteringDir || 0, spawnBlinkUntil: wa.spawnBlinkUntil || 0,
-        nightTriggered: !!wa.nightTriggered, nightStuckMs: wa.nightStuckMs || 0,
+        atkState: wa.atkState || 0,
+        enteringDir: wa.enteringDir || 0, spawnBlinkTicks: wa.spawnBlinkTicks || 0,
+        nightTriggered: !!wa.nightTriggered, nightStuckTicks: wa.nightStuckTicks || 0,
         slot: sIdx, uid: wSl.uid, sourceUid: wSl.uid
       }) : null;
       let pendingRestore = null;
       if (!alive && !this.npcNight && !this.nightLeaving) {
         if (wSl.pendingNightRestore) pendingRestore = { ...wSl.pendingNightRestore };
-        else if (wSl.respawnNow) pendingRestore = { isFixed: (kind === "npc_fixed"), blinkMs: TIMER.spawnBlinkMs };
+        else if (wSl.respawnNow) pendingRestore = { isFixed: (kind === "npc_fixed"), blinkTicks: TIMER.spawnBlinkTicks };
       }
       this.slots[sIdx] = {
         slotIdx: sIdx, kind, active: alive, waitTicks: wSl.waitTicks || 0, actor,
@@ -14630,8 +14671,7 @@ const SingleSim = {
         dir: wa.dir, walkStep: wa.walkStep || 0, flg: wa.flg,
         canMove: wa.canMove, straightLeft: wa.straightLeft || 0,
         tickCounter: wa.tickCounter || 0, atkState: wa.atkState || 0,
-        atkPoseUntil: wa.atkPoseUntil || 0, enteringDir: 0,
-        spawnBlinkUntil: wa.spawnBlinkUntil || 0,
+        enteringDir: 0, spawnBlinkTicks: wa.spawnBlinkTicks || 0,
         slot: slotIdx, uid, sourceUid: wa.uid
       });
     };
@@ -14671,11 +14711,10 @@ const SingleSim = {
         walkStep: actor.walkStep || 0,
         canMove: actor.canMove,
         atkState: actor.atkState || 0,
-        atkPoseUntil: actor.atkPoseUntil || 0,
         tickCounter: actor.tickCounter || 0,
         straightLeft: actor.straightLeft || 0,
         enteringDir: 0,
-        spawnBlinkUntil: actor.spawnBlinkUntil || 0,
+        spawnBlinkTicks: actor.spawnBlinkTicks || 0,
         uid: wSl.uid,
         extra: {
           slot: wSl.slotIdx ?? 0,
@@ -14691,10 +14730,9 @@ const SingleSim = {
       wa.straightLeft = actor.straightLeft || 0;
       wa.tickCounter = actor.tickCounter || 0;
       wa.atkState = actor.atkState || 0;
-      wa.atkPoseUntil = actor.atkPoseUntil || 0;
       wa.enteringDir = 0;
-      wa.spawnBlinkUntil = actor.spawnBlinkUntil || 0;
-      wa.outOfAreaMs = 0;
+      wa.spawnBlinkTicks = actor.spawnBlinkTicks || 0;
+      wa.outOfAreaTicks = 0;
     }
     wSl.initialPlaced = true;
     wSl.active = true;
@@ -14802,9 +14840,9 @@ const SingleSim = {
       Object.assign(wSl.wa, {
         dir: a.dir, walkStep: a.walkStep || 0, flg: a.flg,
         stationary: !!a.stationary, canMove: !!a.canMove, stayInScreen: !!a.stayInScreen,
-        nightTriggered: !!a.nightTriggered, nightStuckMs: a.nightStuckMs || 0,
+        nightTriggered: !!a.nightTriggered, nightStuckTicks: a.nightStuckTicks || 0,
         straightLeft: a.straightLeft || 0, tickCounter: a.tickCounter || 0,
-        enteringDir: inside ? 0 : (a.enteringDir || 0), spawnBlinkUntil: a.spawnBlinkUntil || 0
+        enteringDir: inside ? 0 : (a.enteringDir || 0), spawnBlinkTicks: a.spawnBlinkTicks || 0
       });
       wSl.active = true;
       wSl.nightDismissed = false;
@@ -14995,7 +15033,6 @@ const SingleSim = {
 
   restoreSnapshot(snap) {
     if (!snap || !state.rom) return;
-    const nowTs = performance.now();
     const rebuildActor = (pa, key) => {
       if (!pa) return null;
       const m = EncounterResolver.getMasterEntry(state.rom, state.profile, pa.mid);
@@ -15005,7 +15042,7 @@ const SingleSim = {
           spaceSuitOnly: pa.entityKind === "enemy" && MAP_GAME_META.spaceSuitSpawnMaps.includes(snap.mapId)
         }
       }));
-      ActorSimUtil.registerSpawnBlink(a.spawnBlinkUntil, nowTs);
+      ActorSimUtil.registerSpawnBlink(a.spawnBlinkTicks);
       return a;
     };
     const rebuildSlot = (ps, key) => ({
@@ -15061,7 +15098,6 @@ const SingleSim = {
         a.dir = a.initDir;
         a.walkStep = a.initWalkStep || 0;
         a.atkState = 0;
-        a.atkPoseUntil = 0;
         a.straightLeft = a.initStraightLeft || 0;
         changed = true;
       }
@@ -15075,12 +15111,11 @@ const SingleSim = {
     if (state.timeKey === "night" || this.npcNight || this.nightLeaving) return false;
     if (!this.slots.some(s => s.pendingNightRestore)) return false;
 
-    const nowTs = SimCtrl.getNow();
     const scr = MapCache.loadScreen(this.mapId, this.key);
     const buf = this.buildFlagBuffer(scr, { includePlayer: true, includeActors: true, excludeDying: true });
     let restoredAny = false;
 
-    // 1. 固定NPCを先に元位置へ 0.5秒点滅復帰（重なりがあれば保留）
+    // 1. 固定NPCを先に元位置へ点滅復帰（重なりがあれば保留）
     for (const sl of this.slots) {
       const req = sl.pendingNightRestore;
       if (!req || sl.kind !== "npc_fixed" || !sl.fixedDef) continue;
@@ -15090,20 +15125,20 @@ const SingleSim = {
       if ((this.readBoxFlags(buf, bx, by, 2, -1) & 0x81) !== 0) continue;
       sl.pendingNightRestore = null;
       const actor = this._createFixedNpcActor(fNpc, this.key, sl.slotIdx, {
-        spawnBlinkUntil: nowTs + req.blinkMs
+        spawnBlinkTicks: req.blinkTicks
       });
       sl.active = true;
       sl.nightDismissed = false;
       sl.respawnNow = false;
       sl.waitTicks = 0;
       sl.actor = actor;
-      ActorSimUtil.registerSpawnBlink(actor.spawnBlinkUntil, nowTs);
+      ActorSimUtil.registerSpawnBlink(actor.spawnBlinkTicks);
       this.paintActorOcc(buf, actor, buf.actors.length);
       buf.actors.push(actor);
       restoredAny = true;
     }
 
-    // 2. 消えていたランダムNPCを初期配置へ 0.5秒点滅復帰（重なりがあれば保留）
+    // 2. 消えていたランダムNPCを初期配置へ点滅復帰（重なりがあれば保留）
     for (const sl of this.slots) {
       const req = sl.pendingNightRestore;
       if (!req || sl.kind !== "npc_random" || !sl.randDef) continue;
@@ -15118,14 +15153,14 @@ const SingleSim = {
       sl.pendingNightRestore = null;
       const dir = rNpc.dir || DIR_CHOICES[Math.floor(Math.random() * 4)];
       const actor = this._createRandomNpcActor(rNpc, this.key, tc, tr, dir, sl.slotIdx, {
-        spawnBlinkUntil: nowTs + req.blinkMs
+        spawnBlinkTicks: req.blinkTicks
       });
       sl.active = true;
       sl.nightDismissed = false;
       sl.respawnNow = false;
       sl.waitTicks = 0;
       sl.actor = actor;
-      ActorSimUtil.registerSpawnBlink(actor.spawnBlinkUntil, nowTs);
+      ActorSimUtil.registerSpawnBlink(actor.spawnBlinkTicks);
       this.paintActorOcc(buf, actor, buf.actors.length);
       buf.actors.push(actor);
       restoredAny = true;
@@ -15135,7 +15170,7 @@ const SingleSim = {
     return restoredAny;
   },
 
-  // 夜→朝(昼/朝夕)復帰: 帰宅中・夜入室のどちらからでも 0.5秒点滅＋自機重なり保留で復帰（現存ランダムNPCは座標維持）
+  // 夜→朝(昼/朝夕)復帰: 帰宅中・夜入室のどちらからでも点滅＋自機重なり保留で復帰（現存ランダムNPCは座標維持）
   restoreFromNightToDay() {
     if (!this.isActive() || !SimCtrl.isNightNpcMap(this.mapId)) return false;
     this.nightLeaving = false;
@@ -15157,7 +15192,7 @@ const SingleSim = {
           this.slots[sIdx] = {
             slotIdx: sIdx, kind: "npc_fixed", active: false, waitTicks: 0,
             actor: null, fixedDef: fNpc, randDef: null, nightDismissed: false,
-            pendingNightRestore: { isFixed: true, blinkMs: TIMER.spawnBlinkMs }
+            pendingNightRestore: { isFixed: true, blinkTicks: TIMER.spawnBlinkTicks }
           };
           this.paintBoxOcc(buf, fNpc.col + SINGLE_MODE_SPEC.cellOffset, fNpc.row + SINGLE_MODE_SPEC.cellOffset, 2, 999);
           changed = true;
@@ -15177,7 +15212,7 @@ const SingleSim = {
               this.slots[sIdx] = {
                 slotIdx: sIdx, kind: "npc_random", active: false, waitTicks: 0,
                 actor: null, fixedDef: null, randDef, nightDismissed: false,
-                pendingNightRestore: { isFixed: false, blinkMs: TIMER.spawnBlinkMs }
+                pendingNightRestore: { isFixed: false, blinkTicks: TIMER.spawnBlinkTicks }
               };
               this.paintBoxOcc(buf, placed[0] + SINGLE_MODE_SPEC.cellOffset, placed[1] + SINGLE_MODE_SPEC.cellOffset, 2, 999);
             } else {
@@ -15196,7 +15231,7 @@ const SingleSim = {
         if (sl.kind !== "npc_fixed" && sl.kind !== "npc_random") continue;
         const a = sl.actor;
         const isFixed = (sl.kind === "npc_fixed");
-        if (ActorSimUtil.applyNpcNightToDaySlot(sl, a, isFixed, TIMER.spawnBlinkMs, {
+        if (ActorSimUtil.applyNpcNightToDaySlot(sl, a, isFixed, TIMER.spawnBlinkTicks, {
           isMoved: isFixed && a && (a.col !== a.initCol || a.row !== a.initRow),
           onDeactivateFixed: () => { sl.actor = null; }
         })) {
@@ -15236,7 +15271,7 @@ const SingleSim = {
   },
 
   // --- 実機準拠 敵攻撃判定・敵弾進行 (67DEH-6DE7H) ---
-  _tryAttackAtTick(actor, actorIdx, buf, scr, nowTs) {
+  _tryAttackAtTick(actor, actorIdx, buf, scr) {
     if (state.playerMode === "none" || state.actionMode !== "attack" || !state.selectedCell || state.selectedCell.key !== this.key) return false;
     if ((actor.flg & 0x80) === 0 || actor.isGood) return false;
     const reach = actor.reach || 0;
@@ -15262,10 +15297,10 @@ const SingleSim = {
       baseCol: actor.col,
       baseRow: actor.row,
       singleMode: true
-    }, nowTs);
+    });
   },
 
-  stepEnemyShots(nowTs) {
+  stepEnemyShots() {
     if (!this.isActive() || state.enemyShots.length === 0) return false;
     const scr = MapCache.loadScreen(this.mapId, this.key);
     const actors = this.getActiveActors();
@@ -15282,7 +15317,7 @@ const SingleSim = {
         a.uid !== ownerUid && !state.dyingActors.has(a.uid) &&
         col >= a.col && col <= a.col + 1 && row >= a.row && row <= a.row + a.hCells - 1
       )
-    }, nowTs);
+    });
   },
 
   // --- 実機準拠 移動・外周消滅 (6EFCH-7166H) ---
@@ -15348,7 +15383,7 @@ const SingleSim = {
     return { ok: true, turnOnly: false, nextCol: nx - SINGLE_MODE_SPEC.cellOffset, nextRow: ny - SINGLE_MODE_SPEC.cellOffset };
   },
 
-  stepActors(nowTs = performance.now()) {
+  stepActors() {
     if (!this.isActive() || state.actionMode === "none") return false;
     if (state.npcMode === "none" && !state.ovEnemy) return false;
     const actors = this.getActiveActors();
@@ -15387,13 +15422,9 @@ const SingleSim = {
     for (let i = 0; i < buf.actors.length; i++) {
       const a = buf.actors[i];
       if (state.dyingActors.has(a.uid)) continue;
-      if (a.spawnBlinkUntil) {
-        if (a.spawnBlinkUntil > nowTs) continue;
-        a.spawnBlinkUntil = 0;
-      }
 
       if (ActorSimUtil.stepOneActorTick(a, {
-        tryAttack: () => this._tryAttackAtTick(a, i, buf, scr, nowTs),
+        tryAttack: () => this._tryAttackAtTick(a, i, buf, scr),
         stepEntering: () => this._stepEnteringNpc(a, i, buf),
         getChaseTarget: () => ({ hasPlayer, pgX, pgY, ax: a.col, ay: a.row }),
         tryDir: d => tryDir(a, i, d),
@@ -15426,7 +15457,7 @@ const SingleSim = {
     });
   },
 
-  stepRespawns(nowTs = performance.now()) {
+  stepRespawns() {
     if (!this.isActive() || state.actionMode === "none" || state.respawnMode === "none") return false;
     if (!state.ovEnemy && state.npcMode === "none") return false;
 
@@ -15510,13 +15541,13 @@ const SingleSim = {
           const by = fNpc.row + SINGLE_MODE_SPEC.cellOffset;
           if ((this.readBoxFlags(buf, bx, by, 2, -1) & 0x81) !== 0) continue;
           const actor = this._createFixedNpcActor(fNpc, this.key, sl.slotIdx, {
-            spawnBlinkUntil: nowTs + TIMER.spawnBlinkMs
+            spawnBlinkTicks: TIMER.spawnBlinkTicks
           });
           sl.active = true;
           sl.respawnNow = false;
           sl.waitTicks = 0;
           sl.actor = actor;
-          ActorSimUtil.registerSpawnBlink(actor.spawnBlinkUntil, nowTs);
+          ActorSimUtil.registerSpawnBlink(actor.spawnBlinkTicks);
           this.paintActorOcc(buf, actor, buf.actors.length);
           buf.actors.push(actor);
           respawnedAny = true;
@@ -16178,7 +16209,7 @@ const MapRenderer = {
     if (state.npcMode === "none" && !state.ovEnemy) return;
     if (!state.ovSprite && !state.ovAnnot) return;
 
-    const { ctx, geo, vis, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+    const { ctx, geo, vis, bgDecoded, sprPal, sprPalKey } = rc;
     const globalActors = WorldSim.getGeoGlobalActors(geo);
     const visActors = globalActors.filter(a => {
       const dx = a.gx * 16;
@@ -16194,8 +16225,8 @@ const MapRenderer = {
       const dy = actor.gy * 16;
       const dInfo = DIR_INFO[actor.dir] || { arrow: "・" };
       const isDying = state.dyingActors.has(actor.uid);
-      const isSpawning = !!(actor.spawnBlinkUntil && actor.spawnBlinkUntil > nowTs);
-      const blinkDim = isSpawning && (Math.floor((actor.spawnBlinkUntil - nowTs) / TIMER.spawnBlinkToggleMs) % 2 === 1);
+      const isSpawning = (actor.spawnBlinkTicks > 0);
+      const blinkDim = isSpawning && (Math.floor((actor.spawnBlinkTicks - 1) / TIMER.spawnBlinkToggleTicks) % 2 === 1);
       ctx.globalAlpha = blinkDim ? 0.22 : 1;
 
       if (state.ovSprite && state.spriteCatalog && state.spriteCache) {
@@ -16275,7 +16306,7 @@ const MapRenderer = {
 
   drawDynamicPlayerBody(rc) {
     if (state.playerMode === "none" || !state.selectedCell || !state.spriteCatalog || !state.spriteCache) return;
-    const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+    const { ctx, geo, bgDecoded, sprPal, sprPalKey } = rc;
     const pPl = MapGeo.findPlacementForCell(geo, state.selectedCell);
     if (!pPl) return;
 
@@ -16285,7 +16316,7 @@ const MapRenderer = {
     // プレイヤー本体
     const pEnt = state.spriteCatalog.getPlayer(state.playerEquipCfg);
     const isAtk = PlayerCtrl.isAttackingNow();
-    const playerBlinkTint = (state.playerBlinkUntil > nowTs) ? (state.playerBlinkColor || "red") : false;
+    const playerBlinkTint = (state.playerBlinkTicks > 0) ? (state.playerBlinkColor || "red") : false;
     if (pEnt) {
       const pFrame = SpritePoseResolver.resolveFrameIndex(pEnt, {
         dirBit: state.playerDir,
@@ -16357,12 +16388,11 @@ const MapRenderer = {
     if (state.playerMode === "none" || !state.ovSprite || !state.spriteCatalog || !state.spriteCache) return;
     if (state.enemyMeleeEffects.length === 0 && state.enemyShots.length === 0) return;
 
-    const { geo, nowTs } = rc;
+    const { geo } = rc;
     const worldGeo = (!SingleSim.isActive() && state.enemyShots.length > 0) ? WorldSim.getWorldEntitiesCached().worldGeo : null;
     const drawn = new Set();
 
     for (const me of state.enemyMeleeEffects) {
-      if (me.until > 0 && me.until <= nowTs) continue;
       const bulEnt = state.spriteCatalog.getBullet(me.bulletId);
       if (!bulEnt) continue;
       const frIdx = SpritePoseResolver.resolveFrameIndex(bulEnt, { dirBit: me.dir });
@@ -16423,14 +16453,13 @@ const MapRenderer = {
     const hitEnt = state.spriteCatalog.getHitEffect();
     if (!hitEnt) return;
 
-    const { geo, nowTs } = rc;
+    const { geo } = rc;
     const drawn = new Set();
     for (const he of state.hitEffects) {
       const isPlayerFx = !!he.followPlayer;
       if (playerOnly !== null && isPlayerFx !== playerOnly) continue;
-      const elapsed = nowTs - he.startedAt;
-      if (elapsed < 0 || he.until <= nowTs) continue;
-      if ((Math.floor(elapsed / TIMER.hitFxStepMs) & 1) === 1) continue;
+      if (he.ageTicks < 0 || he.ageTicks >= he.maxTicks) continue;
+      if ((he.ageTicks & 1) === 1) continue;
       if (isPlayerFx) {
         if (state.playerMode === "none" || !state.selectedCell) continue;
         const pPl = MapGeo.findPlacementForCell(geo, state.selectedCell);
@@ -16582,8 +16611,7 @@ const MapRenderer = {
               return (px0 + 22 * 16 + 64 >= vis.x0 && px0 <= vis.x1 && py0 + 22 * 16 + 64 >= vis.y0 && py0 <= vis.y1);
             }));
 
-    const nowTs = SimCtrl.getNow();
-    const rc = { ctx, geo, vis, screenMap, gfxBank, bgDecoded, sprPal, sprPalKey, visiblePlacements, nowTs };
+    const rc = { ctx, geo, vis, screenMap, gfxBank, bgDecoded, sprPal, sprPalKey, visiblePlacements };
 
     if (BossCtrl.isActive()) {
       BossCtrl.drawTilesAndOverlays(rc);
@@ -18692,7 +18720,7 @@ const MapNavCtrl = {
     if (!BossCtrl.isBossRoom() || !BossCtrl.STATE_ORDER.includes(nextState)) return false;
     if (state.bossState === nextState) return false;
     state.bossState = nextState;
-    BossCtrl.flashUntil = 0;
+    BossCtrl.flashVsyncs = 0;
     BossCtrl.ensureSynced(true);
     MapNavCtrl.rebuildSpecialBar();
     MapNavCtrl.syncControls();
@@ -19282,18 +19310,20 @@ const MapNavCtrl = {
     state.playerShots = [];
     state.enemyShots = [];
     state.enemyMeleeEffects = [];
-    state.playerBlinkUntil = 0;
+    state.playerBlinkTicks = 0;
     state.playerBlinkColor = "";
-    state.playerHitInvulnUntil = 0;
+    state.playerHitInvulnTicks = 0;
     state.defeatedActors.clear();
     state.dyingActors.clear();
     state.defeatedVersion++;
-    state.spawnBlinkMaxUntil = 0;
+    state.spawnBlinkMaxTicks = 0;
     state.hitEffects = [];
     state.lastFocusedRandomNpcUid = "";
     state.playerAtkHeld = false;
-    state.playerAtkUntil = 0;
-    state.playerRapidNextAt = 0;
+    state.playerAtkQueued = false;
+    state.playerAtkTicks = 0;
+    state.playerRapidWaitTicks = 0;
+    state.playerMoveWaitTicks = 0;
     state.spawnSeed = ScreenEntityPlacer.nextRandomSpawnSeed(state.spawnSeed);
     SingleSim.reset();
     if (opts.clearEntities !== false) MapCache.clear("entities");
@@ -19615,24 +19645,21 @@ const MapNavCtrl = {
     if (nextMode !== "attack") {
       state.enemyShots = [];
       state.enemyMeleeEffects = [];
-      state.playerBlinkUntil = 0;
+      state.playerBlinkTicks = 0;
       state.playerBlinkColor = "";
-      state.playerHitInvulnUntil = 0;
+      state.playerHitInvulnTicks = 0;
       BossCtrl.clearShots();
       if (state.rom) {
         const list = SingleSim.isActive() ? SingleSim.getActiveActors() : WorldSim.getWorldEntitiesCached().worldActors;
-        for (const wa of list) {
-          wa.atkState = 0;
-          wa.atkPoseUntil = 0;
-        }
+        for (const wa of list) wa.atkState = 0;
       }
     }
     if (nextMode === "none") {
       state.animPhase = 0;
-      state.spawnBlinkMaxUntil = 0;
+      state.spawnBlinkMaxTicks = 0;
       if (state.rom) {
         const list = SingleSim.isActive() ? SingleSim.getActiveActors() : WorldSim.getWorldEntitiesCached().worldActors;
-        for (const wa of list) wa.spawnBlinkUntil = 0;
+        for (const wa of list) wa.spawnBlinkTicks = 0;
       }
       if (SingleSim.isActive()) SingleSim.resetActorPositions();
       else WorldSim.resetWorldActorPositions();
@@ -19848,32 +19875,31 @@ const PlayerCtrl = {
     )) || null;
   },
 
-  isAttackingNow(now = performance.now()) {
+  isAttackingNow() {
     if (state.playerMode !== "attack") return false;
-    if (state.playerRapid) return state.playerAtkUntil > now;
-    return !!(state.playerAtkHeld || state.playerAtkUntil > now);
+    if (state.playerRapid) return state.playerAtkTicks > 0;
+    return !!(state.playerAtkHeld || state.playerAtkTicks > 0);
   },
 
-  applyPlayerBlinkFx(nowTs, color = "red") {
-    state.playerBlinkUntil = nowTs + TIMER.playerHitBlinkMs;
+  applyPlayerBlinkFx(color = "red") {
+    state.playerBlinkTicks = TIMER.playerHitBlinkTicks;
     state.playerBlinkColor = color;
   },
 
-  applyPlayerHitFx(nowTs, invulnMs = TIMER.playerHitInvulnMs) {
-    state.playerHitInvulnUntil = nowTs + invulnMs;
-    this.applyPlayerBlinkFx(nowTs, "red");
+  applyPlayerHitFx() {
+    state.playerHitInvulnTicks = TIMER.playerHitInvulnTicks;
+    this.applyPlayerBlinkFx("red");
     state.hitEffects = state.hitEffects.filter(he => !he.followPlayer);
     state.hitEffects.push({
       followPlayer: true,
-      startedAt: nowTs,
-      until: nowTs + TIMER.hitFxDurationMs,
-      lastPhase: 0
+      ageTicks: 0,
+      maxTicks: TIMER.hitFxTicks
     });
   },
 
-  onHitByEnemy(src, kindLabel, nowTs, opts = {}) {
-    if (!state.playerCollision || nowTs < state.playerHitInvulnUntil) return false;
-    this.applyPlayerHitFx(nowTs, opts.isBoss ? TIMER.playerHitBossInvulnMs : TIMER.playerHitInvulnMs);
+  onHitByEnemy(src, kindLabel) {
+    if (!state.playerCollision || state.playerHitInvulnTicks > 0) return false;
+    this.applyPlayerHitFx();
     UiToast.show(`被弾: ${src.jp} の${kindLabel}`, "trap", TIMER.toastActorHitMs);
     return true;
   },
@@ -20003,7 +20029,7 @@ const PlayerCtrl = {
       const msg = state.msgCatalog ? `${state.msgCatalog.getSysText(0xAE)}\n(${first.title})` : `${first.title} — ${first.detail.split("\n")[0]}`;
       UiToast.show(msg, "sys-warn", TIMER.toastEventMs);
       if (allowDamageFx && state.playerCollision) {
-        this.applyPlayerHitFx(performance.now());
+        this.applyPlayerHitFx();
         if (!SimCtrl.inTick) { MapRenderer.renderDynamicLayer({ full: false }); SimCtrl.sync(); }
       }
       return;
@@ -20037,11 +20063,10 @@ const PlayerCtrl = {
     const hasSpinFx = list.some(a => a && a.spinFx);
     if (!hasDamageFx && !blinkAnnot && !hasSpinFx) return;
 
-    const now = performance.now();
     if (hasDamageFx) {
-      this.applyPlayerHitFx(now);
+      this.applyPlayerHitFx();
     } else if (blinkAnnot) {
-      this.applyPlayerBlinkFx(now, blinkAnnot.blinkFx);
+      this.applyPlayerBlinkFx(blinkAnnot.blinkFx);
     }
     if (hasSpinFx) {
       // 実機バンク13 5EFBH: (D0A5H + D0A6H) & 03H で向き(5F24H: 上, 右, 下, 左)を強制変更
@@ -20405,7 +20430,6 @@ const PlayerCtrl = {
     else if (dir === 0x04) { sx = gCol - 1; sy = gRow; }
     else { sx = gCol + 2; sy = gRow; }
 
-    const nowAtk = performance.now();
     let hitAny = false;
     for (let step = 0; step < meleeRange; step++) {
       const tx = sx + d.dx * step;
@@ -20415,7 +20439,6 @@ const PlayerCtrl = {
       }
       for (const a of globalActors) {
         if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
-        if (a.spawnBlinkUntil && a.spawnBlinkUntil > nowAtk) continue;
         if (tx >= a.gx && tx <= a.gx + 1 && ty >= a.gy && ty <= a.gy + a.hCells - 1) {
           if (ActorSimUtil.defeat(a)) hitAny = true;
         }
@@ -20431,10 +20454,8 @@ const PlayerCtrl = {
     if (state.npcMode === "none" && !state.ovEnemy) return false;
     const globalActors = WorldSim.getGeoGlobalActors(geo);
     // 実機バンク13 4458H/4495H/44A4H 準拠: 弾の座標 (sgx, sgy) の1セルのみで敵占有ビットを判定（先着1体）
-    const nowShot = performance.now();
     for (const a of globalActors) {
       if (a.entityKind !== "enemy" && a.entityKind !== "npc_random" && a.entityKind !== "npc_fixed") continue;
-      if (a.spawnBlinkUntil && a.spawnBlinkUntil > nowShot) continue;
       if (sgx >= a.gx && sgx <= a.gx + 1 && sgy >= a.gy && sgy <= a.gy + a.hCells - 1) {
         return ActorSimUtil.defeat(a);
       }
@@ -20461,9 +20482,8 @@ const PlayerCtrl = {
 
   triggerAttack() {
     if (!state.rom || state.playerMode !== "attack" || !state.selectedCell) return;
-    const now = performance.now();
     state.playerAtkId++;
-    state.playerAtkUntil = now + (state.playerRapid ? TIMER.playerAtkRapidHoldMs : TIMER.playerAtkHoldMs);
+    state.playerAtkTicks = state.playerRapid ? TIMER.playerAtkRapidHoldTicks : TIMER.playerAtkHoldTicks;
 
     const geo = state.renderGeo || MapGeo.computeRenderGeometry();
     const pPl = MapGeo.findPlacementForCell(geo, state.selectedCell);
@@ -20547,16 +20567,21 @@ const PlayerCtrl = {
   },
 
   startAttackHold() {
+    if (!state.rom || state.playerMode !== "attack") return;
     state.playerAtkHeld = true;
-    state.playerRapidNextAt = performance.now() + TIMER.playerRapidIntervalMs;
-    this.triggerAttack();
+    state.playerAtkQueued = true;
+    if (SimCtrl.isRunning()) return;
+    SimCtrl.runImmediateTick();
   },
 
-  releaseAttackHold() {
-    if (!state.playerAtkHeld) return;
+  releaseAttackHold(clearQueue = false) {
+    if (clearQueue) state.playerAtkQueued = false;
+    if (!state.playerAtkHeld && !clearQueue) return;
     state.playerAtkHeld = false;
-    state.playerAtkUntil = 0;
-    state.playerRapidNextAt = 0;
+    if (!state.playerAtkQueued) {
+      state.playerAtkTicks = 0;
+      state.playerRapidWaitTicks = 0;
+    }
     if (state.rom && !ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
     SimCtrl.sync();
   },
@@ -20676,16 +20701,18 @@ const PlayerCtrl = {
     const isNone = (nextMode === "none");
     state.playerMode = nextMode;
     state.playerAtkHeld = false;
-    state.playerAtkUntil = 0;
-    state.playerRapidNextAt = 0;
+    state.playerAtkQueued = false;
+    state.playerAtkTicks = 0;
+    state.playerRapidWaitTicks = 0;
+    state.playerMoveWaitTicks = 0;
     if (isNone) {
       UiToast.hide();
       state.playerShots = [];
       state.enemyShots = [];
       state.enemyMeleeEffects = [];
-      state.playerBlinkUntil = 0;
+      state.playerBlinkTicks = 0;
       state.playerBlinkColor = "";
-      state.playerHitInvulnUntil = 0;
+      state.playerHitInvulnTicks = 0;
       if (SingleSim.isActive()) SingleSim.processPendingNightRestores();
       else WorldSim.processPendingNightRestores();
     }
@@ -20729,7 +20756,7 @@ const BossCtrl = {
   ],
 
   data: null,
-  flashUntil: 0,
+  flashVsyncs: 0,
 
   getKind(mapId = state.mapId, vIdx = state.variantIdx) {
     if (mapId === 0x14 && MapMeta.getVariant(mapId, vIdx).id === "boss") return "dragon";
@@ -20747,7 +20774,7 @@ const BossCtrl = {
 
   clear() {
     this.data = null;
-    this.flashUntil = 0;
+    this.flashVsyncs = 0;
   },
 
   _setCell(d, col, row, chip, wallVal = null, evVal = null, hitVal = null) {
@@ -21000,7 +21027,7 @@ const BossCtrl = {
     return true;
   },
 
-  _stepGaizackShots(d, nowTs) {
+  _stepGaizackShots(d) {
     if (!d.shots || d.shots.length === 0) return false;
     const hasPlayer = (state.playerMode !== "none" && state.selectedCell && state.selectedCell.key === d.key);
     const px = hasPlayer ? state.selectedCell.col : -99;
@@ -21011,7 +21038,7 @@ const BossCtrl = {
     const next = [];
     for (const s of d.shots) {
       if (hitsPlayer(s.col, s.row)) {
-        PlayerCtrl.onHitByEnemy({ jp: "ガイザック" }, "攻撃弾", nowTs, { isBoss: true });
+        PlayerCtrl.onHitByEnemy({ jp: "ガイザック" }, "攻撃弾");
         continue;
       }
       s.remain--;
@@ -21027,7 +21054,7 @@ const BossCtrl = {
       if (s.col < 0 || s.col >= 22 || s.row < 0 || s.row >= 22) continue;
       if (s.row + 1 < 22 && (d.attr[(s.row + 1) * 22 + s.col] & 0x20) !== 0) continue;
       if (hitsPlayer(s.col, s.row)) {
-        PlayerCtrl.onHitByEnemy({ jp: "ガイザック" }, "攻撃弾", nowTs, { isBoss: true });
+        PlayerCtrl.onHitByEnemy({ jp: "ガイザック" }, "攻撃弾");
         continue;
       }
       next.push(s);
@@ -21036,7 +21063,7 @@ const BossCtrl = {
     return true;
   },
 
-  _stepGaizack(d, nowTs) {
+  _stepGaizack(d) {
     const canAttack = (state.actionMode === "attack");
     if (!canAttack && d.shots.length > 0) d.shots = [];
 
@@ -21067,7 +21094,7 @@ const BossCtrl = {
       }
     }
 
-    if (canAttack) this._stepGaizackShots(d, nowTs);
+    if (canAttack) this._stepGaizackShots(d);
 
     d.dc85 = (d.dc85 + 1) & 0xFF;
     if ((d.dc85 & 1) !== 0) {
@@ -21100,7 +21127,7 @@ const BossCtrl = {
     return true;
   },
 
-  checkPlayerHazard(nowTs = performance.now()) {
+  checkPlayerHazard() {
     if (!this.isActive() || state.bossState !== "battle" || state.actionMode !== "attack") return false;
     if (state.playerMode === "none" || !state.playerCollision || !state.selectedCell) return false;
     const d = this.data;
@@ -21112,11 +21139,11 @@ const BossCtrl = {
     if (d.kind === "dragon") {
       const foot = getAttr(pc, pr + 1) | getAttr(pc + 1, pr + 1);
       if (foot & 0x20) {
-        return PlayerCtrl.onHitByEnemy({ jp: "マッドドラゴン" }, "体当たり", nowTs, { isBoss: true });
+        return PlayerCtrl.onHitByEnemy({ jp: "マッドドラゴン" }, "体当たり");
       }
       const body = foot | getAttr(pc, pr) | getAttr(pc + 1, pr);
       if (body & 0x40) {
-        return PlayerCtrl.onHitByEnemy({ jp: "マッドドラゴン" }, "炎", nowTs, { isBoss: true });
+        return PlayerCtrl.onHitByEnemy({ jp: "マッドドラゴン" }, "炎");
       }
       return false;
     }
@@ -21143,7 +21170,7 @@ const BossCtrl = {
 
   triggerDefeat(d, bossName) {
     state.bossState = "defeated";
-    this.flashUntil = performance.now() + TIMER.bossFlashMs;
+    this.flashVsyncs = TIMER.bossFlashVsyncs;
     state.playerShots = [];
     d.mode = "defeated";
     d.sig = `${state.fileName}:${state.mapId}:${state.variantIdx}:defeated`;
@@ -21235,21 +21262,20 @@ const BossCtrl = {
     }
     const fxGx = pl.cellX + fxCol;
     const fxGy = pl.cellY + fxRow;
-    const now = performance.now();
     state.hitEffects.push({
       gx: fxGx, gy: fxGy, homeKey: d.key, homeCol: fxCol, homeRow: fxRow, actorRow: fxRow, actorHCells: 2,
-      startedAt: now, until: now + TIMER.hitFxDurationMs, lastPhase: 0
+      ageTicks: 0, maxTicks: TIMER.hitFxTicks
     });
     SimCtrl.sync();
     return true;
   },
 
-  step(nowTs) {
+  step() {
     if (!this.isActive() || state.bossState !== "battle" || state.actionMode === "none") return false;
     const d = this.ensureSynced();
     if (!d) return false;
-    const moved = (d.kind === "dragon") ? this._stepDragon(d) : this._stepGaizack(d, nowTs);
-    this.checkPlayerHazard(nowTs);
+    const moved = (d.kind === "dragon") ? this._stepDragon(d) : this._stepGaizack(d);
+    this.checkPlayerHazard();
     return moved;
   },
 
@@ -21286,7 +21312,7 @@ const BossCtrl = {
 
   drawShotsAndFlash(rc) {
     if (!this.isBossRoom()) return;
-    const { ctx, geo, bgDecoded, sprPal, sprPalKey, nowTs } = rc;
+    const { ctx, geo, bgDecoded, sprPal, sprPalKey } = rc;
     const d = this.data;
     if (d && d.kind === "gaizack" && d.shots && d.shots.length > 0 && state.ovSprite && state.spriteCatalog && state.spriteCache) {
       const pl = geo.placements.find(p => p.key === d.key);
@@ -21300,14 +21326,11 @@ const BossCtrl = {
         }
       }
     }
-    if (this.flashUntil > nowTs) {
-      const phase = Math.floor((this.flashUntil - nowTs) / TIMER.bossFlashToggleMs) & 1;
-      if (phase === 0) {
-        ctx.save();
-        ctx.fillStyle = "rgba(255,255,255,0.55)";
-        ctx.fillRect(0, 0, geo.totalCols * 16, geo.totalRows * 16);
-        ctx.restore();
-      }
+    if (this.flashVsyncs > 0 && (Math.floor((this.flashVsyncs - 1) / TIMER.bossFlashStepVsyncs) & 1) === 1) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.fillRect(0, 0, geo.totalCols * 16, geo.totalRows * 16);
+      ctx.restore();
     }
   }
 };
@@ -21316,12 +21339,11 @@ const BossCtrl = {
 const SimCtrl = {
   rafId: null,
   inTick: false,
-  pausedAt: 0,
-  lastAnimTick: 0,
-  lastActorMoveTick: 0,
-  lastBossTick: 0,
-  lastShotTick: 0,
-  lastBlinkStepTick: 0,
+  lastFrameTs: 0,
+  accumMs: 0,
+  vsyncCount: 0,
+  vsyncSub: 0,
+  tickCount: 0,
 
   isNightNpcMap(mapId = state.mapId) {
     return mapId >= 0x02 && mapId <= 0x05;
@@ -21418,12 +21440,12 @@ const SimCtrl = {
     if (!state.rom) return;
     if (BossCtrl.isBossRoom() && state.bossState !== "idle") {
       state.bossState = "battle";
-      BossCtrl.flashUntil = 0;
+      BossCtrl.flashVsyncs = 0;
       BossCtrl.ensureSynced(true);
       state.playerShots = [];
       state.hitEffects = [];
-      state.playerBlinkUntil = 0;
-      state.playerHitInvulnUntil = 0;
+      state.playerBlinkTicks = 0;
+      state.playerHitInvulnTicks = 0;
       MapNavCtrl.rebuildSpecialBar();
       MapNavCtrl.syncControls();
       if (!ViewportCtrl.isAnimating()) MapRenderer.renderDynamicLayer({ full: false });
@@ -21447,9 +21469,9 @@ const SimCtrl = {
     state.hitEffects = [];
     state.enemyShots = [];
     state.enemyMeleeEffects = [];
-    state.playerBlinkUntil = 0;
+    state.playerBlinkTicks = 0;
     state.playerBlinkColor = "";
-    state.playerHitInvulnUntil = 0;
+    state.playerHitInvulnTicks = 0;
     if (SingleSim.isActive()) {
       MapCache.worldNightLeaving = null;
       MapCache.entity.clear();
@@ -21469,56 +21491,16 @@ const SimCtrl = {
     return !!(state.pauseSimOnMsg && GameMsgWindow.isOpen());
   },
 
-  getNow() {
-    return (this.pausedAt > 0) ? this.pausedAt : performance.now();
-  },
-
   pause() {
-    if (!state.pauseSimOnMsg || this.pausedAt > 0) return;
-    this.pausedAt = performance.now();
+    if (!state.pauseSimOnMsg) return;
     this.stop();
   },
 
-  _shiftTimers(delta, pausedAt) {
-    const shiftUntil = ts => (ts > pausedAt ? ts + delta : 0);
-    if (this.lastAnimTick > 0) this.lastAnimTick += delta;
-    if (this.lastActorMoveTick > 0) this.lastActorMoveTick += delta;
-    if (this.lastBossTick > 0) this.lastBossTick += delta;
-    if (this.lastShotTick > 0) this.lastShotTick += delta;
-    if (this.lastBlinkStepTick > 0) this.lastBlinkStepTick += delta;
-    state.playerAtkUntil = shiftUntil(state.playerAtkUntil);
-    state.playerBlinkUntil = shiftUntil(state.playerBlinkUntil);
-    state.playerHitInvulnUntil = shiftUntil(state.playerHitInvulnUntil);
-    state.spawnBlinkMaxUntil = shiftUntil(state.spawnBlinkMaxUntil);
-    BossCtrl.flashUntil = shiftUntil(BossCtrl.flashUntil);
-    for (const me of state.enemyMeleeEffects) if (me.until > 0) me.until = shiftUntil(me.until);
-    for (const info of state.dyingActors.values()) {
-      info.startedAt += delta;
-      info.disappearAt += delta;
-    }
-    for (const he of state.hitEffects) {
-      he.startedAt += delta;
-      he.until += delta;
-    }
-    const shiftActor = a => {
-      a.atkPoseUntil = shiftUntil(a.atkPoseUntil);
-      a.spawnBlinkUntil = shiftUntil(a.spawnBlinkUntil);
-    };
-    if (SingleSim.isActive()) {
-      for (const a of SingleSim.getActiveActors()) shiftActor(a);
-    }
-    for (const ent of MapCache.entity.values()) {
-      for (const wa of ent.worldActors) shiftActor(wa);
-    }
+  isRunning() {
+    return this.rafId !== null;
   },
 
   resume() {
-    if (this.pausedAt > 0) {
-      const pausedAt = this.pausedAt;
-      const delta = Math.max(0, performance.now() - pausedAt);
-      this.pausedAt = 0;
-      if (delta > 0) this._shiftTimers(delta, pausedAt);
-    }
     this.sync();
   },
 
@@ -21527,73 +21509,90 @@ const SimCtrl = {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.lastFrameTs = 0;
+    this.accumMs = 0;
+    this.vsyncSub = 0;
   },
 
   reset() {
     this.stop();
     this.inTick = false;
-    this.pausedAt = 0;
-    this.lastAnimTick = 0;
-    this.lastActorMoveTick = 0;
-    this.lastBossTick = 0;
-    this.lastShotTick = 0;
-    this.lastBlinkStepTick = 0;
+    this.vsyncCount = 0;
+    this.tickCount = 0;
   },
 
   needsLoop() {
     if (this.isPaused()) return false;
-    const now = performance.now();
     return !!(state.rom && (
       state.actionMode !== "none" ||
-      BossCtrl.flashUntil > now ||
+      BossCtrl.flashVsyncs > 0 ||
       state.playerShots.length > 0 ||
       state.enemyShots.length > 0 ||
       state.enemyMeleeEffects.length > 0 ||
-      state.playerBlinkUntil > 0 ||
+      state.playerBlinkTicks > 0 ||
+      state.playerHitInvulnTicks > 0 ||
       state.dyingActors.size > 0 ||
-      state.spawnBlinkMaxUntil > now ||
+      state.spawnBlinkMaxTicks > 0 ||
       state.hitEffects.length > 0 ||
-      state.playerAtkUntil > 0 ||
+      state.playerAtkTicks > 0 ||
+      state.playerAtkQueued ||
+      state.playerMoveWaitTicks > 0 ||
+      InputCtrl.hasPlayerWalkInput() ||
       (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld)
     ));
   },
 
-  tick(now) {
-    this.rafId = null;
-    if (!this.needsLoop()) return;
-    this.inTick = true;
-
+  // 最下層 1 VSYNC (60Hz) 進行：ゲームスピード非依存の演出を更新し、gameTickVsyncs ごとに1ゲームティックを実行
+  stepVsync() {
     let dirty = false;
     let movedActors = false;
     let disappearedActors = false;
-    if (state.playerMode === "attack" && state.playerRapid && state.playerAtkHeld && now >= state.playerRapidNextAt) {
-      state.playerRapidNextAt = now + TIMER.playerRapidIntervalMs;
-      PlayerCtrl.triggerAttack();
+    this.vsyncCount = (this.vsyncCount + 1) >>> 0;
+
+    // 1. VSYNC 基準の演出更新（ゲームスピード非依存）
+    if (BossCtrl.flashVsyncs > 0) {
+      const prevPhase = Math.floor((BossCtrl.flashVsyncs - 1) / TIMER.bossFlashStepVsyncs) & 1;
+      BossCtrl.flashVsyncs--;
+      const nextPhase = BossCtrl.flashVsyncs > 0 ? (Math.floor((BossCtrl.flashVsyncs - 1) / TIMER.bossFlashStepVsyncs) & 1) : -1;
+      if (prevPhase !== nextPhase) dirty = true;
+    }
+    if (state.actionMode !== "none" && (this.vsyncCount % TIMER.idleAnimVsyncs) === 0) {
+      state.animPhase ^= 1;
+      if (state.mapId === 0x1E) dirty = true;
+    }
+
+    // 2. 実機 DABAH 相当：gameTickVsyncs ごとに1ゲームティックを実行
+    this.vsyncSub++;
+    if (this.vsyncSub >= TIMER.gameTickVsyncs) {
+      this.vsyncSub = 0;
+      const res = this.stepGameTick();
+      if (res.dirty) dirty = true;
+      if (res.movedActors) movedActors = true;
+      if (res.disappearedActors) disappearedActors = true;
+    }
+    return { dirty, movedActors, disappearedActors };
+  },
+
+  // メインループ 1 ゲームティック進行（実機 D003H+1 VSYNC 周期）
+  stepGameTick() {
+    let dirty = false;
+    let movedActors = false;
+    let disappearedActors = false;
+    this.tickCount = (this.tickCount + 1) >>> 0;
+    const isSingle = SingleSim.isActive();
+
+    // 0. ゲームスピード同期の被弾・無敵・撃破・ヒットエフェクト・リポップ点滅減算
+    if (state.playerBlinkTicks > 0) {
+      state.playerBlinkTicks--;
+      if (state.playerBlinkTicks === 0) state.playerBlinkColor = "";
       dirty = true;
     }
-    if (state.playerAtkUntil > 0 && now >= state.playerAtkUntil) {
-      state.playerAtkUntil = 0;
-      dirty = true;
-    }
-    if (state.playerBlinkUntil > 0) {
-      if (now >= state.playerBlinkUntil) {
-        state.playerBlinkUntil = 0;
-        state.playerBlinkColor = "";
-      }
-      dirty = true;
-    }
-    if (state.enemyMeleeEffects.length > 0) {
-      const nextMe = state.enemyMeleeEffects.filter(me => me.until === 0 || me.until > now);
-      if (nextMe.length !== state.enemyMeleeEffects.length) {
-        state.enemyMeleeEffects = nextMe;
-        dirty = true;
-      }
-    }
+    if (state.playerHitInvulnTicks > 0) state.playerHitInvulnTicks--;
     if (state.dyingActors.size > 0) {
-      const isSingle = SingleSim.isActive();
       const entities = isSingle ? null : WorldSim.getWorldEntitiesCached();
       for (const [uid, info] of state.dyingActors.entries()) {
-        if (now >= info.disappearAt) {
+        info.ticksLeft--;
+        if (info.ticksLeft <= 0) {
           state.dyingActors.delete(uid);
           if (isSingle) {
             SingleSim.onActorDisappeared(uid);
@@ -21615,79 +21614,141 @@ const SimCtrl = {
     if (state.hitEffects.length > 0) {
       const nextEffects = [];
       for (const he of state.hitEffects) {
-        if (he.until <= now) {
-          dirty = true;
-          continue;
-        }
-        const phase = Math.floor(Math.max(0, now - he.startedAt) / TIMER.hitFxStepMs);
-        if (phase !== he.lastPhase) {
-          he.lastPhase = phase;
-          dirty = true;
-        }
-        nextEffects.push(he);
+        he.ageTicks++;
+        if (he.ageTicks < he.maxTicks) nextEffects.push(he);
       }
       state.hitEffects = nextEffects;
+      dirty = true;
     }
-    if (state.playerShots.length > 0 && now - this.lastShotTick >= TIMER.playerShotStepMs) {
-      this.lastShotTick = now;
-      if (PlayerCtrl.stepShots()) dirty = true;
+    if (state.spawnBlinkMaxTicks > 0) {
+      state.spawnBlinkMaxTicks--;
+      if (isSingle) {
+        for (const a of SingleSim.getActiveActors()) {
+          if (a.spawnBlinkTicks > 0) a.spawnBlinkTicks--;
+        }
+      } else {
+        for (const ent of MapCache.entity.values()) {
+          for (const wa of ent.worldActors) {
+            if (wa.spawnBlinkTicks > 0) wa.spawnBlinkTicks--;
+          }
+        }
+      }
+      dirty = true;
     }
-    if (SingleSim.isActive() ? SingleSim.processPendingNightRestores() : WorldSim.processPendingNightRestores()) {
+
+    // 1. 既存の自機飛び道具を1歩進める（新規発射弾は同一ティックで進めない）
+    if (state.playerShots.length > 0 && PlayerCtrl.stepShots()) dirty = true;
+
+    // 2. 自機攻撃ポーズ減算・予約/連射発射・近接継続判定
+    if (state.playerAtkTicks > 0) {
+      state.playerAtkTicks--;
+      if (state.playerAtkTicks === 0) dirty = true;
+    }
+    if (state.playerRapidWaitTicks > 0) state.playerRapidWaitTicks--;
+
+    const shouldFire = state.playerMode === "attack" && (
+      state.playerAtkQueued ||
+      (state.playerRapid && state.playerAtkHeld && state.playerRapidWaitTicks === 0)
+    );
+    if (shouldFire) {
+      state.playerAtkQueued = false;
+      state.playerRapidWaitTicks = TIMER.playerRapidIntervalTicks;
+      PlayerCtrl.triggerAttack();
+      dirty = true;
+    } else if (PlayerCtrl.isAttackingNow() && PlayerCtrl.applyMeleeHit()) {
+      dirty = true;
+    }
+
+    // 2.5 自機通常歩行（実機 D015H 相当の2ゲームティック周期）
+    if (InputCtrl.stepPlayerWalkTick()) {
+      dirty = true;
+      if (this.isPaused() || ViewportCtrl.isAnimating()) {
+        return { dirty: false, movedActors: false, disappearedActors };
+      }
+    }
+
+    // 3. 敵・NPC・敵弾・リポップ
+    if (isSingle ? SingleSim.processPendingNightRestores() : WorldSim.processPendingNightRestores()) {
       dirty = true;
       movedActors = true;
     }
-    if (state.actionMode !== "none" && now - this.lastActorMoveTick >= TIMER.actorStepMs) {
-      this.lastActorMoveTick = now;
-      const isSingle = SingleSim.isActive();
-      if (isSingle ? SingleSim.stepActors(now) : WorldSim.stepWorldActors(now)) {
+    if (state.actionMode !== "none") {
+      if (isSingle ? SingleSim.stepActors() : WorldSim.stepWorldActors()) {
         dirty = true;
         movedActors = true;
       }
-      if (isSingle ? SingleSim.stepEnemyShots(now) : WorldSim.stepEnemyShots(now)) dirty = true;
-      if (isSingle ? SingleSim.stepRespawns(now) : WorldSim.stepRespawns(now)) {
-        dirty = true;
-        movedActors = true;
-      }
-    }
-    if (BossCtrl.flashUntil > 0) {
-      if (now >= BossCtrl.flashUntil) BossCtrl.flashUntil = 0;
-      dirty = true;
-    }
-    if (BossCtrl.isActive() && state.bossState === "battle" && state.actionMode !== "none" && now - this.lastBossTick >= TIMER.bossStepMs) {
-      this.lastBossTick = now;
-      if (BossCtrl.step(now)) {
+      if (isSingle ? SingleSim.stepEnemyShots() : WorldSim.stepEnemyShots()) dirty = true;
+      if (isSingle ? SingleSim.stepRespawns() : WorldSim.stepRespawns()) {
         dirty = true;
         movedActors = true;
       }
     }
-    if (state.spawnBlinkMaxUntil > 0) {
-      if (now >= state.spawnBlinkMaxUntil) {
-        state.spawnBlinkMaxUntil = 0;
-        if (SingleSim.isActive()) {
-          for (const a of SingleSim.getActiveActors()) {
-            if (a.spawnBlinkUntil && a.spawnBlinkUntil <= now) a.spawnBlinkUntil = 0;
-          }
-        } else {
-          for (const ent of MapCache.entity.values()) {
-            for (const wa of ent.worldActors) {
-              if (wa.spawnBlinkUntil && wa.spawnBlinkUntil <= now) wa.spawnBlinkUntil = 0;
-            }
-          }
-        }
+
+    // 4. ボス戦アクション（通常敵と同じ1ゲームティック刻み）
+    if (BossCtrl.isActive() && state.bossState === "battle" && state.actionMode !== "none") {
+      if (BossCtrl.step()) {
         dirty = true;
-      } else if (now - this.lastBlinkStepTick >= TIMER.spawnBlinkToggleMs) {
-        this.lastBlinkStepTick = now;
-        dirty = true;
+        movedActors = true;
       }
     }
-    if (state.actionMode !== "none" && now - this.lastAnimTick >= TIMER.idleAnimMs) {
-      this.lastAnimTick = now;
-      state.animPhase ^= 1;
-      if (state.mapId === 0x1E) dirty = true;
+
+    return { dirty, movedActors, disappearedActors };
+  },
+
+  runImmediateTick() {
+    if (this.isPaused() || this.inTick || !state.rom) return;
+    const now = performance.now();
+    this.lastFrameTs = now;
+    this.accumMs = 0;
+    this.vsyncSub = 0;
+    this.inTick = true;
+    const res = this.stepGameTick();
+    if (res.dirty && !ViewportCtrl.isAnimating()) {
+      MapRenderer.renderDynamicLayer({ full: false });
+      if (res.movedActors || res.disappearedActors) {
+        SidePanelUI.renderCellInfo();
+        AnnotListUI.updateAnnotRowHighlights(false);
+      }
     }
-    if (PlayerCtrl.isAttackingNow(now) && PlayerCtrl.applyMeleeHit()) {
-      dirty = true;
+    this.inTick = false;
+    this.sync();
+  },
+
+  tick(now) {
+    this.rafId = null;
+    if (!this.needsLoop()) {
+      this.lastFrameTs = 0;
+      this.accumMs = 0;
+      this.vsyncSub = 0;
+      return;
     }
+    this.inTick = true;
+
+    let dirty = false;
+    let movedActors = false;
+    let disappearedActors = false;
+
+    // VSYNC (60Hz) 統一クロック消化
+    if (this.lastFrameTs > 0) {
+      const rawDt = now - this.lastFrameTs;
+      if (rawDt > 0) {
+        this.accumMs += (rawDt > TIMER.loopResumeResetMs) ? TIMER.vsyncMs : rawDt;
+      }
+    }
+    this.lastFrameTs = now;
+    let vsyncsRun = 0;
+    while (this.accumMs >= TIMER.vsyncMs && vsyncsRun < TIMER.maxVsyncsPerFrame) {
+      this.accumMs -= TIMER.vsyncMs;
+      vsyncsRun++;
+      const res = this.stepVsync();
+      if (res.dirty) dirty = true;
+      if (res.movedActors) movedActors = true;
+      if (res.disappearedActors) disappearedActors = true;
+    }
+    if (this.accumMs >= TIMER.vsyncMs * TIMER.maxVsyncsPerFrame) {
+      this.accumMs = 0;
+    }
+
     if (dirty && !ViewportCtrl.isAnimating()) {
       MapRenderer.renderDynamicLayer({ full: false });
       if (movedActors || disappearedActors) {
@@ -21698,6 +21759,9 @@ const SimCtrl = {
     this.inTick = false;
     if (this.needsLoop()) {
       this.rafId = requestAnimationFrame(t => this.tick(t));
+    } else {
+      this.lastFrameTs = 0;
+      this.accumMs = 0;
     }
   },
 
@@ -21705,11 +21769,7 @@ const SimCtrl = {
     if (this.inTick) return;
     if (this.needsLoop()) {
       if (this.rafId === null) {
-        const now = performance.now();
-        if (!this.lastAnimTick || now - this.lastAnimTick > TIMER.loopResumeResetMs) this.lastAnimTick = now;
-        if (!this.lastActorMoveTick || now - this.lastActorMoveTick > TIMER.loopResumeResetMs) this.lastActorMoveTick = now;
-        if (!this.lastBossTick || now - this.lastBossTick > TIMER.loopResumeResetMs) this.lastBossTick = now;
-        if (!this.lastShotTick || now - this.lastShotTick > TIMER.loopResumeResetMs) this.lastShotTick = now;
+        if (!this.lastFrameTs) this.lastFrameTs = performance.now();
         this.rafId = requestAnimationFrame(t => this.tick(t));
       }
     } else {
@@ -21850,8 +21910,9 @@ function openRomFile(file) {
         state.defeatedVersion++;
         state.actorMoveVersion++;
         state.playerAtkHeld = false;
-        state.playerAtkUntil = 0;
-        state.playerRapidNextAt = 0;
+        state.playerAtkQueued = false;
+        state.playerAtkTicks = 0;
+        state.playerRapidWaitTicks = 0;
       }
       MapCache.clear("all", { keepPersist: wasLoaded });
       buildRomCatalogs(bytes, profile);
@@ -22126,7 +22187,7 @@ function bindPlayerBarControls() {
 
   $("chkPlayerRapid").addEventListener("change", e => {
     state.playerRapid = e.target.checked;
-    state.playerRapidNextAt = 0;
+    state.playerRapidWaitTicks = 0;
     SimCtrl.sync();
     e.target.blur();
   });
@@ -23408,9 +23469,9 @@ function bindKeyboardInput() {
     }
     if (InputCtrl.isDirKey(e.key)) InputCtrl.onDirKeyUp(e.key);
   });
-  window.addEventListener("blur", () => { InputCtrl.resetKeyNav(); PlayerCtrl.releaseAttackHold(); });
+  window.addEventListener("blur", () => { InputCtrl.resetKeyNav(); PlayerCtrl.releaseAttackHold(true); });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { InputCtrl.resetKeyNav(); PlayerCtrl.releaseAttackHold(); }
+    if (document.hidden) { InputCtrl.resetKeyNav(); PlayerCtrl.releaseAttackHold(true); }
   });
 }
 
